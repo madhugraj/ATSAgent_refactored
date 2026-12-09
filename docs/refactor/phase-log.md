@@ -616,3 +616,11 @@ passed). Nothing runs against production until the product owner approves releas
 keep/map/drop decisions are recorded, and the §6 rehearsal is green; the first real image must boot all
 three entries from the image before it may reach production (§7 step 0b, added for the PR #16 layout
 approval). Phase 8 prep layout merged via PR #16.
+
+### Sync bca8574 → 60c03b7 (2026-12-09, Dev 1)
+
+- **Branch:** `sync/live-60c03b7`. Tool: `scripts/refactor/sync.mjs` (re-runnable: `node scripts/refactor/sync.mjs --live ../ATSAgent`).
+- 581 live paths: 232 applied cleanly, 269 new files placed, 25 deleted, 55 conflicts (all resolved), 0 unresolved.
+- `SOURCE_SHA` bca8574 → **60c03b7**. 32 new tables owned (`table-owners.mjs`, `SYNC_60C03B7`, for reviewer approval).
+- Conflict list, how each was resolved, and the Dev 2 review list: `docs/refactor/sync-reports/bca8574..60c03b7.md`.
+- Gate (local, `atsagent_sync_test`): typecheck, lint, prettier, audit, owners, depcruise (110), package tests, every scripts test, agents:lock (no diff), build, worker smoke, dev boot (`/healthz` 200).
