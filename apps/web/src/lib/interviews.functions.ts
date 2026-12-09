@@ -521,26 +521,23 @@ export const submitScorecardCore = createServerOnlyFn(async function submitScore
     );
   }
   if (target && !external && from !== target && canMove(from, target)) {
-    await db
-      .update(applications)
-      .set({
-        stage: target,
-        stageReason: reason,
-        stageNote: data.comments?.trim() || null,
-        lastActivityAt: now,
-      })
-      .where(and(eq(applications.orgId, ctx.orgId), eq(applications.id, app.id)));
-    const { recordStageTransition } = await import("./stage-events.server");
-    await recordStageTransition({
-      orgId: ctx.orgId,
-      applicationId: app.id,
-      fromStage: from,
-      toStage: target,
-      actor,
-      reason,
-      note: data.comments?.trim() || null,
-    });
-    movedTo = target;
+    // Through the one stage writer (stage-writers §5, scorecard progression).
+    // The journal actor stays ctx.actor (the panelist's label; a private-link
+    // panelist has no userId and never reaches an HR target: refused above).
+    // The core re-reads the row: if the stage moved under us since it was
+    // read, its refusal is reported as `blocked` (the scorecard is saved).
+    const { moveStageCore } = await import("./pipeline.server");
+    try {
+      const r = await moveStageCore(
+        ctx.userId
+          ? { orgId: ctx.orgId, userId: ctx.userId, memberEmail: actor }
+          : { orgId: ctx.orgId, userId: null, memberEmail: actor },
+        { applicationId: app.id, toStage: target, reason, note: data.comments?.trim() || null },
+      );
+      if (!r.unchanged) movedTo = target;
+    } catch (e) {
+      blocked = e instanceof Error ? e.message : String(e);
+    }
   } else if (target && from !== target) {
     blocked = `${STAGE_LABEL[from]} → ${STAGE_LABEL[target]} is not an allowed transition — move the candidate manually.`;
   }
