@@ -4,17 +4,9 @@
 #
 #   scripts/build-extension-zip.sh [OUT]   default OUT: apps/web/public/atsiq-capture.zip
 #
-# Used by scripts/deploy.sh (into the packed build context) and by hand.
+# Used by scripts/deploy.sh (into the packed build context) and by hand. Thin
+# wrapper: the one builder is scripts/build-extension-zip.mjs (also run by the
+# image build, which has no system `zip`).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SRC="$ROOT/apps/extension"
-OUT="${1:-$ROOT/apps/web/public/atsiq-capture.zip}"
-FILES=(manifest.json background.js popup.js popup.html portal-fill.js)
-for f in "${FILES[@]}"; do
-  [ -f "$SRC/$f" ] || { echo "build-extension-zip: missing $SRC/$f" >&2; exit 1; }
-done
-case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
-mkdir -p "$(dirname "$OUT")"
-rm -f "$OUT"
-(cd "$SRC" && zip -qX "$OUT" "${FILES[@]}")
-echo "built $OUT from apps/extension (${#FILES[@]} files)"
+exec bun "$ROOT/scripts/build-extension-zip.mjs" "$@"
