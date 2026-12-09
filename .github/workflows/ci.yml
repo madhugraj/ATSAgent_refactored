@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   python-services:
-    # Phase 9 parallel track: quality gate for services/* (the template for now).
+    # Phase 9 parallel track: quality gate for every services/* package.
     # Python quality is owned here, NOT by turborepo — a package.json shim under
     # services/* would make bun workspaces try to install it (decision in
     # services/_template/README.md).
@@ -29,18 +29,16 @@ jobs:
       - name: Install uv
         # Version-pinned like the other actions; same version as local dev.
         run: curl -LsSf https://astral.sh/uv/0.13.7/install.sh | sh
-      - name: Sync template service
-        working-directory: services/_template
-        run: uv sync --locked
-      - name: Lint (ruff)
-        working-directory: services/_template
-        run: uv run ruff check app tests
-      - name: Types (mypy strict)
-        working-directory: services/_template
-        run: uv run mypy app
-      - name: Tests (pytest)
-        working-directory: services/_template
-        run: uv run pytest -q
+      # One job (its name is a required check), every service gated in turn.
+      - name: Sync, lint, type-check and test each service
+        run: |
+          set -euo pipefail
+          for svc in _template parser matching-ml analytics-ml; do
+            echo "::group::services/$svc"
+            (cd "services/$svc" && uv sync --locked && uv run ruff check app tests \
+              && uv run mypy app && uv run pytest -q)
+            echo "::endgroup::"
+          done
       - name: Contract drift check
         run: bun tools/contracts/generate.mjs --check
 
