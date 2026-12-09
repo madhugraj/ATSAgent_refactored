@@ -65,3 +65,27 @@ Hardest extensions first, so cores stabilise before the wave of pure repoints: (
 (lifecycle bulk), (4) `recordOfferStageCore` extension (offer-response), (5) `addApplicationsCore`
 options (`skipReusable`, `entryStage`, org-scoped skip) — then collaboration/candidates repoints, and
 the `KNOWN_STAGE_WRITERS` entries removed in the same PRs.
+
+## Writers added in the live repo since `bca8574` (Dev 2, 2026-12-09)
+
+Full survey in `drift-1209-domains.md` §1. The live `KNOWN_STAGE_WRITERS` did not change, but its
+regexes miss `values(<expression>)` inserts, so these are new and unguarded:
+
+11. **`jd-import.server.ts`** (requisitions) — bulk `insert(applications)` at `stage: "sourced"`,
+    `source: "seeded"`, `onConflictDoNothing`, no journal, no `assertReusable`. Replaces:
+    `addApplicationsCore({ entryStage: "sourced" })`. Risk: the reuse guard starts applying to
+    seeded candidates (decide `skipReusable`); the `{added, alreadyInPipeline}` shape replaces the
+    inserted-row count. One PR; if the sync lands first, list it with `TODO(phase5)`.
+12. **`shortlist.functions.ts`** (matching, profile-match "add to role") — `insert(applications)`
+    with no stage (DB default `applied`), `source: "profile_match"`, **no `assertReusable`**.
+    Replaces: `addApplicationsCore`. Risk: closes a retention gap (a role_only CV can be attached
+    to another role today) → behaviour change, reviewer verdict.
+13. **`server/candidates/identity.server.ts`** (candidates, unmerge) — `tx.insert(applications)
+.values(row)` restores a merged-away application with its `stage`/`stageReason`/`stageNote`.
+    A restore, not a transition: stays a direct writer, **added to `KNOWN_STAGE_WRITERS`** once the
+    guard also matches `insert(applications).values(<identifier>)`.
+
+Core changes in live that the re-points must absorb: `moveStageCore` gained `byAgent`;
+`addApplicationsCore` now returns `{ added, alreadyInPipeline? }` (was `{ added, skipped }`);
+`stage-events` suppresses the shortlist e-mail and screening prep for agent/AI picks on
+hiring-desk roles; `autoscore` holds desk-role candidates at `ai_screened`.

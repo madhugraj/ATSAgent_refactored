@@ -197,8 +197,8 @@ curl -sf localhost:3000/ >/dev/null && echo OK
 ```
 
 The browser companion download (`public/atsiq-capture.zip`) is generated from
-`extension/` and is not committed; the pipeline builds it (§9) — locally:
-`cd extension && zip -qr ../public/atsiq-capture.zip manifest.json background.js popup.js popup.html portal-fill.js`.
+`apps/extension/` and is not committed; the pipeline builds it (§9) — locally:
+`scripts/build-extension-zip.sh` (from the repo root; source `apps/extension/`).
 
 ---
 
@@ -459,7 +459,7 @@ the worker holds no AI key. Without `SIP_*` the worker exits with a clear log li
 TAG=$(git rev-parse --short HEAD)
 IMG=$REGION-docker.pkg.dev/$PROJECT/$REPO/scouts
 gcloud auth configure-docker $REGION-docker.pkg.dev --quiet
-(cd extension && zip -qr ../public/atsiq-capture.zip manifest.json background.js popup.js popup.html portal-fill.js)
+scripts/build-extension-zip.sh   # from the repo root
 docker build -t $IMG:$TAG . && docker push $IMG:$TAG
 docker build --target migrate -t $IMG-migrate:$TAG . && docker push $IMG-migrate:$TAG
 # The runtime build fails with "Bundle imports packages that are not in the
