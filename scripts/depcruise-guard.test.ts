@@ -22,6 +22,12 @@ const PROBES: { file: string; body: string; rule: string }[] = [
     rule: "layers-no-upward-imports-L0",
   },
   {
+    // ruling 25: audit is L0 only because it imports nothing above L0.
+    file: `packages/audit/src/server/${TAG}_audit.ts`,
+    body: 'import "@ats/auth/server";\n', // L0 audit → L1
+    rule: "layers-no-upward-imports-L0",
+  },
+  {
     file: `packages/org/src/server/${TAG}_app.ts`,
     body: 'import "@/lib/lifecycle";\n', // package → apps/web
     rule: "packages-never-import-the-app",
