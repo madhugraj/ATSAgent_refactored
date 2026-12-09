@@ -25,6 +25,9 @@ const out = execFileSync(
   ],
   {
     encoding: "utf8",
+    // A big regression prints thousands of violation lines; report it, never
+    // crash with ENOBUFS (PR #100 review).
+    maxBuffer: 256 * 1024 * 1024,
     cwd: APP_WEB,
     stdio: ["ignore", "pipe", "inherit"],
     shell: process.platform === "win32",
