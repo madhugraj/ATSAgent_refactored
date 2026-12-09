@@ -332,6 +332,48 @@ export const decideShortlistFn = createServerFn({ method: "POST" })
     const { assertRequisitionInOrg } = await import("../server/guards");
     await assertRequisitionInOrg(data.requisitionId, context.orgId);
     const decision = data.decision === "clear" ? null : data.decision;
+    // A shortlisted person joins the role's pipeline the way pool matches do
+    // (default stage, no message); an existing application is left exactly as
+    // it is. The join goes through addApplicationsCore (stage-writers §11, N2)
+    // and runs BEFORE the decision is recorded, so its refusals (a role_only
+    // portal CV offered to another role, a candidate outside the org) leave
+    // nothing half-applied.
+    if (decision === "shortlisted") {
+      const [ranked] = await db
+        .select({ id: profileMatchScores.id })
+        .from(profileMatchScores)
+        .where(
+          and(
+            eq(profileMatchScores.orgId, context.orgId),
+            eq(profileMatchScores.requisitionId, data.requisitionId),
+            eq(profileMatchScores.candidateId, data.candidateId),
+          ),
+        )
+        .limit(1);
+      if (!ranked) throw new Error("That candidate is not ranked for this role.");
+      const [existing] = await db
+        .select({ id: applications.id })
+        .from(applications)
+        .where(
+          and(
+            eq(applications.orgId, context.orgId),
+            eq(applications.requisitionId, data.requisitionId),
+            eq(applications.candidateId, data.candidateId),
+          ),
+        )
+        .limit(1);
+      if (!existing) {
+        const { addApplicationsCore } = await import("./pipeline.server");
+        await addApplicationsCore(
+          { orgId: context.orgId, userId: context.userId, memberEmail: context.memberEmail },
+          {
+            requisitionId: data.requisitionId,
+            candidateIds: [data.candidateId],
+            source: "profile_match",
+          },
+        );
+      }
+    }
     const [row] = await db
       .update(profileMatchScores)
       .set({
@@ -349,19 +391,6 @@ export const decideShortlistFn = createServerFn({ method: "POST" })
       )
       .returning();
     if (!row) throw new Error("That candidate is not ranked for this role.");
-
-    // A shortlisted person joins the role's pipeline the way pool matches do
-    // (default stage, no message); an existing application is left exactly as it is.
-    if (decision === "shortlisted")
-      await db
-        .insert(applications)
-        .values({
-          orgId: context.orgId,
-          requisitionId: data.requisitionId,
-          candidateId: data.candidateId,
-          source: "profile_match",
-        })
-        .onConflictDoNothing();
 
     const { writeAudit } = await import("../server/audit");
     void writeAudit({

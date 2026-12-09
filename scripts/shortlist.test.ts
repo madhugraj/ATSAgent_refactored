@@ -41,8 +41,12 @@ describe("shortlist server functions", () => {
     expect(rerank).toContain("assertRole(");
   });
   test("shortlisting adds the person like a pool match and never moves an existing application", () => {
-    expect(src).not.toMatch(/insert\(applications\)[\s\S]{0,400}?\bstage\s*:/);
-    expect(src).toContain(".onConflictDoNothing()");
+    // Through addApplicationsCore (stage-writers §11, N2): default stage, the
+    // reuse guard, org checks; only when no application exists yet.
+    expect(src).not.toMatch(/insert\(applications\)/);
+    expect(src).toMatch(/addApplicationsCore\([\s\S]{0,300}?source:\s*"profile_match"/);
+    expect(src).not.toMatch(/entryStage/);
+    expect(src).toMatch(/if \(!existing\)[\s\S]{0,80}?addApplicationsCore/);
     expect(src).not.toMatch(/update\(applications\)/);
   });
   test("CSV cells are escaped against formula injection", () => {
