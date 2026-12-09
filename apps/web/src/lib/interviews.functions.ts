@@ -1054,6 +1054,27 @@ export const scheduleInterviewCore = createServerOnlyFn(async function scheduleI
     .limit(1);
   if (!app) throw new Error("Application not found in your organisation.");
 
+  /* Map §11 ruling 18: everything moveStageCore could refuse is checked BEFORE
+   * anything is written (candidate email, the round, transcription), so a
+   * refused booking leaves nothing half-applied. Same messages as the core.
+   * A round the candidate cannot move into (an earlier or extra round for
+   * someone already further on) is booked without a stage move, as before —
+   * the core is never called then, so it cannot refuse after the round exists. */
+  const target = `l${data.level}` as Stage;
+  const from = app.stage as Stage;
+  const moves = from !== target && canMove(from, target);
+  let skipNote: string | null = null;
+  if (moves) {
+    const { openScreeningCall, PRE_INTERVIEW, screeningOnRecord } =
+      await import("./pipeline.server");
+    const waiting = await openScreeningCall(ctx.orgId, app.id);
+    if (waiting) throw new Error(waiting);
+    // No screening on record: booked, and the trail says so honestly (the
+    // core's "Screening skipped: …" shape) instead of a generic reason.
+    if (PRE_INTERVIEW.includes(from) && !(await screeningOnRecord(ctx.orgId, app.id)))
+      skipNote = "interview booked with no screening call, assessment or AI screen on record";
+  }
+
   /* Candidate email is the invite address: confirm it before the round exists. */
   let candidateEmail: string | null = null;
   let candidateName: string | null = null;
@@ -1128,21 +1149,22 @@ export const scheduleInterviewCore = createServerOnlyFn(async function scheduleI
     }
   }
 
-  const target = `l${data.level}` as Stage;
-  if (app.stage !== target && canMove(app.stage as Stage, target)) {
-    await db
-      .update(applications)
-      .set({ stage: target, stageReason: `L${data.level} scheduled`, lastActivityAt: now })
-      .where(and(eq(applications.orgId, ctx.orgId), eq(applications.id, app.id)));
-    await recordStageTransition({
-      orgId: ctx.orgId,
-      applicationId: app.id,
-      fromStage: app.stage as Stage,
-      toStage: target,
-      actor,
-      reason: `L${data.level} interview scheduled`,
-      cause: "interview_scheduled",
-    });
+  if (moves) {
+    // Through the one stage writer (stage-writers §5, scheduling; ruling 18).
+    // cause "interview_scheduled" keeps the booking candidate-silent (no stage
+    // e-mail, no advanced agent event). Pre-checked above, so the core's
+    // refusals cannot fire after the round exists (barring a race).
+    const { moveStageCore } = await import("./pipeline.server");
+    await moveStageCore(
+      { orgId: ctx.orgId, userId: null, memberEmail: actor },
+      {
+        applicationId: app.id,
+        toStage: target,
+        reason: skipNote ? `Screening skipped: ${skipNote}` : `L${data.level} interview scheduled`,
+        note: skipNote,
+        cause: "interview_scheduled",
+      },
+    );
   } else {
     await db
       .update(applications)

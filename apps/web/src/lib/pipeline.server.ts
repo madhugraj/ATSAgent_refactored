@@ -394,7 +394,7 @@ export async function addCandidateNoteCore(
 }
 
 const INTERVIEW_STAGES: Stage[] = ["l1", "l2", "l3"];
-const PRE_INTERVIEW: Stage[] = [
+export const PRE_INTERVIEW: Stage[] = [
   "sourced",
   "applied",
   "ai_screened",
