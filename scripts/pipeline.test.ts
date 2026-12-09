@@ -557,7 +557,6 @@ const KNOWN_STAGE_WRITERS = [
   "pipeline.server.ts",
   "stage-events.server.ts",
   "interviews.functions.ts",
-  "lifecycle.functions.ts",
   // PERMANENT EXCEPTION (map §11 ruling 13): restore of a merged-away row, not
   // a transition; exempt from the empty-list target. The identity unmerge
   // puts back a snapshot application row, stage included.
