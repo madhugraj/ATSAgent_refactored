@@ -703,13 +703,18 @@ describe("addApplicationsCore options (order 5)", () => {
       candidateIds: [stray],
       source: "talent_pool",
     });
-    // SYNC 60c03b7 — RULING NEEDED (Dev 2 / reviewer): live replaced the
-    // org-scoped pre-check with one insert … onConflictDoNothing on the
-    // (requisition, candidate) unique index, so another org's stray row for
-    // this pair now reports the candidate as already in the pipeline. This
-    // pins live's behaviour (no behaviour change vs live); the §8 criterion
-    // above is not met by live and needs a ruling / a source-repo fix.
+    // Map §11 ruling 14 (sync #78): live's insert … onConflictDoNothing on the
+    // (requisition_id, candidate_id) unique index is accepted. A cross-org
+    // "already in pipeline" is unreachable in real data: the core checks that the
+    // requisition and the candidates are in the actor's org, so a row for that
+    // pair can only exist in that org. This fixture forces an impossible stray
+    // row; the core reports it as already in the pipeline and writes nothing.
     expect(res).toEqual({ added: 0, alreadyInPipeline: [expect.any(String)] });
+    const strayRows = await db
+      .select({ orgId: applications.orgId })
+      .from(applications)
+      .where(and(eq(applications.candidateId, stray), eq(applications.requisitionId, reqId)));
+    expect(strayRows.map((r) => r.orgId)).toEqual([otherOrg!.id]); // nothing written for this org
 
     // The scoping is two-sided: this org's own duplicate still skips.
     const own = await application("applied");
