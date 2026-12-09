@@ -23,6 +23,9 @@ const {
   users,
 } = await import("../apps/web/drizzle/schema");
 const lp = await import("../apps/web/src/lib/labour-policy.server");
+// orgContextFor reads the approved rules through the kernel labour-rules port
+// (V3); boot.ts registers it in production, this test wires it directly.
+await import("../apps/web/src/lib/labour-rules-port.server");
 
 let orgId: string;
 let owner: string, hr: string, recruiter: string;
