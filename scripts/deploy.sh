@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# ============================================================================
+#  LEGACY atsiq TARGET — THIS IS NOT PRODUCTION.
+#  Production deploys via Helm (release ats-agent, namespace ats-agent-prod;
+#  see docs/refactor/evidence/prod-catch-up.md §0). This script only rolls the
+#  old `atsiq` namespace (z-atsiq.yavar.ai). Phase 8 replaces it with the Helm
+#  path, carrying scripts/image-boot-proof.sh over as a pre-upgrade check.
+# ============================================================================
 # ATSIQ self-service deploy — no DevOps required.
 #
 # Usage:
@@ -69,6 +76,7 @@ push_file() { # push_file <local-path> <pod> <remote-path>
 
 # ---------------------------------------------------------------- guards
 step "Guards"
+echo "  WARNING: legacy atsiq target — production is ats-agent-prod (Helm), not this." >&2
 cd "$(git rev-parse --show-toplevel)" || fail "not inside the atsiq git repository."
 [ "$(gcloud config get-value account 2>/dev/null)" = "$REQUIRED_ACCOUNT" ] \
   || fail "gcloud account is not $REQUIRED_ACCOUNT (gcloud auth list)."
