@@ -1,12 +1,12 @@
 /**
- * The companion's portal form filler (extension/portal-fill.js): which role
+ * The companion's portal form filler (apps/extension/portal-fill.js): which role
  * field each portal label asks for. Pure — the DOM filling is checked by hand
  * against the real Internshala and Apna forms.
  * Run: bun test scripts/portal-fill.test.ts
  */
 import { describe, expect, test } from "bun:test";
 
-const { atsiqFieldKey } = (await import("../apps/web/extension/portal-fill.js")) as unknown as {
+const { atsiqFieldKey } = (await import("../apps/extension/portal-fill.js")) as unknown as {
   atsiqFieldKey: (t: string) => string | null;
 };
 
