@@ -5,7 +5,7 @@
  * the scheduler heartbeat reports a stopped scheduler.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 
 const { db } = await import("../apps/web/src/server/db");
 const {
@@ -16,6 +16,7 @@ const {
   agentRuntimeHeartbeat,
   agentSteps,
   agentTasks,
+  aiFieldIssues,
   aiUsageEvents,
   auditLog,
   organizations,
@@ -142,6 +143,59 @@ describe("rules", () => {
     expect((await open())[0]!.severity).toBe("serious");
   });
 
+  test("desk request queued behind a busy agent: warning past the threshold, serious later, clears once started", async () => {
+    const { hiringConversations, hiringMessages } = await import("../drizzle/schema");
+    const [conv] = await db
+      .insert(hiringConversations)
+      .values({ orgId, createdBy: userId, title: "Health queue" } as never)
+      .returning({ id: hiringConversations.id });
+    const card = (state: string) => ({
+      type: "queued_work",
+      agentType: "sourcing",
+      principalUserId: userId,
+      goal: "g",
+      requisitionId: crypto.randomUUID(),
+      announce: "a",
+      state,
+    });
+    const [m] = await db
+      .insert(hiringMessages)
+      .values({
+        conversationId: conv!.id,
+        orgId,
+        role: "desk",
+        body: "queued",
+        card: card("waiting"),
+        createdAt: ago(60), // fresh: not yet blocked
+      } as never)
+      .returning({ id: hiringMessages.id });
+    await evaluate();
+    expect(await open()).toHaveLength(0);
+    await db
+      .update(hiringMessages)
+      .set({ createdAt: ago((HEALTH.queuedWorkHours + 1) * 60) })
+      .where(eq(hiringMessages.id, m!.id));
+    await evaluate();
+    expect((await open())[0]).toMatchObject({
+      rule: "hitl.queued_work_blocked",
+      severity: "warning",
+      agentType: "sourcing",
+    });
+    await db
+      .update(hiringMessages)
+      .set({ createdAt: ago((HEALTH.queuedWorkSeriousHours + 1) * 60) })
+      .where(eq(hiringMessages.id, m!.id));
+    await evaluate();
+    expect((await open())[0]!.severity).toBe("serious");
+    await db
+      .update(hiringMessages)
+      .set({ card: card("started") as never })
+      .where(eq(hiringMessages.id, m!.id));
+    await evaluate();
+    expect(await open()).toHaveLength(0);
+    await db.delete(hiringConversations).where(eq(hiringConversations.id, conv!.id));
+  });
+
   test("sourcing that finds nobody for a role, run after run, is flagged", async () => {
     const { requisitions } = await import("../apps/web/drizzle/schema");
     const [q] = await db
@@ -170,6 +224,107 @@ describe("rules", () => {
     });
     await evaluate();
     expect((await open()).filter((i) => i.rule === "sourcing.no_supply")).toHaveLength(0);
+  });
+
+  test("a panel no-show (missed a booked round without notice) is critical at once", async () => {
+    await evaluate();
+    expect((await open()).filter((i) => i.rule === "interview.panel_no_shows")).toHaveLength(0);
+    await db.insert(auditLog).values({
+      orgId,
+      actor: "system",
+      action: "interview.panel_no_show",
+      entityType: "interview",
+      detail: { email: "late@test.local", level: 1 },
+    });
+    await evaluate();
+    expect((await open()).find((i) => i.rule === "interview.panel_no_shows")).toMatchObject({
+      agentType: "interview",
+      severity: "critical",
+    });
+    // Older than the 7-day window: resolved.
+    await db
+      .update(auditLog)
+      .set({ createdAt: ago(8 * 24 * 60) })
+      .where(eq(auditLog.orgId, orgId));
+    await evaluate();
+    expect((await open()).filter((i) => i.rule === "interview.panel_no_shows")).toHaveLength(0);
+  });
+
+  test("CV drafts the agent prepared that keep needing facts removed are flagged", async () => {
+    const { candidates, candidateFormattedCvs } = await import("../drizzle/schema");
+    const [c] = await db
+      .insert(candidates)
+      .values({ orgId, fullName: "Health CV", email: `cv-${stamp}@test.local` })
+      .returning({ id: candidates.id });
+    const r = await run("intake", { status: "done" });
+    const draft = (dropped: number, agentRunId: string | null = r) =>
+      db.insert(candidateFormattedCvs).values({
+        orgId,
+        candidateId: c!.id,
+        title: "Health CV",
+        markdown: "x",
+        dropped: Array.from({ length: dropped }, (_, i) => `removed ${i}`),
+        agentRunId,
+      });
+    await draft(HEALTH.cvFormatDroppedPerDraft);
+    await draft(HEALTH.cvFormatDroppedPerDraft);
+    await draft(1);
+    // A person's own drafts never count against the agent.
+    await draft(HEALTH.cvFormatDroppedPerDraft, null);
+    await evaluate();
+    expect((await open()).filter((i) => i.rule === "cv_format.facts_dropped")).toHaveLength(0);
+    await draft(HEALTH.cvFormatDroppedPerDraft + 2);
+    await evaluate();
+    expect((await open()).find((i) => i.rule === "cv_format.facts_dropped")).toMatchObject({
+      agentType: "intake",
+    });
+    await db.delete(candidates).where(eq(candidates.id, c!.id));
+  });
+
+  test("reused job descriptions the department head keeps sending back are flagged", async () => {
+    const { requisitions, jobDescriptions, auditLog } = await import("../drizzle/schema");
+    const [req] = await db
+      .insert(requisitions)
+      .values({
+        orgId,
+        code: `REQ-HJD-${stamp}`,
+        title: "Health JD",
+        location: "Pune",
+        status: "approved",
+        createdBy: userId,
+      })
+      .returning({ id: requisitions.id });
+    const reused = async (version: number, status: "changes_requested" | "approved") => {
+      const [jd] = await db
+        .insert(jobDescriptions)
+        .values({
+          orgId,
+          requisitionId: req!.id,
+          version,
+          status,
+          mustHave: ["Go"],
+          goodToHave: [],
+        })
+        .returning({ id: jobDescriptions.id });
+      await db.insert(auditLog).values({
+        orgId,
+        actor: "agent:jd:run",
+        action: "jd.reused",
+        entityType: "job_description",
+        entityId: jd!.id,
+        detail: {},
+      });
+    };
+    await reused(1, "changes_requested");
+    await reused(2, "approved");
+    await evaluate();
+    expect((await open()).filter((i) => i.rule === "jd.reuse_sent_back")).toHaveLength(0);
+    await reused(3, "changes_requested");
+    await evaluate();
+    expect((await open()).find((i) => i.rule === "jd.reuse_sent_back")).toMatchObject({
+      agentType: "jd",
+    });
+    await db.delete(requisitions).where(eq(requisitions.id, req!.id));
   });
 
   test("an offer going back and forth (3+ revisions, still open) is flagged", async () => {
@@ -333,6 +488,15 @@ describe("rules", () => {
     expect((await rule()).find((i) => i.agentType === "jd")).toMatchObject({ severity: "serious" });
   });
 
+  test("a run stopped because its agent is locked for the organisation is flagged", async () => {
+    const { NOT_GRANTED_MESSAGE } = await import("../apps/web/src/server/agents/grants.server");
+    const rule = async () => (await open()).filter((i) => i.rule === "harness.agent_locked");
+    expect(await rule()).toHaveLength(0);
+    await run("offer", { status: "failed", lastError: NOT_GRANTED_MESSAGE, finishedAt: ago(30) });
+    await evaluate();
+    expect((await rule())[0]).toMatchObject({ agentType: "offer", severity: "warning" });
+  });
+
   test("tool error rate fires above the threshold only", async () => {
     const id = await run("screening", { status: "done" });
     const steps = (errors: number) =>
@@ -358,6 +522,31 @@ describe("rules", () => {
     });
   });
 
+  test("slow tool steps: three over a minute in 24 h is a warning", async () => {
+    const id = await run("intake", { status: "done" });
+    const step = (seq: number, durationMs: number) => ({
+      runId: id,
+      orgId,
+      seq,
+      kind: "tool" as const,
+      toolName: "autoscore",
+      status: "ok" as const,
+      durationMs,
+    });
+    await db.insert(agentSteps).values([step(1, 90_000), step(2, 70_000), step(3, 5_000)]);
+    await evaluate();
+    expect((await open()).find((i) => i.rule === "tools.slow_steps")).toBeUndefined();
+    await db.insert(agentSteps).values(step(4, 120_000));
+    await evaluate();
+    const issue = (await open()).find((i) => i.rule === "tools.slow_steps");
+    expect(issue).toMatchObject({ agentType: "intake", severity: "warning" });
+    expect(issue!.detail).toMatchObject({
+      slowSteps: 3,
+      worstMs: 120_000,
+      slowestTool: "autoscore",
+    });
+  });
+
   test("AI errors inside an agent's runs (incl. inside tools)", async () => {
     const id = await run("jd", { status: "done" });
     await db.insert(aiUsageEvents).values(
@@ -372,6 +561,38 @@ describe("rules", () => {
     );
     await evaluate();
     expect((await open()).map((i) => i.rule)).toContain("skills.ai_errors");
+  });
+
+  test("AI latency leaves out live phone calls: a call is not a slow request", async () => {
+    const id = await run("screening_call", { status: "done" });
+    const row = (feature: string, durationMs: number) => ({
+      orgId,
+      agentRunId: id,
+      feature,
+      provider: "x",
+      model: "x",
+      status: "ok" as never,
+      durationMs,
+    });
+    // Seven-minute call sessions, and quick requests from the same run.
+    await db
+      .insert(aiUsageEvents)
+      .values([
+        ...Array.from({ length: HEALTH.minAiRequests }, () => row("screening_call", 420_000)),
+        ...Array.from({ length: HEALTH.minAiRequests }, () => row("screening_grade", 6_000)),
+      ]);
+    await evaluate();
+    expect((await open()).find((i) => i.rule === "skills.latency")).toBeUndefined();
+    // A genuinely slow request still trips it.
+    await db
+      .insert(aiUsageEvents)
+      .values(
+        Array.from({ length: HEALTH.minAiRequests * 2 }, () => row("screening_grade", 95_000)),
+      );
+    await evaluate();
+    expect((await open()).find((i) => i.rule === "skills.latency")).toMatchObject({
+      agentType: "screening_call",
+    });
   });
 
   test("HR copilot AI errors (chat and demand outlook, outside agent runs)", async () => {
@@ -389,6 +610,58 @@ describe("rules", () => {
       const issue = (await open()).find((i) => i.rule === "skills.copilot_errors");
       expect(issue).toMatchObject({ agentType: "copilot", severity: "serious" });
       expect(issue!.detail).toMatchObject({ requests: 6, errors: 4 });
+    } finally {
+      await db.delete(aiUsageEvents).where(eq(aiUsageEvents.orgId, orgId));
+    }
+  });
+
+  test("AI answers losing a field raise a serious issue", async () => {
+    await db.insert(aiFieldIssues).values(
+      Array.from({ length: 6 }, () => ({
+        orgId,
+        feature: "resume_parse",
+        field: "education",
+        kind: "dropped" as const,
+        shape: "array of object",
+      })),
+    );
+    await db.insert(aiUsageEvents).values(
+      Array.from({ length: 10 }, () => ({
+        orgId,
+        feature: "resume_parse",
+        provider: "x",
+        model: "x",
+        status: "ok" as never,
+      })),
+    );
+    try {
+      await evaluate();
+      const issue = (await open()).find((i) => i.rule === "skills.ai_fields_lost");
+      expect(issue).toMatchObject({ agentType: "ai_gateway", severity: "serious" });
+      expect(issue!.detail).toMatchObject({ field: "education", issues: 6, requests: 10 });
+    } finally {
+      await db.delete(aiFieldIssues).where(eq(aiFieldIssues.orgId, orgId));
+      await db.delete(aiUsageEvents).where(eq(aiUsageEvents.orgId, orgId));
+    }
+  });
+
+  test("AI requests served by the fallback model raise a warning", async () => {
+    await db.insert(aiUsageEvents).values([
+      { orgId, feature: "copilot", provider: "x", model: "x", status: "error" as never },
+      {
+        orgId,
+        feature: "copilot",
+        provider: "y",
+        model: "y",
+        status: "ok" as never,
+        servedByFallback: true,
+      },
+    ]);
+    try {
+      await evaluate();
+      const issue = (await open()).find((i) => i.rule === "skills.ai_fallback");
+      expect(issue).toMatchObject({ agentType: "ai_gateway", severity: "warning" });
+      expect(issue!.detail).toMatchObject({ requests: 1, features: ["copilot"] });
     } finally {
       await db.delete(aiUsageEvents).where(eq(aiUsageEvents.orgId, orgId));
     }
@@ -455,6 +728,27 @@ describe("rules", () => {
     await db.delete(agentDefinitions).where(eq(agentDefinitions.id, def!.id));
   });
 
+  test("orchestrator: work held for a busy agent is its own warning, not a stale event", async () => {
+    await db.insert(agentEvents).values({
+      orgId,
+      type: "agent.dispatch_deferred",
+      status: "pending",
+      payload: { agent: "interview", goal: "Book the next round." },
+      createdAt: ago((HEALTH.deferredWaitHours + 1) * 60),
+    });
+    await evaluate();
+    const issues = await open();
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({
+      agentType: "interview",
+      rule: "orchestrator.work_held",
+      severity: "warning",
+      detail: { held: 1 },
+    });
+    await db.delete(agentEvents).where(eq(agentEvents.type, "agent.dispatch_deferred"));
+    await evaluate();
+  });
+
   test("orchestrator: failed or stale lifecycle events are an organisation-wide issue", async () => {
     await db.insert(agentEvents).values([
       { orgId, type: "jd.approved", status: "failed", attempts: 3 },
@@ -486,6 +780,39 @@ describe("rules", () => {
     await db.update(agentRuns).set({ status: "failed" }).where(eq(agentRuns.id, id));
     await evaluate();
     expect(await open()).toHaveLength(0);
+  });
+});
+
+describe("voice quality on live calls", () => {
+  test("calls where the assistant's voice broke up are flagged for that voice agent", async () => {
+    const { candidates, screeningCalls } = await import("../drizzle/schema");
+    const [cand] = await db
+      .insert(candidates)
+      .values({ orgId, fullName: "Vani", email: `vani-${Date.now()}@h.local` } as never)
+      .returning({ id: candidates.id });
+    const call = (gaps: number) => ({
+      orgId,
+      candidateId: cand!.id,
+      purpose: "screening" as const,
+      status: "completed" as const,
+      durationS: 300,
+      audioStats: { frames: 15_000, gaps, lateTicks: 0, maxLateMs: 20 },
+    });
+    const rule = async () => (await open()).find((i) => i.rule === "voice.audio_breaking");
+    // Five minutes with 5 gaps (1 a minute): fine.
+    await db.insert(screeningCalls).values(call(5));
+    await evaluate();
+    expect(await rule()).toBeUndefined();
+    // Five minutes with 25 gaps (5 a minute): broke up.
+    await db.insert(screeningCalls).values(call(25));
+    await evaluate();
+    expect(await rule()).toMatchObject({
+      agentType: "screening_call",
+      severity: "warning",
+      title: "1 of 2 calls in 24 h had the assistant's voice breaking up",
+    });
+    await db.delete(screeningCalls).where(eq(screeningCalls.candidateId, cand!.id));
+    await db.delete(candidates).where(eq(candidates.id, cand!.id));
   });
 });
 
@@ -909,6 +1236,18 @@ describe("phone screening health", () => {
     await clear(late);
     await evaluate();
     expect(await ruleOf("screening_call.not_placed")).toBeUndefined();
+    await clear(c);
+  });
+
+  test("due calls with a silent voice worker are critical; a fresh beat clears it", async () => {
+    await db.execute(sql`delete from voice_worker_heartbeat`);
+    const c = await calls(1, { status: "approved", dueAt: ago(HEALTH.callDueGraceMinutes + 5) });
+    await evaluate();
+    expect(await ruleOf("screening_call.worker_down")).toMatchObject({ severity: "critical" });
+    const { beat } = await import("../apps/web/src/server/voice/settings.server");
+    await beat(`test-${Date.now()}`, 2, 0);
+    await evaluate();
+    expect(await ruleOf("screening_call.worker_down")).toBeUndefined();
     await clear(c);
   });
 

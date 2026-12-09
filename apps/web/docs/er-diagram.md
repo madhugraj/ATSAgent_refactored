@@ -9,7 +9,13 @@
 > A domain diagram shows that domain's tables in full; references into other domains
 > point at a stub entity that is drawn complete in its own domain.
 
+<<<<<<< refactor
 126 tables across 9 domains.
+||||||| bca8574
+125 tables across 9 domains.
+=======
+157 tables across 9 domains.
+>>>>>>> live 60c03b7
 
 ## Identity & access
 
@@ -88,11 +94,14 @@ erDiagram
     text hq_city "nullable"
     text employee_band "nullable"
     text currency
+    jsonb scoring_template "nullable"
     text pay_basis_default
     numeric hours_per_week_default
     text kinds_of_work
     integer pay_far_above_pct
     smallint hiring_sla_days
+    smallint req_approval_levels
+    boolean ai_third_fallback
     smallint fiscal_year_start_month
     text careers_email "nullable"
     text onboarding_step
@@ -304,6 +313,7 @@ erDiagram
     integer weight_social
     jsonb custom_weights
     jsonb approval_trail
+    smallint approval_levels "nullable"
     uuid created_by FK
     timestamptz opened_at
     timestamptz created_at
@@ -332,6 +342,7 @@ erDiagram
     text contract_type "nullable"
     boolean pays_by_location
     date needed_by "nullable"
+    text external_job_code "nullable"
   }
   job_descriptions {
     uuid id PK
@@ -348,6 +359,7 @@ erDiagram
     text reporting_to "nullable"
     text full_text "nullable"
     text approver_comment "nullable"
+    boolean requires_review
     uuid template_id "nullable"
     text template_name "nullable"
     timestamptz created_at
@@ -402,11 +414,14 @@ erDiagram
     text education "nullable"
     text skills
     text resume_text "nullable"
+    text cv_language "nullable"
+    text cv_language_of "nullable"
     text linkedin_url "nullable"
     text github_url "nullable"
     text website_url "nullable"
     text x_url "nullable"
     boolean consent_given
+    timestamptz contact_opt_out_at "nullable"
     timestamptz ai_call_opt_out_at "nullable"
     timestamptz created_at
     timestamptz role_match_checked_at "nullable"
@@ -431,6 +446,8 @@ erDiagram
     jsonb career_metrics "nullable"
     text pool_use
     text pool_use_source "nullable"
+    text file_hash "nullable"
+    uuid merged_into_id "nullable"
   }
   applications {
     uuid id PK
@@ -783,6 +800,7 @@ erDiagram
     jsonb transcript
     jsonb answers
     jsonb details
+    jsonb audio_stats "nullable"
     uuid screening_run_id FK
     text purpose
     uuid slot_offer_id FK
@@ -1114,6 +1132,8 @@ erDiagram
     timestamptz last_tested_at "nullable"
     bigint monthly_token_cap "nullable"
     integer daily_scores_per_requisition "nullable"
+    text fallback_provider "nullable"
+    text fallback_model "nullable"
     timestamptz updated_at
   }
   ai_provider_credentials {
@@ -1136,6 +1156,7 @@ erDiagram
     integer attempt
     integer duration_ms "nullable"
     boolean grounded "nullable"
+    boolean served_by_fallback
     text error_message "nullable"
     uuid agent_run_id "nullable"
     uuid requisition_id "nullable"
@@ -1225,6 +1246,7 @@ erDiagram
 | `agent_workflow_versions` | `workflow_id` | `agent_workflows` | cascade |
 | `agent_workflows` | `approved_by` | `users` | no action |
 | `agent_workflows` | `created_by` | `users` | no action |
+| `ai_field_issues` | `org_id` | `organizations` | cascade |
 | `ai_interviews` | `application_id` | `applications` | cascade |
 | `ai_interviews` | `org_id` | `organizations` | cascade |
 | `ai_provider_credentials` | `org_id` | `organizations` | cascade |
@@ -1245,10 +1267,46 @@ erDiagram
 | `call_reviews` | `agent_run_id` | `agent_runs` | no action |
 | `call_reviews` | `call_id` | `screening_calls` | cascade |
 | `call_reviews` | `org_id` | `organizations` | cascade |
+| `candidate_archive_imports` | `org_id` | `organizations` | cascade |
+| `candidate_archive_items` | `candidate_id` | `candidates` | no action |
+| `candidate_archive_items` | `import_id` | `candidate_archive_imports` | cascade |
+| `candidate_archive_items` | `org_id` | `organizations` | cascade |
 | `candidate_assessments` | `application_id` | `applications` | no action |
 | `candidate_assessments` | `candidate_id` | `candidates` | cascade |
 | `candidate_assessments` | `org_id` | `organizations` | cascade |
 | `candidate_assessments` | `requisition_id` | `requisitions` | no action |
+| `candidate_claims` | `candidate_id` | `candidates` | cascade |
+| `candidate_claims` | `org_id` | `organizations` | cascade |
+| `candidate_claims` | `version_id` | `candidate_cv_versions` | cascade |
+| `candidate_competencies` | `candidate_id` | `candidates` | cascade |
+| `candidate_competencies` | `concept_id` | `thesaurus_concepts` | cascade |
+| `candidate_competencies` | `org_id` | `organizations` | cascade |
+| `candidate_competencies` | `version_id` | `candidate_cv_versions` | cascade |
+| `candidate_competency_runs` | `candidate_id` | `candidates` | cascade |
+| `candidate_competency_runs` | `org_id` | `organizations` | cascade |
+| `candidate_competency_runs` | `version_id` | `candidate_cv_versions` | cascade |
+| `candidate_concepts` | `claim_id` | `candidate_claims` | cascade |
+| `candidate_concepts` | `concept_id` | `thesaurus_concepts` | cascade |
+| `candidate_cv_versions` | `candidate_id` | `candidates` | cascade |
+| `candidate_cv_versions` | `org_id` | `organizations` | cascade |
+| `candidate_cv_versions` | `requisition_id` | `requisitions` | no action |
+| `candidate_facts` | `candidate_id` | `candidates` | cascade |
+| `candidate_facts` | `org_id` | `organizations` | cascade |
+| `candidate_facts` | `version_id` | `candidate_cv_versions` | cascade |
+| `candidate_formatted_cvs` | `agent_run_id` | `agent_runs` | no action |
+| `candidate_formatted_cvs` | `candidate_id` | `candidates` | cascade |
+| `candidate_formatted_cvs` | `created_by` | `users` | no action |
+| `candidate_formatted_cvs` | `org_id` | `organizations` | cascade |
+| `candidate_identity_keys` | `candidate_id` | `candidates` | cascade |
+| `candidate_identity_keys` | `org_id` | `organizations` | cascade |
+| `candidate_identity_keys` | `source_version_id` | `candidate_cv_versions` | no action |
+| `candidate_identity_settings` | `org_id` | `organizations` | cascade |
+| `candidate_merge_suggestions` | `candidate_a_id` | `candidates` | cascade |
+| `candidate_merge_suggestions` | `candidate_b_id` | `candidates` | cascade |
+| `candidate_merge_suggestions` | `org_id` | `organizations` | cascade |
+| `candidate_merges` | `merged_id` | `candidates` | cascade |
+| `candidate_merges` | `org_id` | `organizations` | cascade |
+| `candidate_merges` | `survivor_id` | `candidates` | cascade |
 | `candidate_notes` | `candidate_id` | `candidates` | cascade |
 | `candidate_notes` | `org_id` | `organizations` | cascade |
 | `candidate_ownership_events` | `candidate_id` | `candidates` | cascade |
@@ -1256,6 +1314,9 @@ erDiagram
 | `candidate_referrals` | `candidate_id` | `candidates` | cascade |
 | `candidate_referrals` | `org_id` | `organizations` | no action |
 | `candidate_referrals` | `requisition_id` | `requisitions` | no action |
+| `candidate_term_runs` | `candidate_id` | `candidates` | cascade |
+| `candidate_term_runs` | `org_id` | `organizations` | cascade |
+| `candidate_term_runs` | `version_id` | `candidate_cv_versions` | cascade |
 | `candidate_verifications` | `candidate_id` | `candidates` | cascade |
 | `candidate_verifications` | `org_id` | `organizations` | cascade |
 | `candidates` | `org_id` | `organizations` | cascade |
@@ -1272,6 +1333,8 @@ erDiagram
 | `compensation_requests` | `application_id` | `applications` | cascade |
 | `compensation_requests` | `candidate_id` | `candidates` | cascade |
 | `compensation_requests` | `org_id` | `organizations` | cascade |
+| `concept_vectors` | `concept_id` | `thesaurus_concepts` | cascade |
+| `concept_vectors` | `org_id` | `organizations` | cascade |
 | `content_templates` | `org_id` | `organizations` | cascade |
 | `copilot_messages` | `org_id` | `organizations` | cascade |
 | `demand_outlooks` | `generated_by` | `users` | no action |
@@ -1290,6 +1353,7 @@ erDiagram
 | `hiring_conversations` | `org_id` | `organizations` | cascade |
 | `hiring_conversations` | `requisition_id` | `requisitions` | no action |
 | `hiring_conversations` | `reuse_jd_from` | `requisitions` | no action |
+| `hiring_conversations` | `workflow_run_id` | `workflow_runs` | no action |
 | `hiring_messages` | `conversation_id` | `hiring_conversations` | cascade |
 | `hiring_messages` | `org_id` | `organizations` | cascade |
 | `hr_incentive_schemes` | `org_id` | `organizations` | cascade |
@@ -1313,6 +1377,15 @@ erDiagram
 | `interview_transcripts` | `org_id` | `organizations` | cascade |
 | `interviews` | `application_id` | `applications` | cascade |
 | `interviews` | `org_id` | `organizations` | cascade |
+| `jd_import_items` | `created_by` | `users` | no action |
+| `jd_import_items` | `decided_by` | `users` | no action |
+| `jd_import_items` | `match_requisition_id` | `requisitions` | no action |
+| `jd_import_items` | `org_id` | `organizations` | cascade |
+| `jd_import_items` | `profile_id` | `jd_requirement_profiles` | no action |
+| `jd_import_items` | `requisition_id` | `requisitions` | no action |
+| `jd_requirement_profiles` | `job_description_id` | `job_descriptions` | cascade |
+| `jd_requirement_profiles` | `org_id` | `organizations` | cascade |
+| `jd_requirement_profiles` | `requisition_id` | `requisitions` | cascade |
 | `job_descriptions` | `org_id` | `organizations` | cascade |
 | `job_descriptions` | `requisition_id` | `requisitions` | cascade |
 | `job_index_notifications` | `org_id` | `organizations` | cascade |
@@ -1336,11 +1409,16 @@ erDiagram
 | `onboarding_documents` | `offer_id` | `offers` | no action |
 | `onboarding_documents` | `org_id` | `organizations` | cascade |
 | `ontology_snapshots` | `org_id` | `organizations` | cascade |
+| `org_agent_grants` | `granted_by` | `users` | no action |
+| `org_agent_grants` | `org_id` | `organizations` | cascade |
+| `org_agent_grants` | `revoked_by` | `users` | no action |
 | `org_agreements` | `accepted_by` | `users` | no action |
 | `org_agreements` | `org_id` | `organizations` | cascade |
 | `org_context_sources` | `created_by` | `users` | no action |
 | `org_context_sources` | `deleted_by` | `users` | no action |
 | `org_context_sources` | `org_id` | `organizations` | cascade |
+| `org_insight_builds` | `org_id` | `organizations` | cascade |
+| `org_insight_builds` | `requested_by` | `users` | no action |
 | `org_job_distribution` | `org_id` | `organizations` | cascade |
 | `org_linkedin_connections` | `org_id` | `organizations` | cascade |
 | `org_members` | `org_id` | `organizations` | cascade |
@@ -1357,6 +1435,9 @@ erDiagram
 | `org_profiles` | `org_id` | `organizations` | cascade |
 | `org_profiles` | `updated_by` | `users` | no action |
 | `org_profiles` | `website_confirmed_by` | `users` | no action |
+| `org_workflow_profiles` | `applied_by` | `users` | no action |
+| `org_workflow_profiles` | `org_id` | `organizations` | cascade |
+| `org_workflow_profiles` | `workflow_id` | `agent_workflows` | no action |
 | `panel_agent_settings` | `org_id` | `organizations` | cascade |
 | `panel_agent_settings` | `updated_by` | `users` | no action |
 | `panel_assessments` | `agent_run_id` | `agent_runs` | no action |
@@ -1397,6 +1478,14 @@ erDiagram
 | `policy_sources` | `org_id` | `organizations` | cascade |
 | `policy_sources` | `zone_id` | `pay_zones` | cascade |
 | `pooling_regions` | `org_id` | `organizations` | cascade |
+| `profile_match_runs` | `org_id` | `organizations` | cascade |
+| `profile_match_runs` | `requisition_id` | `requisitions` | cascade |
+| `profile_match_scores` | `candidate_id` | `candidates` | cascade |
+| `profile_match_scores` | `org_id` | `organizations` | cascade |
+| `profile_match_scores` | `requisition_id` | `requisitions` | cascade |
+| `requirement_concepts` | `concept_id` | `thesaurus_concepts` | cascade |
+| `requirement_concepts` | `org_id` | `organizations` | cascade |
+| `requirement_concepts` | `requisition_id` | `requisitions` | cascade |
 | `requisition_board_postings` | `org_id` | `organizations` | cascade |
 | `requisition_board_postings` | `requisition_id` | `requisitions` | cascade |
 | `requisitions` | `created_by` | `users` | no action |
@@ -1444,7 +1533,12 @@ erDiagram
 | `screening_runs` | `kit_id` | `screening_kits` | cascade |
 | `screening_runs` | `org_id` | `organizations` | cascade |
 | `screening_runs` | `requisition_id` | `requisitions` | no action |
+<<<<<<< refactor
 | `service_tokens` | `rotated_by` | `users` | no action |
+||||||| bca8574
+=======
+| `sector_taxonomy_terms` | `org_id` | `organizations` | cascade |
+>>>>>>> live 60c03b7
 | `sessions` | `user_id` | `users` | cascade |
 | `skill_edges` | `org_id` | `organizations` | cascade |
 | `skill_evidence` | `candidate_id` | `candidates` | cascade |
@@ -1467,6 +1561,19 @@ erDiagram
 | `talent_request_suggestions` | `request_id` | `talent_requests` | cascade |
 | `talent_requests` | `org_id` | `organizations` | no action |
 | `talent_requests` | `requisition_id` | `requisitions` | no action |
+| `term_concept_links` | `concept_id` | `thesaurus_concepts` | cascade |
+| `term_concept_links` | `org_id` | `organizations` | cascade |
+| `term_vectors` | `org_id` | `organizations` | cascade |
+| `thesaurus_concepts` | `client_id` | `master_items` | cascade |
+| `thesaurus_concepts` | `org_id` | `organizations` | cascade |
+| `thesaurus_documents` | `org_id` | `organizations` | cascade |
+| `thesaurus_labels` | `client_id` | `master_items` | cascade |
+| `thesaurus_labels` | `concept_id` | `thesaurus_concepts` | cascade |
+| `thesaurus_labels` | `decided_by` | `users` | no action |
+| `thesaurus_labels` | `org_id` | `organizations` | cascade |
+| `thesaurus_relations` | `from_concept` | `thesaurus_concepts` | cascade |
+| `thesaurus_relations` | `org_id` | `organizations` | cascade |
+| `thesaurus_relations` | `to_concept` | `thesaurus_concepts` | cascade |
 | `training_feedback` | `actor_user_id` | `users` | no action |
 | `training_feedback` | `agent_run_id` | `agent_runs` | no action |
 | `training_feedback` | `agent_task_id` | `agent_tasks` | no action |
@@ -1512,27 +1619,52 @@ erDiagram
 | `agent_workflow_grants` | — | 6 | — |
 | `agent_workflow_versions` | — | 11 | (workflowId+version) |
 | `agent_workflows` | — | 14 | — |
+| `ai_field_issues` | — | 7 | — |
 | `ai_interviews` | Screening & interviews | 8 | — |
 | `ai_provider_credentials` | Communications & AI settings | 4 | (orgId+provider) |
 | `ai_redteam_checks` | — | 8 | — |
+<<<<<<< refactor
 | `ai_settings` | Communications & AI settings | 11 | (org_id) |
 | `ai_usage_events` | Communications & AI settings | 20 | — |
+||||||| bca8574
+| `ai_settings` | Communications & AI settings | 11 | (org_id) |
+| `ai_usage_events` | Communications & AI settings | 19 | — |
+=======
+| `ai_settings` | Communications & AI settings | 13 | (org_id) |
+| `ai_usage_events` | Communications & AI settings | 20 | — |
+>>>>>>> live 60c03b7
 | `applications` | Candidates & pipeline | 11 | (requisitionId+candidateId) |
 | `assessment_settings` | — | 8 | — |
 | `audit_log` | Identity & access | 10 | — |
 | `board_sync_state` | — | 11 | (integration_id) |
 | `board_webhook_events` | — | 15 | (dedupe_key) |
 | `call_reviews` | — | 22 | (call_id) |
+| `candidate_archive_imports` | — | 11 | — |
+| `candidate_archive_items` | — | 15 | (importId+fileHash) |
 | `candidate_assessments` | Candidates & pipeline | 23 | (token) |
+| `candidate_claims` | — | 13 | — |
+| `candidate_competencies` | — | 9 | — |
+| `candidate_competency_runs` | — | 6 | — |
+| `candidate_concepts` | — | 5 | — |
+| `candidate_cv_versions` | — | 15 | — |
+| `candidate_facts` | — | 7 | — |
+| `candidate_formatted_cvs` | — | 12 | — |
+| `candidate_identity_keys` | — | 7 | — |
+| `candidate_identity_settings` | — | 8 | — |
+| `candidate_merge_suggestions` | — | 12 | — |
+| `candidate_merges` | — | 10 | — |
 | `candidate_notes` | Candidates & pipeline | 8 | — |
 | `candidate_ownership_events` | Candidates & pipeline | 8 | — |
 | `candidate_referrals` | Candidates & pipeline | 11 | — |
+| `candidate_term_runs` | — | 4 | — |
+| `candidate_terms` | — | 5 | — |
 | `candidate_verifications` | Candidates & pipeline | 11 | — |
-| `candidates` | Candidates & pipeline | 43 | — |
+| `candidates` | Candidates & pipeline | 48 | — |
 | `capture_events` | Sourcing & integrations | 10 | — |
 | `comp_knowledge` | Intelligence | 17 | — |
 | `compensation_details` | — | 19 | — |
 | `compensation_requests` | — | 12 | (token) |
+| `concept_vectors` | — | 5 | — |
 | `content_templates` | Requisitions & job content | 16 | — |
 | `copilot_messages` | Intelligence | 7 | — |
 | `demand_outlooks` | — | 4 | — |
@@ -1541,7 +1673,7 @@ erDiagram
 | `email_settings` | Communications & AI settings | 11 | (org_id) |
 | `evaluations` | Candidates & pipeline | 15 | — |
 | `exchange_rates` | — | 9 | — |
-| `hiring_conversations` | — | 15 | — |
+| `hiring_conversations` | — | 16 | — |
 | `hiring_messages` | — | 8 | — |
 | `hr_incentive_schemes` | Offers & onboarding | 9 | — |
 | `hrms_employees` | — | 15 | (integrationId+externalId) |
@@ -1553,7 +1685,9 @@ erDiagram
 | `interview_slot_offers` | — | 23 | (token) |
 | `interview_transcripts` | — | 8 | (interview_id) |
 | `interviews` | Screening & interviews | 25 | — |
-| `job_descriptions` | Requisitions & job content | 17 | — |
+| `jd_import_items` | — | 18 | — |
+| `jd_requirement_profiles` | — | 8 | — |
+| `job_descriptions` | Requisitions & job content | 18 | — |
 | `job_index_notifications` | — | 10 | — |
 | `master_items` | Organisations & masters | 8 | — |
 | `match_scores` | Candidates & pipeline | 27 | — |
@@ -1563,15 +1697,18 @@ erDiagram
 | `offers` | Offers & onboarding | 24 | — |
 | `onboarding_documents` | Offers & onboarding | 23 | — |
 | `ontology_snapshots` | Intelligence | 11 | — |
+| `org_agent_grants` | — | 7 | — |
 | `org_agreements` | Organisations & masters | 10 | — |
 | `org_context_sources` | Organisations & masters | 17 | — |
+| `org_insight_builds` | — | 6 | — |
 | `org_job_distribution` | — | 7 | — |
 | `org_linkedin_connections` | Organisations & masters | 11 | — |
 | `org_members` | Organisations & masters | 12 | (orgId+email) |
 | `org_pool_shares` | Organisations & masters | 10 | (ownerOrg+partnerOrg) |
 | `org_profile_versions` | Organisations & masters | 16 | (orgId+version) |
 | `org_profiles` | Organisations & masters | 12 | — |
-| `organizations` | Organisations & masters | 35 | (slug), (capture_token), (capture_token_hash), (distribution_token_hash) |
+| `org_workflow_profiles` | — | 8 | — |
+| `organizations` | Organisations & masters | 38 | (slug), (capture_token), (capture_token_hash), (distribution_token_hash) |
 | `panel_agent_settings` | — | 5 | — |
 | `panel_assessments` | — | 23 | (interview_id) |
 | `panelist_scorecard_links` | — | 8 | (interviewId+panelistId), (token_hash) |
@@ -1588,17 +1725,21 @@ erDiagram
 | `policy_sources` | — | 12 | (orgId+url) |
 | `pooling_regions` | — | 5 | (orgId+name) |
 | `product_catalogue_commercials` | Organisations & masters | 8 | — |
+| `profile_match_runs` | — | 13 | — |
+| `profile_match_scores` | — | 20 | (requisitionId+candidateId) |
 | `rate_limit_hits` | — | 3 | — |
+| `requirement_concepts` | — | 6 | — |
 | `requisition_board_postings` | — | 16 | (requisitionId+provider) |
-| `requisitions` | Requisitions & job content | 55 | (orgId+code) |
+| `requisitions` | Requisitions & job content | 57 | (orgId+code) |
 | `role_panels` | — | 9 | (requisitionId+level) |
 | `round_substitutes` | — | 11 | — |
 | `salary_benchmarks` | Intelligence | 15 | — |
 | `scorecard_chases` | — | 7 | (interviewId+email) |
-| `screening_calls` | Screening & interviews | 39 | — |
+| `screening_calls` | Screening & interviews | 40 | — |
 | `screening_kits` | Screening & interviews | 11 | — |
 | `screening_prep_jobs` | Screening & interviews | 10 | (application_id) |
 | `screening_runs` | Screening & interviews | 23 | — |
+| `sector_taxonomy_terms` | — | 6 | (orgId+term) |
 | `service_request_minutes` | — | 7 | — |
 | `service_tokens` | — | 7 | — |
 | `sessions` | Identity & access | 9 | (token_hash) |
@@ -1613,6 +1754,12 @@ erDiagram
 | `studio_agent_versions` | — | 11 | (blueprintId+version) |
 | `talent_request_suggestions` | Candidates & pipeline | 8 | (requestId+candidateId) |
 | `talent_requests` | Candidates & pipeline | 10 | — |
+| `term_concept_links` | — | 4 | — |
+| `term_vectors` | — | 4 | — |
+| `thesaurus_concepts` | — | 8 | — |
+| `thesaurus_documents` | — | 4 | — |
+| `thesaurus_labels` | — | 18 | — |
+| `thesaurus_relations` | — | 6 | — |
 | `training_eval_results` | — | 13 | — |
 | `training_feedback` | — | 17 | — |
 | `training_inferences` | — | 22 | — |
@@ -1621,4 +1768,4 @@ erDiagram
 | `users` | Identity & access | 8 | (email) |
 | `voice_worker_heartbeat` | — | 4 | — |
 | `workflow_api_keys` | — | 10 | (key_hash) |
-| `workflow_runs` | — | 17 | (workflowId+triggerEventId) |
+| `workflow_runs` | — | 18 | (workflowId+triggerEventId) |

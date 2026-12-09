@@ -26,13 +26,39 @@ import {
   requisitions,
 } from "@db/schema";
 import { log } from "../log";
+import { capabilitiesOf, isWorkflowsOnly } from "@/lib/capabilities.server";
 import { agentRunScope } from "./context";
 import { loadPolicy } from "./policy";
-import { getAgent } from "./registry";
+import { agentGatedOff, getAgent } from "./registry";
 import { startRun, syncGateTasks } from "./runtime.server";
 import { activeRunFor } from "./tools";
+import { DEFERRED_DISPATCH } from "./events";
 
 const MAX_ATTEMPTS = 3;
+/** Work held for a busy agent is dropped (logged) after this long. */
+const DEFERRED_MAX_DAYS = 7;
+
+/** The agent is still busy on this candidate: try the deferred work next tick. */
+class StillBusy extends Error {}
+
+/** The agent's active runs on a subject (to tell covered work from new work). */
+async function activeRunsOn(
+  orgId: string,
+  agent: string,
+  subjectId: string,
+): Promise<{ id: string; goal: string }[]> {
+  return db
+    .select({ id: agentRuns.id, goal: agentRuns.goal })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.orgId, orgId),
+        eq(agentRuns.agentType, agent as never),
+        eq(agentRuns.subjectId, subjectId),
+        inArray(agentRuns.status, ["queued", "running", "awaiting_human"]),
+      ),
+    );
+}
 
 export type OrchestratorCounts = {
   processed: number;
@@ -76,6 +102,14 @@ export async function processAgentEvents(
         .where(eq(agentEvents.id, e.id));
       counts.processed++;
     } catch (err) {
+      if (err instanceof StillBusy) {
+        // Not a failure: the work waits for the agent's current run.
+        await db
+          .update(agentEvents)
+          .set({ status: "pending", updatedAt: new Date() })
+          .where(eq(agentEvents.id, e.id));
+        continue;
+      }
       counts.failed++;
       const attempts = e.attempts + 1;
       log.error("agent.orchestrator.event_failed", {
@@ -222,7 +256,84 @@ async function handle(e: Event): Promise<{ started: number; synced: number }> {
       await notifyAgentOff(e.orgId, req.id, agent);
       return;
     }
-    if (await activeRunFor(e.orgId, agent, subject.id)) return;
+    // The tenant's workflow profile gates the agent off entirely (§1.2) — the
+    // same rule startRun enforces; the scheduler must not even try.
+    // Workflows only (platform setting): agents run as workflow steps, never
+    // on their own from an event — the workflow starts its own step run.
+    if (await isWorkflowsOnly(e.orgId)) {
+      log.info("agent.orchestrator.workflows_only", { org_id: e.orgId, agent, type: e.type });
+      return;
+    }
+    if (agentGatedOff(await capabilitiesOf(e.orgId), agent)) {
+      log.info("agent.orchestrator.gated", { org_id: e.orgId, agent, type: e.type });
+      return;
+    }
+    if (await activeRunFor(e.orgId, agent, subject.id)) {
+      // Work for an agent already busy on the same candidate or role (often
+      // waiting on a person for something else) is held, not dropped, and
+      // starts once that run is done. A run waiting on a person does not
+      // cover new work, so role-level work is held too — unless the active
+      // run was started for this very goal.
+      const active = await activeRunsOn(e.orgId, agent, subject.id);
+      const covered =
+        // The busy run caused this event itself (its own follow-on step).
+        active.some((r) => r.id === e.sourceRunId) ||
+        (subject.type === "requisition" && active.some((r) => r.goal.includes(goal)));
+      if (!covered && e.type !== DEFERRED_DISPATCH) {
+        // One held item per agent and candidate (or role): later work joins
+        // it, so the agent starts once with everything, not once per event.
+        const [held] = await db
+          .select({ id: agentEvents.id, payload: agentEvents.payload })
+          .from(agentEvents)
+          .where(
+            and(
+              eq(agentEvents.orgId, e.orgId),
+              eq(agentEvents.type, DEFERRED_DISPATCH),
+              eq(agentEvents.subjectId, subject.id),
+              inArray(agentEvents.status, ["pending", "processing"]),
+              sql`${agentEvents.payload} ->> 'agent' = ${agent}`,
+            ),
+          )
+          .limit(1);
+        if (held) {
+          const p = held.payload as { goal?: string; after?: string };
+          if (!(p.goal ?? "").includes(goal))
+            await db
+              .update(agentEvents)
+              .set({
+                payload: {
+                  ...p,
+                  goal: `${p.goal ?? ""}\n\nThen (latest first if they conflict): ${goal}`,
+                  after: `${p.after ?? ""},${e.type}`,
+                },
+                updatedAt: new Date(),
+              })
+              .where(eq(agentEvents.id, held.id));
+        } else {
+          const { emitAgentEvent } = await import("./events");
+          await emitAgentEvent({
+            orgId: e.orgId,
+            type: DEFERRED_DISPATCH,
+            subjectType: subject.type,
+            subjectId: subject.id,
+            actorUserId: e.actorUserId,
+            payload: { agent, goal, requisitionId: req.id, after: e.type },
+          });
+          // The role's desk thread hears why nothing happened yet.
+          const { noteHeldWork } = await import("../desk/desk.server");
+          await noteHeldWork(e.orgId, req.id, agent).catch((err) =>
+            log.warn("desk.note_held_failed", { org_id: e.orgId, error: err as Error }),
+          );
+        }
+        log.info("agent.orchestrator.dispatch_deferred", {
+          org_id: e.orgId,
+          agent,
+          type: e.type,
+        });
+      }
+      if (e.type === DEFERRED_DISPATCH) throw new StillBusy();
+      return;
+    }
     await startRun({
       orgId: e.orgId,
       agentType: agent,
@@ -234,6 +345,20 @@ async function handle(e: Event): Promise<{ started: number; synced: number }> {
     });
     started++;
   };
+
+  if (e.type === DEFERRED_DISPATCH) {
+    const p = e.payload as { agent?: string; goal?: string };
+    if (Date.now() - e.createdAt.getTime() > DEFERRED_MAX_DAYS * 864e5) {
+      log.warn("agent.orchestrator.deferred_expired", { org_id: e.orgId, agent: p.agent ?? "" });
+      return { started, synced };
+    }
+    if (p.agent && p.goal)
+      await dispatch(p.agent as Parameters<typeof dispatch>[0], p.goal, {
+        type: e.subjectType === "requisition" ? "requisition" : "application",
+        id: e.subjectId,
+      });
+    return { started, synced };
+  }
 
   const latestJd = async () =>
     (
@@ -272,12 +397,11 @@ async function handle(e: Event): Promise<{ started: number; synced: number }> {
     // Hiring desk: the person chose to reuse an earlier role's approved JD.
     const { reuseJdIfChosen } = await import("../desk/desk.server");
     const reused = await reuseJdIfChosen(e.orgId, req.id);
-    const jd = reused ? { status: "approved" as const } : await latestJd();
+    const jd = reused ? { status: "pending_dh" as const } : await latestJd();
     if (!jd || jd.status === "draft" || jd.status === "changes_requested") {
-      await dispatch(
-        "jd",
-        `Requisition ${req.code} "${req.title}" is approved. Draft its job description and get it approved by the department head.`,
-      );
+      // A JD the person shared in the hiring thread is filed as written, not redrafted.
+      const { jdGoalForRequisition } = await import("../desk/desk.server");
+      await dispatch("jd", await jdGoalForRequisition(e.orgId, req));
     }
   }
 
@@ -287,22 +411,27 @@ async function handle(e: Event): Promise<{ started: number; synced: number }> {
     await onJdApproved(e.orgId, req.id, e.subjectType === "jd" ? e.subjectId : null);
   }
 
+  // Per candidate (subject: the application): a role-level run waiting on a
+  // person holds the role's one run slot and would swallow these.
   if (e.type === "application.shortlisted") {
     const ids = (e.payload as { applicationIds?: string[] }).applicationIds ?? [];
-    await dispatch(
-      "screening",
-      `${ids.length} candidate(s) were shortlisted for ${req.code} "${req.title}". Prepare their screening kits, send assessments and summarise who should proceed.`,
-    );
+    for (const id of ids)
+      await dispatch(
+        "screening",
+        `A candidate was shortlisted for ${req.code} "${req.title}":\n- application ${id}\nPrepare their screening kit, arrange their screening as your instructions say, and summarise whether they should proceed.`,
+        { type: "application", id },
+      );
   }
 
   if (e.type === "application.advanced") {
     const ids = (e.payload as { applicationIds?: string[] }).applicationIds ?? [];
-    await dispatch(
-      "interview",
-      `${ids.length} candidate(s) advanced to an interview round for ${req.code} "${req.title}". Book their next rounds.`,
-      // One candidate: the run is theirs, so its cost counts in their hiring cost.
-      ids.length === 1 ? { type: "application", id: ids[0]! } : undefined,
-    );
+    for (const id of ids)
+      await dispatch(
+        "interview",
+        `A candidate advanced to an interview round for ${req.code} "${req.title}":\n- application ${id}\nBook their next round.`,
+        // The run is theirs, so its cost counts in their hiring cost.
+        { type: "application", id },
+      );
   }
 
   if (e.type === "scorecard.submitted") {
@@ -313,17 +442,24 @@ async function handle(e: Event): Promise<{ started: number; synced: number }> {
       finalRound?: boolean;
       policy?: string;
       heldForPanelReview?: boolean;
+      /** Sent again once the HR head went with the panel after a disagreement. */
+      afterPanelReview?: { agentVerdict: string; agentRating: number | null };
     };
     // Under the "immediate" policy the round's verdict already moved the
-    // candidate: nobody is asked for a hiring decision.
+    // candidate: nobody is asked for a hiring decision. A disagreement held
+    // for the HR head's panel review asks for nothing until that review.
     const due =
+      !p.heldForPanelReview &&
       p.policy !== "immediate" &&
       (p.finalRound !== false || p.verdict === "hold" || p.verdict === "reject");
+    const dissent = p.afterPanelReview
+      ? ` The round's panel agent disagreed (its view: ${p.afterPanelReview.agentVerdict}${p.afterPanelReview.agentRating == null ? "" : `, ${p.afterPanelReview.agentRating}/5`}); the HR head reviewed it and went with the panel — say so in the request.`
+      : "";
     await dispatch(
       "evaluation",
       `Interview round L${p.level ?? "?"} is complete (round verdict: ${p.verdict ?? "?"}) for ${req.code} "${req.title}". Debrief candidate application ${p.applicationId}${
         due
-          ? " and ask the hiring manager for the hiring decision."
+          ? ` and ask the hiring manager for the hiring decision.${dissent}`
           : p.heldForPanelReview
             ? ". The move is on hold: the round's panel agent disagrees with the panel and the HR head reviews it. Write the debrief only — do not request a hiring decision."
             : p.policy === "immediate"
@@ -382,10 +518,17 @@ async function handle(e: Event): Promise<{ started: number; synced: number }> {
   }
 
   if (e.type === "interview.missed" && applicationId) {
-    const p = e.payload as { level?: number; outcome?: string };
+    const p = e.payload as {
+      level?: number;
+      outcome?: string;
+      noShows?: { memberId: string | null; name: string }[];
+    };
+    const noShows = p.noShows ?? [];
     await dispatch(
       "interview",
-      `The L${p.level ?? "?"} interview for candidate application ${applicationId} (${req.code} "${req.title}") did not happen (${(p.outcome ?? "").replace(/_/g, " ")}). Offer new times for that round.`,
+      noShows.length
+        ? `The L${p.level ?? "?"} interview for candidate application ${applicationId} (${req.code} "${req.title}") did not happen: panel no-show — ${noShows.map((m) => `${m.name}${m.memberId ? ` (memberId ${m.memberId})` : ""}`).join(", ")} did not join and gave no notice. The candidate must not be lost: for each of them, list_substitutes and propose_substitute (the round is no longer booked, so any eligible person will do). Once you are told a stand-in is approved, offer new times with the candidate's panel. Never offer times that include anyone who missed. If no stand-in exists or one is declined, handoff with the reason.`
+        : `The L${p.level ?? "?"} interview for candidate application ${applicationId} (${req.code} "${req.title}") did not happen (${(p.outcome ?? "").replace(/_/g, " ")}). Offer new times for that round.`,
       { type: "application", id: applicationId },
     );
   }
@@ -617,9 +760,12 @@ async function handle(e: Event): Promise<{ started: number; synced: number }> {
         `Requisition ${req.code} "${req.title}" and its job description are approved. Publish it internally and prepare the external posts.`,
       );
     }
-    // The Distribution agent advertises it across the portals — only where the
-    // organisation switched it on (no "agent is off" note for an optional agent).
+    // Already published (or Publishing is off): advertise now; otherwise the
+    // Distribution agent starts when Publishing finishes (role.published).
+    const publishingOn =
+      getAgent("publishing") && (await loadPolicy(e.orgId, "publishing")).enabled;
     if (
+      (published || !publishingOn) &&
       getAgent("distribution") &&
       (await loadPolicy(e.orgId, "distribution")).enabled &&
       !(await recentRun(e.orgId, "distribution", 24 * 30, req.id))
@@ -629,6 +775,20 @@ async function handle(e: Event): Promise<{ started: number; synced: number }> {
         `Requisition ${req.code} "${req.title}" and its job description are approved. Advertise it on the right job portals and make sure the CVs they send back reach it.`,
       );
     }
+  }
+  // Published: the Distribution agent advertises it across the portals — only where
+  // the organisation switched it on (no "agent is off" note for an optional agent).
+  if (
+    e.type === "role.published" &&
+    req.status === "approved" &&
+    getAgent("distribution") &&
+    (await loadPolicy(e.orgId, "distribution")).enabled &&
+    !(await recentRun(e.orgId, "distribution", 24 * 30, req.id))
+  ) {
+    await dispatch(
+      "distribution",
+      `Requisition ${req.code} "${req.title}" is published. Advertise it on the right job portals and make sure the CVs they send back reach it.`,
+    );
   }
   return { started, synced };
 }
@@ -705,7 +865,16 @@ async function enabledOrgs(agentType: string, orgId?: string): Promise<string[]>
         sql`not exists (select 1 from agent_policies p where p.org_id = ${agentPolicies.orgId} and p.agent_type = '*' and p.enabled = false)`,
       ),
     );
-  return rows.map((r) => r.orgId);
+  // Workflows-only organisations get no standing agent work (platform setting);
+  // the follow-up agent still chases their open requests, workflow ones included.
+  // Locked agents (not granted to the organisation) get no standing work at all.
+  const { agentGranted } = await import("./grants.server");
+  const out: string[] = [];
+  for (const r of rows) {
+    if (!(await agentGranted(r.orgId, agentType))) continue;
+    if (agentType === "followup" || !(await isWorkflowsOnly(r.orgId))) out.push(r.orgId);
+  }
+  return out;
 }
 
 async function ownerOf(orgId: string): Promise<string | null> {
@@ -766,6 +935,7 @@ export async function scheduleSweeps(opts: { orgId?: string } = {}): Promise<num
   // at the next 6-hourly pass; agent-added ones are scored by the run that added them.
   if (getAgent("intake")) {
     for (const orgId of await enabledOrgs("intake", opts.orgId)) {
+      if (agentGatedOff(await capabilitiesOf(orgId), "intake")) continue;
       const fresh = (await db.execute(sql`
         select a.requisition_id id, count(*)::int n, string_agg(distinct a.source, ', ') sources
         from ${applications} a
@@ -812,11 +982,17 @@ export async function scheduleSweeps(opts: { orgId?: string } = {}): Promise<num
     const { starvingRoles } = await import("./sourcing.server");
     const { matchNewCvsToRoles } = await import("./pool-match.server");
     for (const orgId of await enabledOrgs("sourcing", opts.orgId)) {
-      try {
-        await matchNewCvsToRoles(orgId);
-      } catch (err) {
-        log.warn("pool.match_failed", { org_id: orgId, error: err as Error });
+      const caps = await capabilitiesOf(orgId);
+      // Pool match writes straight into the pipeline: a tenant whose profile
+      // gates the pool capability off gets no automatic additions (§1.2).
+      if (caps.includes("matching.pool")) {
+        try {
+          await matchNewCvsToRoles(orgId);
+        } catch (err) {
+          log.warn("pool.match_failed", { org_id: orgId, error: err as Error });
+        }
       }
+      if (agentGatedOff(caps, "sourcing")) continue;
       for (const r of await starvingRoles(orgId)) {
         const principal = r.createdBy ?? (await ownerOf(orgId));
         if (!principal) continue;
@@ -836,6 +1012,7 @@ export async function scheduleSweeps(opts: { orgId?: string } = {}): Promise<num
   // listings, unread inbox mail and role-limited CVs past retention.
   if (getAgent("distribution")) {
     for (const orgId of await enabledOrgs("distribution", opts.orgId)) {
+      if (agentGatedOff(await capabilitiesOf(orgId), "distribution")) continue;
       const [recent] = await db
         .select({ id: agentRuns.id })
         .from(agentRuns)
@@ -981,8 +1158,11 @@ export async function scheduleSweeps(opts: { orgId?: string } = {}): Promise<num
   }
   // Booked rounds coming up: the candidate and the panel are reminded ~24 h and ~1 h before.
   try {
-    const { sweepInterviewReminders } = await import("@/lib/interview-reminders.server");
+    const { sweepInterviewReminders, sweepStartedRounds } =
+      await import("@/lib/interview-reminders.server");
     await sweepInterviewReminders(opts.orgId);
+    // A round past its start with no sign it happened: HR is asked at once.
+    await sweepStartedRounds(opts.orgId);
   } catch (err) {
     log.warn("interview.reminder_sweep_failed", { error: err as Error });
   }
@@ -1072,11 +1252,15 @@ export async function scheduleSweeps(opts: { orgId?: string } = {}): Promise<num
   try {
     const { announceNewApplicants } = await import("../desk/desk.server");
     await announceNewApplicants(opts.orgId);
+    // Desk requests queued behind a busy agent start once it is free.
+    const { drainQueuedWork } = await import("../desk/desk.server");
+    await drainQueuedWork(opts.orgId);
   } catch (err) {
     log.warn("desk.announce_failed", { error: err as Error });
   }
   if (getAgent("intake")) {
     for (const orgId of await enabledOrgs("intake", opts.orgId)) {
+      if (agentGatedOff(await capabilitiesOf(orgId), "intake")) continue;
       const reqs = await db
         .select({
           id: requisitions.id,
@@ -1131,13 +1315,13 @@ export async function scheduleSweeps(opts: { orgId?: string } = {}): Promise<num
           n: number;
         }[];
         const topUp = held?.n
-          ? `do not add candidates from the talent pool — ${held.n} held candidate(s) are still waiting for a person to decide`
+          ? `do not add candidates from the talent pool — rank the ${held.n} candidate(s) scored below the bar with the rest`
           : "top up from the talent pool if the shortlist is thin";
         await startRun({
           orgId,
           agentType: "intake",
           principalUserId: principal,
-          goal: `Review the pipeline for ${r.code} "${r.title}": score new applications, review held candidates, propose rejections for a person to confirm, and ${topUp}.\n\nRequisition id: ${r.id}`,
+          goal: `Review the pipeline for ${r.code} "${r.title}": score new applications, ${topUp}, and propose the final shortlist for a person to approve.\n\nRequisition id: ${r.id}`,
           subjectType: "requisition",
           subjectId: r.id,
         });

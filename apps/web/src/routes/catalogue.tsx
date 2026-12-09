@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Download, FileSpreadsheet, Search } from "lucide-react";
+import { BookOpen, Download, Eye, FileSpreadsheet, Search } from "lucide-react";
 
 import {
   readCatalogue,
@@ -11,8 +11,13 @@ import {
   type CatalogueRow,
 } from "@/lib/catalogue.functions";
 import { CATALOGUE_SUMMARY, CATALOGUE_TIERS, totalCapabilities } from "@/lib/product-catalogue";
-import { downloadCataloguePdf, downloadCatalogueXlsx } from "@/lib/catalogue-export";
+import {
+  downloadCataloguePdf,
+  downloadCatalogueXlsx,
+  cataloguePdfUrl,
+} from "@/lib/catalogue-export";
 import { usePlatform } from "@/hooks/usePlatform";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -27,13 +32,13 @@ import {
 export const Route = createFileRoute("/catalogue")({
   head: () => ({
     meta: [
-      { title: "Product catalogue — ATSIQ modules, capabilities & commercials" },
+      { title: "Product catalogue — Scout modules, capabilities & commercials" },
       {
         name: "description",
         content:
-          "Product-owner catalogue of every ATSIQ module, the capabilities inside it, who it serves and its commercial terms, downloadable as PDF or Excel.",
+          "Product-owner catalogue of every Scout module, the capabilities inside it, who it serves and its commercial terms, downloadable as PDF or Excel.",
       },
-      { property: "og:title", content: "ATSIQ product catalogue" },
+      { property: "og:title", content: "Scout product catalogue" },
       {
         property: "og:description",
         content:
@@ -57,6 +62,7 @@ function Catalogue() {
 
   const [q, setQ] = useState("");
   const [tier, setTier] = useState("all");
+  const [preview, setPreview] = useState<string | null>(null);
 
   const rows = useMemo(() => {
     const list = cat.data?.modules ?? [];
@@ -102,6 +108,9 @@ function Catalogue() {
           </p>
         </div>
         <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setPreview("/Scout_Product_Handbook.pdf")}>
+            <BookOpen className="mr-2 size-4" /> Product handbook
+          </Button>
           <Button
             variant="outline"
             disabled={!cat.data}
@@ -109,11 +118,54 @@ function Catalogue() {
           >
             <FileSpreadsheet className="mr-2 size-4" /> Excel
           </Button>
+          <Button
+            variant="outline"
+            disabled={!cat.data}
+            onClick={() => cat.data && setPreview(cataloguePdfUrl(cat.data))}
+          >
+            <Eye className="mr-2 size-4" /> Preview
+          </Button>
           <Button disabled={!cat.data} onClick={() => cat.data && downloadCataloguePdf(cat.data)}>
             <Download className="mr-2 size-4" /> PDF
           </Button>
         </div>
       </header>
+      <Dialog
+        open={preview != null}
+        onOpenChange={(open) => {
+          if (!open && preview?.startsWith("blob:")) URL.revokeObjectURL(preview);
+          if (!open) setPreview(null);
+        }}
+      >
+        <DialogContent className="flex h-[90vh] max-w-5xl flex-col">
+          <DialogHeader>
+            <DialogTitle>
+              {preview === "/Scout_Product_Handbook.pdf" ? "Product handbook" : "Product catalogue"}
+            </DialogTitle>
+          </DialogHeader>
+          {preview && <iframe title="Preview" src={preview} className="w-full flex-1 border" />}
+          <div className="flex justify-end">
+            {preview === "/Scout_Product_Handbook.pdf" ? (
+              <div className="flex gap-2">
+                <Button variant="outline" asChild>
+                  <a href="/Scout_Product_Handbook.docx" download>
+                    <Download className="mr-2 size-4" /> Word
+                  </a>
+                </Button>
+                <Button asChild>
+                  <a href="/Scout_Product_Handbook.pdf" download>
+                    <Download className="mr-2 size-4" /> PDF
+                  </a>
+                </Button>
+              </div>
+            ) : (
+              <Button onClick={() => cat.data && downloadCataloguePdf(cat.data)}>
+                <Download className="mr-2 size-4" /> Download PDF
+              </Button>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <div className="grid gap-3 sm:grid-cols-3">
         <Figure label="Modules" value={String(cat.data?.modules.length ?? 0)} />

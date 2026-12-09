@@ -53,6 +53,7 @@ const {
   orgMembers,
   organizations,
   users,
+<<<<<<< refactor
 } = await import("../apps/web/drizzle/schema");
 const registry = await import("../apps/web/src/server/agents/registry");
 const { registerPhase1Tools } = await import("../apps/web/src/server/agents/tools");
@@ -68,6 +69,38 @@ const { registerExpertTools } = await import("../apps/web/src/server/agents/tool
 const { registerPanelTools } = await import("../apps/web/src/server/agents/tools-panel");
 const { registerOntologyTools } = await import("../apps/web/src/server/agents/tools-ontology");
 const { registerVoiceGuardTools } = await import("../apps/web/src/server/agents/tools-voice-guard");
+||||||| bca8574
+} = await import("../drizzle/schema");
+const registry = await import("@ats/kernel/server");
+const { registerPhase1Tools } = await import("../apps/web/src/server/agents/tools");
+const { registerPhase2Tools } = await import("../apps/web/src/server/agents/tools-phase2");
+const { registerPhase3Tools } = await import("../apps/web/src/server/agents/tools-phase3");
+const { registerPhase4Tools } = await import("../apps/web/src/server/agents/tools-phase4");
+const { registerSourcingTools } = await import("../apps/web/src/server/agents/tools-sourcing");
+const { registerDistributionTools } = await import("../apps/web/src/server/agents/tools-distribution");
+const { registerOrgTools } = await import("../apps/web/src/server/agents/tools-org");
+const { registerLabourTools } = await import("../apps/web/src/server/agents/tools-labour");
+const { registerExpertTools } = await import("../apps/web/src/server/agents/tools-expert");
+const { registerPanelTools } = await import("../apps/web/src/server/agents/tools-panel");
+const { registerOntologyTools } = await import("../apps/web/src/server/agents/tools-ontology");
+const { registerVoiceGuardTools } = await import("../apps/web/src/server/agents/tools-voice-guard");
+=======
+} = await import("../drizzle/schema");
+const registry = await import("@ats/kernel/server");
+const { registerPhase1Tools } = await import("../apps/web/src/server/agents/tools");
+const { registerPhase2Tools } = await import("../apps/web/src/server/agents/tools-phase2");
+const { registerPhase3Tools } = await import("../apps/web/src/server/agents/tools-phase3");
+const { registerPhase4Tools } = await import("../apps/web/src/server/agents/tools-phase4");
+const { registerSourcingTools } = await import("../apps/web/src/server/agents/tools-sourcing");
+const { registerDistributionTools } = await import("../apps/web/src/server/agents/tools-distribution");
+const { registerOrgTools } = await import("../apps/web/src/server/agents/tools-org");
+const { registerLabourTools } = await import("../apps/web/src/server/agents/tools-labour");
+const { registerExpertTools } = await import("../apps/web/src/server/agents/tools-expert");
+const { registerPanelTools } = await import("../apps/web/src/server/agents/tools-panel");
+const { registerRoundTools } = await import("../apps/web/src/server/agents/round-gate.server");
+const { registerOntologyTools } = await import("../apps/web/src/server/agents/tools-ontology");
+const { registerVoiceGuardTools } = await import("../apps/web/src/server/agents/tools-voice-guard");
+>>>>>>> live 60c03b7
 const {
   registerPhase1Agents,
   registerPhase2Agents,
@@ -184,6 +217,7 @@ describe("change control", () => {
     registerLabourTools();
     registerExpertTools();
     registerPanelTools();
+    registerRoundTools();
     registerOntologyTools();
     registerVoiceGuardTools();
     registerPhase1Agents();

@@ -9,7 +9,14 @@ import { eq } from "drizzle-orm";
 import { db } from "../../../server/db";
 import { users } from "@db/schema";
 import { signActionToken } from "../../../server/action-token";
+<<<<<<< refactor
 import { sendTemplateEmail } from "@ats/comms/server";
+||||||| bca8574
+import { sendTemplateEmail } from "../../../lib/email-templates/send-email";
+=======
+import { sendTemplateEmail } from "../../../lib/email-templates/send-email";
+import { isPasswordLocked } from "../../../server/password-lock";
+>>>>>>> live 60c03b7
 
 const GENERIC = "If that address has an ATSIQ account, a reset link is on its way.";
 
@@ -28,7 +35,7 @@ export const Route = createFileRoute("/api/auth/request-reset")({
             .where(eq(users.email, email))
             .limit(1);
 
-          if (user) {
+          if (user && !isPasswordLocked(email)) {
             const siteUrl = process.env["PUBLIC_SITE_URL"] ?? new URL(request.url).origin;
             const token = signActionToken(user.id, "password-reset", 60 * 60 * 1000);
             await sendTemplateEmail("password-recovery", email, {
@@ -39,7 +46,10 @@ export const Route = createFileRoute("/api/auth/request-reset")({
             });
           }
           return Response.json({ ok: true, message: GENERIC });
-        } catch {
+        } catch (err) {
+          // The reply stays generic (no account enumeration), but the failure
+          // is logged so a broken relay is diagnosable server-side.
+          console.error("Password-reset email failed to send", err);
           return Response.json({ ok: true, message: GENERIC });
         }
       },

@@ -74,6 +74,13 @@ export type WorkflowContext = {
    * the flow pauses on that step until a person presses Retry or Skip.
    */
   stoppedRun?: string | null;
+  /**
+   * A run started by hand with a hiring need: before the requisition agent
+   * starts, the hiring desk's intake asks the person for the details the need
+   * does not give (the same required details as the desk). "asking" pauses the
+   * run on that step; "done" carries the confirmed details into the goal.
+   */
+  intake?: { status: "asking" | "done"; brief?: string } | null;
 };
 
 /* -------------------------------------------------------------- the graph */
@@ -252,6 +259,11 @@ export function stepGoal(goal: string, ctx: WorkflowContext): string {
   const prev = ctx.last?.result?.trim() ?? "";
   const parts = [own];
   if (need && !own.includes(need)) parts.push(`Hiring need: ${need.slice(0, 2000)}`);
+  const brief = ctx.intake?.brief?.trim();
+  if (brief && !own.includes(brief))
+    parts.push(
+      `Hiring details the person confirmed (use them as given; do not replace them with assumptions):\n${brief.slice(0, 3000)}`,
+    );
   if (prev && !own.includes(prev.slice(0, 200)))
     parts.push(`What the previous step produced:\n${prev.slice(0, 3000)}`);
   return parts.join("\n\n");
@@ -467,6 +479,45 @@ async function subjectFromRuns(runIds: string[]): Promise<{ type: string; id: st
   return null;
 }
 
+/**
+ * Agent mode: a flow whose trigger sets the requisition approval levels stamps
+ * them on the role it raised, before anyone approves it (only while the role is
+ * still a draft or waiting for the department head). The published version is
+ * the super admin's; the stamp is audited.
+ */
+export async function stampApprovalLevels(
+  wr: { orgId: string; workflowId: string; version: number },
+  requisitionId: string,
+): Promise<boolean> {
+  const graph = await versionGraph(wr.workflowId, wr.version);
+  const levels = triggerOf(graph ?? { nodes: [], edges: [] })?.data.approvalLevels;
+  if (levels !== 1 && levels !== 3) return false;
+  const stamped = await db
+    .update(requisitions)
+    .set({ approvalLevels: levels })
+    .where(
+      and(
+        eq(requisitions.id, requisitionId),
+        eq(requisitions.orgId, wr.orgId),
+        inArray(requisitions.status, ["draft", "pending_dh"]),
+        isNull(requisitions.approvalLevels),
+      ),
+    )
+    .returning({ id: requisitions.id });
+  if (!stamped.length) return false;
+  const { writeAudit } = await import("../audit");
+  await writeAudit({
+    actor: "system:agent-workflow",
+    actorUserId: null,
+    orgId: wr.orgId,
+    action: "requisition.approval_levels_set",
+    entityType: "requisition",
+    entityId: requisitionId,
+    detail: { levels, workflowId: wr.workflowId, version: wr.version },
+  });
+  return true;
+}
+
 /** A flow learns its role from the first event one of its own agents caused. */
 async function linkSubject(e: EventRow): Promise<void> {
   if (!e.sourceRunId) return;
@@ -482,6 +533,7 @@ async function linkSubject(e: EventRow): Promise<void> {
     const ctx = wr.context as WorkflowContext;
     if (ctx.subject || !(ctx.runs ?? []).includes(e.sourceRunId)) continue;
     ctx.subject = { type: "requisition", id: requisitionId };
+    await stampApprovalLevels(wr, requisitionId);
     await db
       .update(workflowRuns)
       .set({
@@ -545,7 +597,10 @@ async function resumeWaiting(e: EventRow): Promise<void> {
       };
       if (!conditionHolds(step, probe)) continue;
     }
-    if (!ctx.subject && requisitionId) ctx.subject = { type: "requisition", id: requisitionId };
+    if (!ctx.subject && requisitionId) {
+      ctx.subject = { type: "requisition", id: requisitionId };
+      await stampApprovalLevels(wr, requisitionId);
+    }
     ctx.wait = { status: "happened", event: e.type, at: new Date().toISOString() };
     ctx.payload = { ...ctx.payload, ...((e.payload ?? {}) as Record<string, unknown>) };
     await moveOn(wr, ctx, `${e.type} happened.`);
@@ -642,6 +697,100 @@ async function moveOn(
   if (moved.length && next) await advanceWorkflowRun(wr.id);
 }
 
+/**
+ * A run the workflow joined (started by an event before the step) moves into
+ * the run's thread, with the requests it already opened, so nothing it asks
+ * is missing from the workflow's view.
+ */
+async function adoptRun(orgId: string, runId: string, conversationId: string): Promise<void> {
+  try {
+    const moved = await db
+      .update(agentRuns)
+      .set({ conversationId })
+      .where(
+        and(eq(agentRuns.id, runId), eq(agentRuns.orgId, orgId), isNull(agentRuns.conversationId)),
+      )
+      .returning({ agentType: agentRuns.agentType });
+    if (!moved.length) return;
+    const { agentTasks } = await import("@db/schema");
+    const open = await db
+      .select()
+      .from(agentTasks)
+      .where(
+        and(
+          eq(agentTasks.orgId, orgId),
+          eq(agentTasks.runId, runId),
+          eq(agentTasks.status, "open"),
+        ),
+      );
+    const { onTaskOpened } = await import("../desk/desk.server");
+    for (const t of open)
+      await onTaskOpened({ conversationId, orgId, agentType: moved[0]!.agentType }, t);
+  } catch (e) {
+    log.warn("workflow.adopt_failed", { org_id: orgId, error: e as Error });
+  }
+}
+
+/**
+ * The run's own thread (kind `workflow`): created on the first agent step and
+ * linked to the role once known. Agents the run starts post their cards here,
+ * the same cards the hiring-desk chat shows. Never blocks the step.
+ */
+export async function runThread(
+  wr: { id: string; orgId: string; workflowId: string },
+  ctx: WorkflowContext,
+): Promise<string | null> {
+  try {
+    const { hiringConversations, hiringMessages, agentWorkflows } = await import("@db/schema");
+    const requisitionId = ctx.subject?.type === "requisition" ? ctx.subject.id : null;
+    const [have] = await db
+      .select({ id: hiringConversations.id, requisitionId: hiringConversations.requisitionId })
+      .from(hiringConversations)
+      .where(
+        and(eq(hiringConversations.orgId, wr.orgId), eq(hiringConversations.workflowRunId, wr.id)),
+      )
+      .limit(1);
+    if (have) {
+      if (requisitionId && !have.requisitionId)
+        await db
+          .update(hiringConversations)
+          .set({ requisitionId, status: "active", updatedAt: new Date() })
+          .where(and(eq(hiringConversations.id, have.id), eq(hiringConversations.orgId, wr.orgId)));
+      return have.id;
+    }
+    if (!ctx.principal) return null;
+    const [w] = await db
+      .select({ name: agentWorkflows.name })
+      .from(agentWorkflows)
+      .where(eq(agentWorkflows.id, wr.workflowId))
+      .limit(1);
+    const need = typeof ctx.payload?.["need"] === "string" ? (ctx.payload["need"] as string) : "";
+    const [c] = await db
+      .insert(hiringConversations)
+      .values({
+        orgId: wr.orgId,
+        createdBy: ctx.principal,
+        title: (need.split("\n")[0] || w?.name || "Workflow").slice(0, 120),
+        kind: "workflow",
+        status: requisitionId ? "active" : "gathering",
+        requisitionId,
+        workflowRunId: wr.id,
+      })
+      .onConflictDoNothing()
+      .returning({ id: hiringConversations.id });
+    // Another advance created it a moment ago: use that one.
+    if (!c) return runThread(wr, ctx);
+    if (need)
+      await db
+        .insert(hiringMessages)
+        .values({ conversationId: c.id, orgId: wr.orgId, role: "user", body: need });
+    return c.id;
+  } catch (e) {
+    log.warn("workflow.thread_failed", { org_id: wr.orgId, error: e as Error });
+    return null;
+  }
+}
+
 /** Start every published workflow granted to the event's organisation whose trigger matches. */
 export async function startWorkflowsFor(e: EventRow): Promise<number> {
   if (!e.subjectId || !e.subjectType) return 0;
@@ -689,6 +838,10 @@ export async function startWorkflowManually(input: {
   userId: string;
   need: string;
 }): Promise<{ runId: string }> {
+  // The hiring desk, the workflow API and the console can each be the first
+  // agent code a fresh server runs: load the agents before the first step.
+  const { ensureAgentsRegistered } = await import("./index");
+  ensureAgentsRegistered();
   const [m] = (await grantedVersions(input.orgId, MANUAL_TRIGGER)).filter(
     (x) => x.workflowId === input.workflowId,
   );
@@ -819,6 +972,29 @@ export async function advanceWorkflowRun(id: string): Promise<void> {
         note(node.id, "Nobody to act for.");
         return void (await end("failed", "No person to act for."));
       }
+      // The hiring desk's intake, before a new role is drafted from a need typed
+      // by hand: the person is asked for every required detail the need leaves out,
+      // exactly as on the desk, instead of the agent assuming them.
+      if (
+        agentType === "requisition" &&
+        !ctx.subject &&
+        ctx.event.type === MANUAL_TRIGGER &&
+        ctx.intake?.status !== "done"
+      ) {
+        const thread = await runThread(wr, ctx);
+        if (thread) {
+          const { openWorkflowIntake } = await import("../desk/desk.server");
+          const brief = await openWorkflowIntake(wr.orgId, thread);
+          if (brief === null) {
+            ctx.intake = { status: "asking" };
+            note(node.id, "Asking for the hiring details the need leaves out.");
+            await save({ status: "waiting", currentNode: node.id });
+            return;
+          }
+          ctx.intake = { status: "done", brief };
+          note(node.id, "The hiring details are complete.");
+        }
+      }
       const subject = ctx.subject ?? null;
       const [existing] = subject
         ? await db
@@ -847,11 +1023,25 @@ export async function advanceWorkflowRun(id: string): Promise<void> {
       }
       ctx.queuedBehind = null;
       let runId = existing?.id;
-      if (runId) note(node.id, "Joined the run this event already started.");
-      else {
+      if (runId) {
+        note(node.id, "Joined the run this event already started.");
+        const thread = await runThread(wr, ctx);
+        if (thread) await adoptRun(wr.orgId, runId, thread);
+      } else {
+        // A run started by hand may be the process's first agent work.
+        (await import("./index")).ensureAgentsRegistered();
         const { startRun } = await import("./runtime.server");
-        const goal = stepGoal(node.data.goal ?? "", ctx);
+        const conversationId = await runThread(wr, ctx);
+        let goal = stepGoal(node.data.goal ?? "", ctx);
+        // The agent's own rules hold here as in the hiring desk: a JD the
+        // person attached in the thread is filed word for word, not redrafted.
+        if (agentType === "jd" && conversationId) {
+          const { ownJdGoalLine } = await import("../desk/desk.server");
+          const line = await ownJdGoalLine({ id: conversationId, orgId: wr.orgId });
+          if (line) goal = `${line}\n\n${goal}`;
+        }
         ({ runId } = await startRun({
+          conversationId,
           orgId: wr.orgId,
           agentType,
           principalUserId: ctx.principal,
@@ -875,6 +1065,59 @@ export async function advanceWorkflowRun(id: string): Promise<void> {
     }
   }
   await end("failed", "The flow took too many steps.");
+}
+
+/**
+ * The person answered the intake's last question (the hiring desk calls this):
+ * the run carries on with its step, the confirmed details in the agent's goal.
+ */
+/**
+ * Whether the run still has a step for this agent ahead (not yet finished):
+ * then work the person hands that agent in the thread (their own JD, say) is
+ * picked up by that step instead of starting the agent on its own.
+ */
+export async function workflowStepAhead(
+  orgId: string,
+  workflowRunId: string,
+  agentType: string,
+): Promise<boolean> {
+  const [wr] = await db
+    .select()
+    .from(workflowRuns)
+    .where(and(eq(workflowRuns.id, workflowRunId), eq(workflowRuns.orgId, orgId)))
+    .limit(1);
+  if (!wr || (wr.status !== "running" && wr.status !== "waiting")) return false;
+  const g = await versionGraph(wr.workflowId, wr.version);
+  const done = new Set(wr.history.filter((h) => h.note === "Agent done.").map((h) => h.node));
+  return (g?.nodes ?? []).some(
+    (n) => n.kind === "agent" && n.data.agentType === agentType && !done.has(n.id),
+  );
+}
+
+export async function resumeWorkflowIntake(runId: string, brief: string): Promise<void> {
+  const [wr] = await db.select().from(workflowRuns).where(eq(workflowRuns.id, runId)).limit(1);
+  if (!wr || wr.status !== "waiting") return;
+  const ctx = wr.context as WorkflowContext;
+  if (ctx.intake?.status !== "asking") return;
+  ctx.intake = { status: "done", brief };
+  const moved = await db
+    .update(workflowRuns)
+    .set({
+      status: "running",
+      context: ctx,
+      history: [
+        ...wr.history,
+        {
+          node: wr.currentNode ?? "",
+          at: new Date().toISOString(),
+          note: "The hiring details are complete.",
+        },
+      ],
+      updatedAt: new Date(),
+    })
+    .where(and(eq(workflowRuns.id, runId), eq(workflowRuns.status, "waiting")))
+    .returning({ id: workflowRuns.id });
+  if (moved.length) await advanceWorkflowRun(runId);
 }
 
 const LIMIT_STOPS = new Set([LEG_LIMIT_MESSAGE, CEILING_MESSAGE]);
@@ -927,6 +1170,7 @@ export async function resolveStoppedStep(input: {
   const { loadPolicy } = await import("./policy");
   if (!(await loadPolicy(wr.orgId, stopped.agentType as AgentType)).enabled)
     throw new Error("That agent is switched off — switch it on in Agent settings first.");
+  (await import("./index")).ensureAgentsRegistered();
   const { startRun } = await import("./runtime.server");
   const subject =
     ctx.subject ??
@@ -934,6 +1178,7 @@ export async function resolveStoppedStep(input: {
       ? { type: stopped.subjectType, id: stopped.subjectId }
       : null);
   const { runId } = await startRun({
+    conversationId: await runThread(wr, ctx),
     orgId: wr.orgId,
     agentType: stopped.agentType as AgentType,
     principalUserId: input.userId,
@@ -1373,6 +1618,15 @@ export async function waitingOnFor(
         .orderBy(agentTasks.createdAt)
     : [];
   for (const r of waiting) {
+    if ((r.context as WorkflowContext | null)?.intake?.status === "asking") {
+      out.set(r.id, {
+        kind: "person",
+        text: "Waiting for you — the hiring details",
+        requests: 1,
+        first: null,
+      });
+      continue;
+    }
     const stoppedId = (r.context as WorkflowContext | null)?.stoppedRun;
     if (stoppedId) {
       const [st] = await db

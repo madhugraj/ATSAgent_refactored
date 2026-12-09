@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { requireRouteCapability } from "@/lib/route-guard";
 import { ConfirmLine } from "@/components/interviews/ConfirmLine";
 import { overdueScorecards, roundConfirmations } from "@/lib/interview-confirmations.functions";
 import { useServerFn } from "@tanstack/react-start";
@@ -9,11 +10,11 @@ import { CalendarPlus, Loader2, Lock, Video } from "lucide-react";
 
 import {
   applicationsQuery,
-  candidatesQuery,
+  candidateDirectoryQuery,
   evaluationsQuery,
   interviewsQuery,
   latestScores,
-  matchScoresQuery,
+  matchScoreSummariesQuery,
   requisitionsQuery,
 } from "@/lib/data";
 import { scheduleInterview, submitScorecard } from "@/lib/interviews.functions";
@@ -44,6 +45,7 @@ import {
 } from "@/components/ui/select";
 
 export const Route = createFileRoute("/interviews/")({
+  beforeLoad: requireRouteCapability,
   head: () => ({
     meta: [
       { title: "Interviews & 3-Level Evaluations — ATS" },
@@ -87,9 +89,9 @@ function localInputValue(date: Date) {
 function Interviews() {
   const qc = useQueryClient();
   const apps = useQuery(applicationsQuery);
-  const cands = useQuery(candidatesQuery);
+  const cands = useQuery(candidateDirectoryQuery);
   const reqs = useQuery(requisitionsQuery);
-  const scores = useQuery(matchScoresQuery);
+  const scores = useQuery(matchScoreSummariesQuery);
   const ivs = useQuery(interviewsQuery);
   const confirmFn = useServerFn(roundConfirmations);
   const roundIds = (ivs.data ?? [])

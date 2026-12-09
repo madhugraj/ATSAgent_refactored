@@ -1,22 +1,32 @@
 /**
- * Local only: create an organisation with its owner, who is also the platform
+ * Create an organisation with its owner, who is also the platform
  * super admin, and email them the link to set their password.
  *
  *   ORG_NAME="Yavar" OWNER_EMAIL=you@example.com bun scripts/bootstrap-org.ts
  *
  * No password is ever set or seen here: the owner sets it from the emailed
  * link (single use, valid 60 minutes), which also confirms their email. Needs
- * SMTP_URL (and EMAIL_FROM on a verified sending domain) to send the link;
- * without them everything else is created and the owner can use
- * "Forgot password" on the sign-in page once email is configured.
+ * SMTP_URL or the Microsoft Graph credentials (plus EMAIL_FROM on a verified
+ * sending domain) to send the link; without them everything else is created
+ * and the owner can use "Forgot password" on the sign-in page once email is
+ * configured.
  * Idempotent: re-running updates nothing that already exists.
+ *
+ * Runs against a local database only, unless the operator opts in for a
+ * deployed one (e.g. from a pod in the cluster):
+ *
+ *   BOOTSTRAP_ALLOW_REMOTE=yes ORG_NAME=… OWNER_EMAIL=… bun scripts/bootstrap-org.ts
  */
 import { and, eq, ilike } from "drizzle-orm";
 
 const url = process.env.DATABASE_URL ?? "";
-if (!["127.0.0.1", "localhost", "::1"].includes(new URL(url).hostname)) {
-  throw new Error("Refusing to bootstrap an organisation on a non-local database");
+const isLocal = ["127.0.0.1", "localhost", "::1"].includes(new URL(url).hostname);
+if (!isLocal && process.env.BOOTSTRAP_ALLOW_REMOTE !== "yes") {
+  throw new Error(
+    "Refusing to bootstrap an organisation on a non-local database. Set BOOTSTRAP_ALLOW_REMOTE=yes to run it against a deployed database on purpose.",
+  );
 }
+if (!isLocal) console.log("BOOTSTRAP_ALLOW_REMOTE=yes: bootstrapping a non-local database.");
 const orgName = (process.env.ORG_NAME ?? "").trim();
 const email = (process.env.OWNER_EMAIL ?? "").trim().toLowerCase();
 if (!orgName) throw new Error("Set ORG_NAME");
@@ -84,6 +94,13 @@ const org =
       } as never)
       .returning()
   )[0]!;
+// A new tenant is enforced from the start and gets the standard hiring agents
+// (src/server/agents/grants.server.ts); the platform grants anything else.
+if (!existingOrg) {
+  const grants = await import("../apps/web/src/server/agents/grants.server");
+  await grants.startEnforcing(org.id);
+  await grants.grantStandardSet(org.id, user.id);
+}
 // An organisation created before these were set gets them now.
 if (existingOrg && (!existingOrg.emailDomain || !existingOrg.inboxSlug))
   await db
@@ -143,19 +160,29 @@ console.log(
 );
 
 // The set-password link, through the same path as "Forgot password".
-if (!process.env["SMTP_URL"]) {
+const { emailTransportConfigured, sendTemplateEmail } =
+  await import("../apps/web/src/lib/email-templates/send-email");
+const emailConfigured = emailTransportConfigured();
+if (!emailConfigured) {
   console.log(
-    "Email is not configured (SMTP_URL is not set), so no link was sent. Set SMTP_URL and EMAIL_FROM in .env.local, then re-run this or use “Forgot password” on the sign-in page.",
+    "Email is not configured (no SMTP_URL and no OAuth mail credentials), so no link was sent. Set SMTP_URL or MICROSOFT_OAUTH_TENANT_ID/CLIENT_ID/CLIENT_SECRET plus EMAIL_FROM, then re-run this or use “Forgot password” on the sign-in page.",
   );
 } else if (user.passwordHash) {
   console.log("This person already has a password; use “Forgot password” to change it.");
 } else {
+<<<<<<< refactor
   const { signActionToken } = await import("../apps/web/src/server/action-token");
   const { sendTemplateEmail } = await import("@ats/comms/server");
+||||||| bca8574
+  const { signActionToken } = await import("@ats/auth/server");
+  const { sendTemplateEmail } = await import("../apps/web/src/lib/email-templates/send-email");
+=======
+  const { signActionToken } = await import("@ats/auth/server");
+>>>>>>> live 60c03b7
   const siteUrl = (process.env["PUBLIC_SITE_URL"] ?? "http://localhost:9000").replace(/\/$/, "");
   const token = signActionToken(user.id, "password-reset", 60 * 60 * 1000);
   await sendTemplateEmail("password-recovery", email, {
-    templateData: { siteName: "ATSIQ", confirmationUrl: `${siteUrl}/auth/reset?token=${token}` },
+    templateData: { siteName: "Scouts", confirmationUrl: `${siteUrl}/auth/reset?token=${token}` },
   });
   console.log(`Sent the set-password link to ${email} (valid 60 minutes).`);
 }

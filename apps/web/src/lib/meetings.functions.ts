@@ -4,10 +4,15 @@ import { createServerFn } from "@tanstack/react-start";
 import { db } from "../server/db";
 import { sourceIntegrations } from "@db/schema";
 import { requireOrg } from "./auth.middleware";
+<<<<<<< refactor
 // Meeting-link core (map §11 ruling 2): lives in @ats/integrations/server,
 // exported only from its server entry; the createServerFn wrappers below keep
 // their middleware unchanged and delegate to it.
 import { CreateInput, createMeetingLinkCore } from "@ats/integrations/server";
+||||||| bca8574
+=======
+import { requireCapability } from "./capabilities.server";
+>>>>>>> live 60c03b7
 
 export type MeetingProviderRow = {
   id: string;
@@ -20,7 +25,7 @@ export type MeetingProviderRow = {
 
 /** Meeting providers the HR admin has configured on the Integrations page. */
 export const meetingProviders = createServerFn({ method: "GET" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("recruiting.interviews")])
   .handler(async ({ context }): Promise<MeetingProviderRow[]> => {
     const rows = await db
       .select({
@@ -56,6 +61,6 @@ export { createMeetingLinkCore };
 
 /** Create a real meeting with the HR user's own provider credentials. */
 export const createMeetingLink = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("recruiting.interviews")])
   .validator((data: unknown) => CreateInput.parse(data))
   .handler(async ({ data, context }) => createMeetingLinkCore(context.orgId, data));

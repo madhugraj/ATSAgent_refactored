@@ -8,7 +8,13 @@
  */
 import { describe, expect, test } from "bun:test";
 
+<<<<<<< refactor
 import { buildOrgOntology, domainOf, findRoleProfile } from "../apps/web/src/lib/org-ontology";
+||||||| bca8574
+import { buildOrgOntology, domainOf, findRoleProfile } from "../apps/web/src/lib/org-ontology";
+=======
+import { buildOrgOntology, domainOf, findRoleProfile, roleHasSkill } from "../apps/web/src/lib/org-ontology";
+>>>>>>> live 60c03b7
 
 const NOW = new Date("2026-11-15T00:00:00Z");
 const monthsAgo = (n: number) => new Date(Date.UTC(2026, 10 - n, 10));
@@ -156,5 +162,101 @@ describe("role lookup", () => {
 
   test("an unrelated request finds nothing", () => {
     expect(findRoleProfile(o, "pastry chef")).toBeNull();
+  });
+});
+
+describe("multi-industry (staffing) organisations", () => {
+  const reqs = [
+    req("Warehouse Specialist", ["Inventory management", "WMS", "Forklift licence"], 1),
+    req("1st Level NOC Engineer", ["Network monitoring", "BGP", "OSPF"], 1),
+    req("Agricultural Engineer", ["Irrigation design", "Soil science"], 2),
+  ];
+  const o = buildOrgOntology({
+    industry: "Recruitment and staffing",
+    requisitions: reqs,
+    candidates: [],
+    confirmedTitles: [],
+    strongMatches: { [reqs[0]!.id]: 8, [reqs[2]!.id]: 11 },
+    now: NOW,
+  });
+
+  test("a shared generic word alone is no match (Gen AI specialist is not a warehouse role)", () => {
+    expect(findRoleProfile(o, "Gen AI specialist")).toBeNull();
+    expect(findRoleProfile(o, "Generative AI Engineer")).toBeNull();
+    expect(findRoleProfile(o, "warehouse specialist")?.name).toBe("Warehouse Specialist");
+  });
+
+  test("staffing firms get the multi-industry pack, not technology", () => {
+    expect(domainOf("Recruitment and staffing")).toBe("general");
+    expect(domainOf("Manpower outsourcing")).toBe("general");
+    expect(o.domain.name).toBe("Multi-industry");
+  });
+
+  test("roles are the organisation's own requisitions, with no seeded tech roles", () => {
+    expect(o.roles.map((r) => r.name).sort()).toEqual(
+      ["1st Level NOC Engineer", "Agricultural Engineer", "Warehouse Specialist"].sort(),
+    );
+    expect(o.roles.every((r) => r.source === "learned")).toBe(true);
+    expect(o.emerging).toEqual([]);
+  });
+
+  test("a learned role's supply is the matching engine's strong fits", () => {
+    const by = Object.fromEntries(o.roles.map((r) => [r.name, r.supply]));
+    expect(by["Warehouse Specialist"]).toBe(8);
+    expect(by["Agricultural Engineer"]).toBe(11);
+    expect(by["1st Level NOC Engineer"]).toBe(0);
+  });
+
+  test("skills land in cross-industry families", () => {
+    const fam = (skill: string) =>
+      o.families.find((f) => f.skills.some((s) => s.name === skill))?.name;
+    expect(fam("Irrigation design")).toBe("Agriculture & landscape");
+    expect(fam("BGP")).toBe("Networks & infrastructure");
+    expect(fam("Inventory management")).toBe("Warehouse & logistics");
+  });
+});
+
+describe("concept mode", () => {
+  const concepts = {
+    families: [
+      { name: "Telecommunications", color: "#6c8cff" },
+      { name: "Languages", color: "#90cdf4" },
+    ],
+    familyOf: {
+      "radio access network": "Telecommunications",
+      "5g": "Telecommunications",
+      "network operations": "Telecommunications",
+      english: "Languages",
+    },
+    aliases: { "radio access network": ["RAN"] },
+  };
+  const ont = buildOrgOntology({
+    industry: "staffing",
+    requisitions: [req("NOC Engineer", ["Network Operations", "English"], 2)],
+    candidates: [
+      { skills: ["Radio Access Network", "5G"], createdAt: monthsAgo(3) },
+      { skills: ["Radio Access Network", "English"], createdAt: monthsAgo(1) },
+    ],
+    confirmedTitles: [],
+    now: NOW,
+    concepts,
+  });
+
+  test("families come from the concepts, not word patterns", () => {
+    expect(ont.families.map((f) => f.name).sort()).toEqual(["Languages", "Telecommunications"]);
+    const tel = ont.families.find((f) => f.name === "Telecommunications")!;
+    expect(tel.skills.find((s) => s.name === "Radio Access Network")?.supply).toBe(2);
+  });
+
+  test("every skill is in the index with its other names", () => {
+    const ran = ont.index?.find((s) => s.name === "Radio Access Network");
+    expect(ran).toMatchObject({ family: "Telecommunications", aliases: ["RAN"], supply: 2 });
+  });
+
+  test("roles link to whole concepts only", () => {
+    const role = ont.roles.find((r) => r.name === "NOC Engineer")!;
+    expect(role.exact).toBe(true);
+    expect(roleHasSkill(role, "Network Operations")).toBe(true);
+    expect(roleHasSkill(role, "Network")).toBe(false);
   });
 });

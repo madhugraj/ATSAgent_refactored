@@ -73,6 +73,15 @@ const AI_FIXTURES: Record<string, unknown> = {
     closing: "Sincerely,",
   },
   jd_generate: JD,
+  jd_import: {
+    ...JD,
+    is_job_description: true,
+    not_job_description_reason: "",
+    detected_title: "Platform SRE",
+    experience_min: 5,
+    experience_max: 8,
+    full_text: "A model rewrite the tool must not file.",
+  },
   linkedin_post: {
     headline: "Hiring SREs",
     body: "Join us",
@@ -97,8 +106,20 @@ mock.module("@ats/ai/server", () => ({
     const next = script.shift() ?? { ok: false, status: 500, message: "script exhausted" };
     return typeof next === "function" ? next(opts.messages) : next;
   },
-  aiJson: async (opts: { feature: string }) => {
+  aiJson: async (opts: { feature: string; prompt?: string }) => {
     aiJsonCalls += 1;
+    // The import's JD check: a proposal is not a job description.
+    if (opts.feature === "jd_import" && opts.prompt?.includes("METHODOLOGY PROPOSAL"))
+      return {
+        ok: true,
+        data: {
+          is_job_description: false,
+          not_job_description_reason: "It is a partner proposal.",
+        },
+        model: "m",
+        provider: "openai",
+        usage: null,
+      };
     return opts.feature in AI_FIXTURES
       ? { ok: true, data: AI_FIXTURES[opts.feature], model: "m", provider: "openai", usage: null }
       : { ok: false, status: 500, message: `no fixture for ${opts.feature}` };
@@ -119,6 +140,7 @@ const {
   listTools,
   getTool,
   SUBMISSION_TOOLS,
+<<<<<<< refactor
 } = await import("../apps/web/src/server/agents/registry");
 const { registerPhase1Tools } = await import("../apps/web/src/server/agents/tools");
 const { registerPhase2Tools } = await import("../apps/web/src/server/agents/tools-phase2");
@@ -133,6 +155,36 @@ const { registerExpertTools } = await import("../apps/web/src/server/agents/tool
 const { registerPanelTools } = await import("../apps/web/src/server/agents/tools-panel");
 const { registerOntologyTools } = await import("../apps/web/src/server/agents/tools-ontology");
 const { registerVoiceGuardTools } = await import("../apps/web/src/server/agents/tools-voice-guard");
+||||||| bca8574
+} = await import("@ats/kernel/server");
+const { registerPhase1Tools } = await import("../apps/web/src/server/agents/tools");
+const { registerPhase2Tools } = await import("../apps/web/src/server/agents/tools-phase2");
+const { registerPhase3Tools } = await import("../apps/web/src/server/agents/tools-phase3");
+const { registerPhase4Tools } = await import("../apps/web/src/server/agents/tools-phase4");
+const { registerSourcingTools } = await import("../apps/web/src/server/agents/tools-sourcing");
+const { registerDistributionTools } = await import("../apps/web/src/server/agents/tools-distribution");
+const { registerOrgTools } = await import("../apps/web/src/server/agents/tools-org");
+const { registerLabourTools } = await import("../apps/web/src/server/agents/tools-labour");
+const { registerExpertTools } = await import("../apps/web/src/server/agents/tools-expert");
+const { registerPanelTools } = await import("../apps/web/src/server/agents/tools-panel");
+const { registerOntologyTools } = await import("../apps/web/src/server/agents/tools-ontology");
+const { registerVoiceGuardTools } = await import("../apps/web/src/server/agents/tools-voice-guard");
+=======
+} = await import("@ats/kernel/server");
+const { registerPhase1Tools } = await import("../apps/web/src/server/agents/tools");
+const { registerPhase2Tools } = await import("../apps/web/src/server/agents/tools-phase2");
+const { registerPhase3Tools } = await import("../apps/web/src/server/agents/tools-phase3");
+const { registerPhase4Tools } = await import("../apps/web/src/server/agents/tools-phase4");
+const { registerSourcingTools } = await import("../apps/web/src/server/agents/tools-sourcing");
+const { registerDistributionTools } = await import("../apps/web/src/server/agents/tools-distribution");
+const { registerOrgTools } = await import("../apps/web/src/server/agents/tools-org");
+const { registerLabourTools } = await import("../apps/web/src/server/agents/tools-labour");
+const { registerExpertTools } = await import("../apps/web/src/server/agents/tools-expert");
+const { registerPanelTools } = await import("../apps/web/src/server/agents/tools-panel");
+const { registerRoundTools } = await import("../apps/web/src/server/agents/round-gate.server");
+const { registerOntologyTools } = await import("../apps/web/src/server/agents/tools-ontology");
+const { registerVoiceGuardTools } = await import("../apps/web/src/server/agents/tools-voice-guard");
+>>>>>>> live 60c03b7
 const {
   registerPhase1Agents,
   registerPhase2Agents,
@@ -160,6 +212,7 @@ const registerReal = () => {
   registerLabourTools();
   registerExpertTools();
   registerPanelTools();
+  registerRoundTools();
   registerOntologyTools();
   registerVoiceGuardTools();
   registerPhase1Agents();

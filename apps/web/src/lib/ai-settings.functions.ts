@@ -13,6 +13,11 @@ const SaveInput = z.object({
   model: z.string().min(1).max(120),
   /** Blank keeps the stored key. */
   apiKey: z.string().default(""),
+  /** Secondary provider used when the primary fails; null turns fallback off. Omitted = unchanged. */
+  fallbackProvider: Provider.nullable().optional(),
+  fallbackModel: z.string().max(120).nullable().optional(),
+  /** Key for the secondary provider. Blank keeps the stored key. */
+  fallbackApiKey: z.string().default(""),
 });
 
 /** Current model setting plus which bring-your-own keys are stored. */
@@ -29,6 +34,8 @@ export const getAiSettings = createServerFn({ method: "POST" })
         lastTestedAt: aiSettings.lastTestedAt,
         monthlyTokenCap: aiSettings.monthlyTokenCap,
         dailyScoresPerRequisition: aiSettings.dailyScoresPerRequisition,
+        fallbackProvider: aiSettings.fallbackProvider,
+        fallbackModel: aiSettings.fallbackModel,
       })
       .from(aiSettings)
       .where(eq(aiSettings.orgId, context.orgId))
@@ -37,6 +44,8 @@ export const getAiSettings = createServerFn({ method: "POST" })
     return {
       provider: (data?.provider ?? "openai") as z.infer<typeof Provider>,
       model: data?.model ?? DEFAULT_MODEL.openai,
+      fallback_provider: (data?.fallbackProvider ?? null) as z.infer<typeof Provider> | null,
+      fallback_model: data?.fallbackModel ?? null,
       last_test_status: data?.lastTestStatus ?? "untested",
       last_test_message: data?.lastTestMessage ?? null,
       last_tested_at: data?.lastTestedAt ? data.lastTestedAt.toISOString() : null,
@@ -82,13 +91,25 @@ export const saveAiSettings = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { writeProviderKey } = await import("./ai-gateway.server");
     if (data.apiKey.trim()) await writeProviderKey(context.orgId, data.provider, data.apiKey);
+    if (data.fallbackProvider && data.fallbackApiKey.trim())
+      await writeProviderKey(context.orgId, data.fallbackProvider, data.fallbackApiKey);
 
     const [existing] = await db
       .select({ id: aiSettings.id })
       .from(aiSettings)
       .where(eq(aiSettings.orgId, context.orgId))
       .limit(1);
-    const payload = { provider: data.provider, model: data.model.trim(), updatedAt: new Date() };
+    const payload = {
+      provider: data.provider,
+      model: data.model.trim(),
+      ...(data.fallbackProvider !== undefined
+        ? {
+            fallbackProvider: data.fallbackProvider,
+            fallbackModel: data.fallbackProvider ? data.fallbackModel?.trim() || null : null,
+          }
+        : {}),
+      updatedAt: new Date(),
+    };
     if (existing) {
       await db.update(aiSettings).set(payload).where(eq(aiSettings.id, existing.id));
     } else {
@@ -105,6 +126,13 @@ export const saveAiSettings = createServerFn({ method: "POST" })
         provider: data.provider,
         model: data.model,
         keyChanged: Boolean(data.apiKey.trim()),
+        ...(data.fallbackProvider !== undefined
+          ? {
+              fallbackProvider: data.fallbackProvider,
+              fallbackModel: data.fallbackModel ?? null,
+              fallbackKeyChanged: Boolean(data.fallbackProvider && data.fallbackApiKey.trim()),
+            }
+          : {}),
       },
     });
     return { ok: true };
@@ -187,6 +215,8 @@ const TestInput = z
     provider: Provider.optional(),
     model: z.string().max(120).optional(),
     apiKey: z.string().optional(),
+    /** Testing the secondary (fallback) provider: the primary's test status is left alone. */
+    secondary: z.boolean().optional(),
   })
   .optional();
 
@@ -195,14 +225,16 @@ export const testAiModel = createServerFn({ method: "POST" })
   .middleware([requireOrg])
   .validator((data: unknown) => TestInput.parse(data))
   .handler(async ({ context, data }) => {
-    const { aiJson, resolveAiConfig, readProviderKey, DEFAULT_MODEL } =
+    const { aiJson, resolveAiConfig, resolveVertex, readProviderKey, DEFAULT_MODEL } =
       await import("./ai-gateway.server");
     let cfg = await resolveAiConfig(context.orgId);
     if (data && (data.provider || data.model || data.apiKey !== undefined)) {
       const provider = data.provider ?? cfg.provider;
       const model = data.model?.trim() || DEFAULT_MODEL[provider];
       const apiKey = data.apiKey?.trim() || (await readProviderKey(context.orgId, provider));
-      cfg = { provider, model, apiKey };
+      // Test the route real calls take: Google models through Vertex AI when it is available.
+      const vertex = provider === "google" ? await resolveVertex(context.orgId) : null;
+      cfg = vertex ? { provider, model, apiKey, vertex } : { provider, model, apiKey };
     }
     const started = Date.now();
     const res = await aiJson<{ ok: boolean }>({
@@ -220,6 +252,7 @@ export const testAiModel = createServerFn({ method: "POST" })
         }
       : { status: "failed", message: res.message };
 
+    if (data?.secondary) return outcome;
     const stamp = {
       lastTestStatus: outcome.status,
       lastTestMessage: outcome.message,
@@ -242,4 +275,19 @@ export const testAiModel = createServerFn({ method: "POST" })
       });
     }
     return outcome;
+  });
+
+/**
+ * The models the organisation's stored key (or a key typed on screen, not yet
+ * saved) can use for a provider, newest first, from the provider's own list.
+ */
+export const listAiModels = createServerFn({ method: "POST" })
+  .middleware([requireRole("hr_head")])
+  .validator((data: unknown) =>
+    z.object({ provider: Provider, apiKey: z.string().max(400).optional() }).parse(data),
+  )
+  .handler(async ({ data, context }) => {
+    const { listProviderModels, readProviderKey } = await import("./ai-gateway.server");
+    const key = data.apiKey?.trim() || (await readProviderKey(context.orgId, data.provider));
+    return { models: await listProviderModels(data.provider, key) };
   });

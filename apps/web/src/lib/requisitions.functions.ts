@@ -10,6 +10,7 @@ import { z } from "zod";
 import { db } from "../server/db";
 import { applications, candidates, departments, requisitions } from "@db/schema";
 import { assertRole, requireOrg, requireRole } from "./auth.middleware";
+import { requireCapability } from "./capabilities.server";
 
 const ReqStatus = z.enum([
   "draft",
@@ -26,7 +27,7 @@ const ReqStatus = z.enum([
 
 /** Approve/advance a requisition: role-checked status bump, trail rebuilt server-side. */
 export const advanceRequisition = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
   .validator((data: unknown) =>
     z
       .object({
@@ -37,12 +38,21 @@ export const advanceRequisition = createServerFn({ method: "POST" })
       .parse(data),
   )
   .handler(async ({ data, context }) => {
+<<<<<<< refactor
     const { advanceRequisitionCore } = await import("@ats/requisitions/server");
     await advanceRequisitionCore(
+||||||| bca8574
+    const { advanceRequisitionCore } = await import("./requisitions.server");
+    await advanceRequisitionCore(
+=======
+    const { advanceRequisitionCore } = await import("./requisitions.server");
+    const moved = await advanceRequisitionCore(
+>>>>>>> live 60c03b7
       { orgId: context.orgId, userId: context.userId, memberEmail: context.memberEmail },
       { id: data.id, status: data.status, comment: data.comment ?? null },
     );
-    return { ok: true as const };
+    // The server decides the hop (one-level approval): report where it landed.
+    return { ok: true as const, to: moved.to };
   });
 
 /**
@@ -52,7 +62,7 @@ export const advanceRequisition = createServerFn({ method: "POST" })
  * machine (reject / close) so the trail stays intact.
  */
 export const deleteRequisition = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
   .validator((data: unknown) =>
     z
       .object({
@@ -110,7 +120,7 @@ export const deleteRequisition = createServerFn({ method: "POST" })
 
 /** Publish / unpublish an approved requisition on the internal job board. */
 export const setRequisitionIjp = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
   .validator((data: unknown) =>
     z.object({ id: z.string().uuid(), enabled: z.boolean() }).parse(data),
   )
@@ -126,7 +136,7 @@ export const setRequisitionIjp = createServerFn({ method: "POST" })
 
 /** Employee-facing note shown on the internal job board. */
 export const setRequisitionIjpNotes = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
   .validator((data: unknown) =>
     z.object({ id: z.string().uuid(), notes: z.string().nullish() }).parse(data),
   )
@@ -140,7 +150,7 @@ export const setRequisitionIjpNotes = createServerFn({ method: "POST" })
 
 /** Persist the six match weights configured for this requisition. */
 export const saveRequisitionWeights = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
   .validator((data: unknown) =>
     z
       .object({
@@ -164,6 +174,8 @@ export const saveRequisitionWeights = createServerFn({ method: "POST" })
           )
           .max(4)
           .default([]),
+        /** Queue a re-rank of the whole pool with the new weights (approved roles). */
+        rerank: z.boolean().default(false),
       })
       .parse(data),
   )
@@ -175,12 +187,57 @@ export const saveRequisitionWeights = createServerFn({ method: "POST" })
       data.weights,
       data.custom,
     );
-    return { ok: true as const, ...out };
+    let reranking = false;
+    if (data.rerank && out.changed && out.status === "approved") {
+      const { requestRequisitionMatch } = await import("../server/candidates/profile-match.server");
+      await requestRequisitionMatch(context.orgId, data.id);
+      reranking = true;
+    }
+    return { ok: true as const, ...out, reranking };
+  });
+
+/**
+ * What re-ranking this role's pool with these weights would take — asked before
+ * saving, so the person chooses knowing the size and rough time.
+ */
+export const rerankEstimateFn = createServerFn({ method: "POST" })
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
+  .validator((data: unknown) =>
+    z
+      .object({
+        id: z.string().uuid(),
+        weights: z.object({
+          skills: z.number().int(),
+          experience: z.number().int(),
+          career: z.number().int(),
+          impact: z.number().int(),
+          education: z.number().int(),
+          social: z.number().int(),
+        }),
+        custom: z
+          .array(
+            z.object({
+              key: z.string().max(40),
+              label: z.string().max(60),
+              hint: z.string().max(300),
+              weight: z.number().int().min(0).max(100),
+            }),
+          )
+          .max(4)
+          .default([]),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data, context }) => {
+    const { assertRequisitionInOrg } = await import("../server/guards");
+    await assertRequisitionInOrg(data.id, context.orgId);
+    const { rerankEstimate } = await import("../server/candidates/profile-match.server");
+    return rerankEstimate(context.orgId, data.id, { ...data.weights, custom: data.custom });
   });
 
 /** Write budget CTC + band (e.g. chosen from a market benchmark) and the ladder level they came from. */
 export const updateRequisitionCompensation = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
   .validator((data: unknown) =>
     z
       .object({
@@ -209,54 +266,57 @@ export const updateRequisitionCompensation = createServerFn({ method: "POST" })
 
 /* ------------------------------------------------------------ JD versions */
 
-const JdVersion = z.object({
-  purpose: z.string(),
-  responsibilities: z.string(),
-  must_have: z.array(z.string()),
-  good_to_have: z.array(z.string()),
-  qualifications: z.string(),
-  success_factors: z.string(),
-  reporting_to: z.string(),
-  full_text: z.string(),
-});
-
 /**
- * File a drafted or imported JD as the next version for Department Head
- * review. The version number is computed server-side so concurrent drafts
- * never collide on the same number.
+ * Draft the requisition's JD from its own fields and file it as the next
+ * version — generated and saved server-side; the client sends no JD content.
  */
-export const saveJobDescription = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+export const draftJobDescription = createServerFn({ method: "POST" })
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
   .validator((data: unknown) =>
     z
-      .object({
-        requisitionId: z.string().uuid(),
-        jd: JdVersion,
-        /** Content template the draft followed — lineage only, no FK. */
-        templateId: z.string().uuid().nullish(),
-        templateName: z.string().max(80).nullish(),
-      })
+      .object({ requisitionId: z.string().uuid(), templateId: z.string().uuid().nullish() })
       .parse(data),
   )
   .handler(async ({ data, context }) => {
+    const { draftAndFileJd } = await import("./jd-file.server");
+    return draftAndFileJd(
+      { orgId: context.orgId, userId: context.userId, memberEmail: context.memberEmail },
+      { requisitionId: data.requisitionId, templateId: data.templateId ?? null },
+    );
+  });
+
+/**
+ * The person's own JD (pasted, or a file's text): checked server-side to be a
+ * job description, filed word for word, and always sent to the department head.
+ */
+export const importOwnJobDescription = createServerFn({ method: "POST" })
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
+  .validator((data: unknown) =>
+    z
+      .object({ requisitionId: z.string().uuid(), jdText: z.string().trim().min(1).max(30_000) })
+      .parse(data),
+  )
+  .handler(async ({ data, context }) => {
+<<<<<<< refactor
     const { saveJobDescriptionCore } = await import("@ats/requisitions/server");
     await saveJobDescriptionCore(
+||||||| bca8574
+    const { saveJobDescriptionCore } = await import("./requisitions.server");
+    await saveJobDescriptionCore(
+=======
+    const { importAndFileOwnJd } = await import("./jd-file.server");
+    return importAndFileOwnJd(
+>>>>>>> live 60c03b7
       { orgId: context.orgId, userId: context.userId, memberEmail: context.memberEmail },
-      {
-        requisitionId: data.requisitionId,
-        jd: data.jd,
-        templateId: data.templateId ?? null,
-        templateName: data.templateName ?? null,
-      },
+      data,
     );
-    return { ok: true as const };
   });
 
 /** Approve a JD version — a department-head-and-above decision. */
 export const approveJobDescription = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
   .validator((data: unknown) =>
-    z.object({ id: z.string().uuid(), fullText: z.string().nullish() }).parse(data),
+    z.object({ id: z.string().uuid(), fullText: z.string().max(30_000).nullish() }).parse(data),
   )
   .handler(async ({ data, context }) => {
     const { approveJobDescriptionCore } = await import("@ats/requisitions/server");
@@ -269,7 +329,7 @@ export const approveJobDescription = createServerFn({ method: "POST" })
 
 /** Send a JD version back with the reviewer's comment — department head and above. */
 export const requestJdChanges = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
   .validator((data: unknown) =>
     z.object({ id: z.string().uuid(), comment: z.string().min(1).max(4000) }).parse(data),
   )
@@ -282,39 +342,6 @@ export const requestJdChanges = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
-/**
- * Keep the requisition's scoring baseline in sync with an imported JD. Only
- * the fields the caller sends are written — the blanks-fill-in-never-overwrite
- * policy is decided against the live requisition row before the call.
- */
-export const syncRequisitionFromJd = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
-  .validator((data: unknown) =>
-    z
-      .object({
-        id: z.string().uuid(),
-        mustHaveSkills: z.array(z.string()).optional(),
-        goodToHaveSkills: z.array(z.string()).optional(),
-        experienceMin: z.number().int().optional(),
-        experienceMax: z.number().int().optional(),
-      })
-      .parse(data),
-  )
-  .handler(async ({ data, context }) => {
-    const patch: Partial<typeof requisitions.$inferInsert> = {};
-    if (data.mustHaveSkills) patch.mustHaveSkills = data.mustHaveSkills;
-    if (data.goodToHaveSkills) patch.goodToHaveSkills = data.goodToHaveSkills;
-    if (data.experienceMin !== undefined) patch.experienceMin = data.experienceMin;
-    if (data.experienceMax !== undefined) patch.experienceMax = data.experienceMax;
-    if (Object.keys(patch).length === 0) return { ok: true as const };
-
-    await db
-      .update(requisitions)
-      .set(patch)
-      .where(and(eq(requisitions.id, data.id), eq(requisitions.orgId, context.orgId)));
-    return { ok: true as const };
-  });
-
 /* ------------------------------------------------------------- applications */
 
 /**
@@ -324,7 +351,7 @@ export const syncRequisitionFromJd = createServerFn({ method: "POST" })
  * the PostgREST call did.
  */
 export const addApplicationsToRequisition = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
   .validator((data: unknown) =>
     z
       .object({
@@ -340,7 +367,7 @@ export const addApplicationsToRequisition = createServerFn({ method: "POST" })
       { orgId: context.orgId, userId: context.userId, memberEmail: context.memberEmail },
       { requisitionId: data.requisitionId, candidateIds: data.candidateIds, source: data.source },
     );
-    return { ok: true as const, added: r.added, skipped: r.skipped.length };
+    return { ok: true as const, added: r.added };
   });
 
 /* -------------------------------------------------------- create requisition */
@@ -352,7 +379,7 @@ export const addApplicationsToRequisition = createServerFn({ method: "POST" })
  * unique index `requisitions_org_code_key` with a raw database error.
  */
 export const createRequisition = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
   .validator((data: unknown) =>
     z
       .object({
@@ -406,7 +433,8 @@ export const createRequisition = createServerFn({ method: "POST" })
         clientName: data.clientName || null,
         costCenter: data.costCenter || null,
       },
-      "pending_dh",
+      // A new role has no JD yet — it starts as a draft and is sent for approval once it has one.
+      "draft",
     );
     return { ok: true as const, code };
   });
@@ -434,7 +462,7 @@ const JobCardZoneInput = z.object({
  * ride on top of the selected template; empty object = pure template defaults.
  */
 export const saveJobCardOverrides = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
   .validator((data: unknown) =>
     z
       .object({
@@ -483,7 +511,7 @@ export const saveJobCardOverrides = createServerFn({ method: "POST" })
 
 /** Quick-add a department straight from the requisition form; returns its id. */
 export const createDepartment = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
   .validator((data: unknown) => z.object({ name: z.string().min(1) }).parse(data))
   .handler(async ({ data, context }) => {
     const [row] = await db
@@ -500,7 +528,7 @@ export const createDepartment = createServerFn({ method: "POST" })
 
 /** Add a department to the workforce plan from the budgets panel. */
 export const addDepartment = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
   .validator((data: unknown) =>
     z
       .object({
@@ -533,7 +561,7 @@ export const addDepartment = createServerFn({ method: "POST" })
  * applications trip the unique index and the error propagates).
  */
 export const applyInternally = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
   .validator((data: unknown) =>
     z
       .object({
@@ -556,21 +584,27 @@ export const applyInternally = createServerFn({ method: "POST" })
       .limit(1);
     if (!requisition) throw new Error("Requisition not found");
 
+    // Identity resolution (plan row 1): the raw-email lookup this path used
+    // before was not even lowercased — normalisation now happens in one place.
+    const { resolveIdentity, insertCandidateKeys, enqueueMergeSuggestion } =
+      await import("../server/candidates/identity.server");
     const email = data.email.trim();
-    const [existing] = await db
-      .select({ id: candidates.id })
-      .from(candidates)
-      .where(and(eq(candidates.orgId, context.orgId), eq(candidates.email, email)))
-      .limit(1);
+    const outcome = await resolveIdentity({
+      orgId: context.orgId,
+      fullName: data.fullName.trim(),
+      email,
+    });
 
-    let candidateId = existing?.id ?? null;
+    let candidateId =
+      outcome.outcome === "merged" || outcome.outcome === "attach" ? outcome.candidateId : null;
+    let created = false;
     if (!candidateId) {
       const [row] = await db
         .insert(candidates)
         .values({
           orgId: context.orgId,
           fullName: data.fullName.trim(),
-          email,
+          email: email.toLowerCase(),
           source: "ijp",
           isInternal: true,
           employeeId: data.employeeId.trim(),
@@ -585,6 +619,30 @@ export const applyInternally = createServerFn({ method: "POST" })
         .returning({ id: candidates.id });
       if (!row) throw new Error("Could not register the employee");
       candidateId = row.id;
+      created = true;
+    }
+
+    if (created) {
+      try {
+        await insertCandidateKeys(db, context.orgId, candidateId, [
+          { keyType: "email", keyValue: email.toLowerCase() },
+        ]);
+      } catch (e) {
+        console.error("[ijp] could not record identity keys:", e);
+      }
+      if (outcome.outcome === "review") {
+        try {
+          await enqueueMergeSuggestion({
+            orgId: context.orgId,
+            existingId: outcome.matchedCandidateId,
+            newcomerId: candidateId,
+            score: outcome.score,
+            reasons: outcome.reasons,
+          });
+        } catch (e) {
+          console.error("[ijp] could not enqueue the merge suggestion:", e);
+        }
+      }
     }
 
     await db.insert(applications).values({
@@ -598,7 +656,7 @@ export const applyInternally = createServerFn({ method: "POST" })
 
 /** The approver at the current step corrects a requisition in approval. */
 export const editRequisitionInApproval = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
   .validator((data: unknown) =>
     z
       .object({
@@ -629,7 +687,7 @@ export const editRequisitionInApproval = createServerFn({ method: "POST" })
 
 /** Send a requisition in approval back to draft with what should change. */
 export const sendBackRequisition = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("pipeline.requisitions")])
   .validator((data: unknown) =>
     z
       .object({

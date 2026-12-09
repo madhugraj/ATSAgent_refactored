@@ -3,15 +3,37 @@
  * automatic careers-inbox import: parse a CV, upsert the talent-pool record by
  * email, and raise the application against a requisition.
  */
+<<<<<<< refactor
 import { poolUseFor, sourceLabel } from "@ats/std/shared";
+||||||| bca8574
+import { poolUseFor } from "./job-channels";
+=======
+import { CV_PARSE_TIMEOUT_MS } from "./ai-timeouts";
+import { poolUseFor } from "./job-channels";
+>>>>>>> live 60c03b7
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { createHash } from "crypto";
 import { z } from "zod";
 
+<<<<<<< refactor
 import { db, applications, candidates } from "@ats/db/server";
 import { looksLikeInjection } from "@ats/ai/server";
 import { contentTypeFor, putObject, resumeObjectPath, safeFileName } from "@ats/storage/server";
 import { aiJson } from "@ats/ai/server";
+||||||| bca8574
+import { db } from "../server/db";
+import { looksLikeInjection } from "../server/agents/injection";
+import { contentTypeFor, putObject, resumeObjectPath, safeFileName } from "../server/storage";
+import { applications, candidates } from "@db/schema";
+import { aiJson } from "./ai-gateway.server";
+=======
+import { db } from "../server/db";
+import { looksLikeInjection } from "../server/agents/injection";
+import { contentTypeFor, putObject, resumeObjectPath, safeFileName } from "../server/storage";
+import { applications, candidateIdentityKeys, candidates } from "@db/schema";
+import { computeIdentityKeys, type NewKey } from "../server/candidates/identity.server";
+import { aiJson } from "./ai-gateway.server";
+>>>>>>> live 60c03b7
 
 export type ParsedCv = {
   full_name: string | null;
@@ -51,7 +73,8 @@ export async function parseCv(
       phone: loose(z.string()),
       location: loose(z.string()),
       experience_years: loose(z.number()),
-      education: loose(z.string()),
+      // Some models list degrees as an array instead of one line — accept both.
+      education: loose(z.union([z.string(), z.array(z.string())])),
       skills: loose(z.array(z.string())),
       linkedin_url: loose(z.string()),
       github_url: loose(z.string()),
@@ -76,7 +99,12 @@ export async function parseCv(
       phone: v.phone ?? null,
       location: v.location ?? null,
       experience_years: v.experience_years ?? null,
-      education: v.education ?? null,
+      education:
+        typeof v.education === "string"
+          ? v.education
+          : Array.isArray(v.education)
+            ? v.education.filter((s) => s.trim()).join("; ")
+            : null,
       skills: v.skills ?? null,
       linkedin_url: v.linkedin_url ?? null,
       github_url: v.github_url ?? null,
@@ -98,13 +126,35 @@ export async function parseCv(
       "\nExtract structured candidate data from a resume. Return ONLY JSON with keys: full_name, email, phone, " +
       "location, experience_years (number), education, skills (string array), linkedin_url, github_url, website_url, " +
       "current_employer, employment_history (array of {company, title, start, end, level_hint}, newest first). " +
+      "education: every degree or diploma the resume states, each with degree, field, institution and year where " +
+      "given, joined into one string with '; '. Read the whole resume before answering — an EDUCATION section is " +
+      "usually near the end. Use null for education ONLY when the resume states no degree, diploma or certification " +
+      "at all. location: the city (with state or country) the candidate is based in, kept short — never a full " +
+      "street address. Prefer an explicit address or contact-city line; otherwise use the city of the newest " +
+      "employer or, failing that, of their most recent institution. Return null only when the resume names no city " +
+      "anywhere. current_employer: the company of the newest employment_history entry. " +
       "Use null when a field is genuinely absent. Never invent values. URLs must be real URLs read from the resume — never fabricate one.",
-    prompt: untrusted("resume", resumeText.slice(0, 20000)),
+    prompt: untrusted("resume", resumeText.slice(0, 60000)),
     orgId,
     feature: "resume_parse",
+    timeoutMs: CV_PARSE_TIMEOUT_MS,
     schema: ParsedCvSchema,
   });
-  return parsed.ok ? parsed.data : null;
+  if (!parsed.ok) return null;
+  // Years of experience come from the job dates the model extracted (merged
+  // ranges, to today), not the model's own total — models agree on dates far
+  // more than on a free-hand total, and their totals used different rules.
+  const { experienceFromJobs } = await import("./experience-years");
+  parsed.data.experience_years =
+    experienceFromJobs(parsed.data.employment_history) ?? parsed.data.experience_years;
+  const { checkCvParse } = await import("../server/ai-field-issues");
+  await checkCvParse({
+    orgId,
+    feature: "resume_parse",
+    resumeText,
+    education: parsed.data.education,
+  });
+  return parsed.data;
 }
 
 export type IngestResult = {
@@ -113,6 +163,8 @@ export type IngestResult = {
   email: string;
   alreadyApplied: boolean;
   merged: boolean;
+  /** True when a fuzzy/shared match was queued for the merge review queue. */
+  reviewQueued?: boolean;
   /** True when no email could be read and a placeholder was used. */
   emailMissing?: boolean;
   resumeStored: boolean;
@@ -134,6 +186,8 @@ export async function storeResumeFile(input: {
   candidateId: string;
   filename: string;
   bytes: Uint8Array;
+  /** sha256 of the bytes: keeps each distinct CV version as its own object. */
+  contentHash?: string | null;
 }): Promise<{ path: string | null; error: string | null }> {
   if (!input.orgId || input.bytes.byteLength === 0) {
     return {
@@ -144,7 +198,10 @@ export async function storeResumeFile(input: {
     };
   }
   try {
-    const path = resumeObjectPath(input.orgId, input.candidateId, input.filename);
+    const name = input.contentHash
+      ? `${input.contentHash.slice(0, 12)}-${input.filename}`
+      : input.filename;
+    const path = resumeObjectPath(input.orgId, input.candidateId, name);
     await putObject(
       path,
       Uint8Array.from(input.bytes),
@@ -284,6 +341,27 @@ async function ingestCandidateInner(input: {
     emailMissing = true;
   }
 
+  /** Identity keys for this arrival (design §1.2), computed once. */
+  const keysOf = (
+    row: {
+      fullName: string;
+      phone: string | null;
+      linkedinUrl: string | null;
+      githubUrl: string | null;
+    },
+    email: string,
+    fileHash: string | null,
+  ) => {
+    return computeIdentityKeys({
+      fullName: row.fullName,
+      email,
+      phone: row.phone,
+      linkedinUrl: row.linkedinUrl,
+      githubUrl: row.githubUrl,
+      fileHash,
+    });
+  };
+
   const row = {
     fullName: readName,
     email,
@@ -294,7 +372,10 @@ async function ingestCandidateInner(input: {
     skills: p?.skills ?? [],
     linkedinUrl:
       p?.linkedin_url ||
-      (/linkedin\.com\/(?:talent\/|in\/)/i.test(input.profileUrl ?? "") ? input.profileUrl : null),
+      (/linkedin\.com\/(?:talent\/|in\/)/i.test(input.profileUrl ?? "")
+        ? input.profileUrl
+        : null) ||
+      null,
     githubUrl: p?.github_url || null,
     websiteUrl: p?.website_url || null,
     currentEmployer: p?.current_employer || p?.employment_history?.[0]?.company || null,
@@ -310,10 +391,17 @@ async function ingestCandidateInner(input: {
   };
 
   // Dedupe strictly inside the target organisation (or the unassigned pool when
-  // no org is known), matching how the record will later be read.
+  // no org is known), matching how the record will later be read. Org-scoped
+  // arrivals resolve through the identity module (plan row 1) — strong keys,
+  // shared keys, file hash and fuzzy career-history evidence — while the
+  // unassigned pool keeps the legacy linkedin/email lookup (design §1.6).
   const orgScope = input.orgId ? eq(candidates.orgId, input.orgId) : isNull(candidates.orgId);
+  const fileHash = input.resumeFile?.bytes?.length
+    ? createHash("sha256").update(input.resumeFile.bytes).digest("hex")
+    : null;
 
   const result = await db.transaction(
+<<<<<<< refactor
     async (tx): Promise<{ candidateId: string; alreadyApplied: boolean; merged: boolean }> => {
       let existing:
         | {
@@ -346,13 +434,126 @@ async function ingestCandidateInner(input: {
           .from(candidates)
           .where(and(orgScope, eq(candidates.email, email)))
           .limit(1);
+||||||| bca8574
+    async (tx): Promise<{ candidateId: string; alreadyApplied: boolean; merged: boolean }> => {
+      let existing: { id: string; skills: string[] | null } | undefined;
+      if (row.linkedinUrl) {
+        [existing] = await tx
+          .select({ id: candidates.id, skills: candidates.skills })
+          .from(candidates)
+          .where(and(orgScope, eq(candidates.linkedinUrl, row.linkedinUrl)))
+          .limit(1);
+      }
+      if (!existing) {
+        [existing] = await tx
+          .select({ id: candidates.id, skills: candidates.skills })
+          .from(candidates)
+          .where(and(orgScope, eq(candidates.email, email)))
+          .limit(1);
+=======
+    async (
+      tx,
+    ): Promise<{
+      candidateId: string;
+      alreadyApplied: boolean;
+      merged: boolean;
+      reviewQueued: boolean;
+      reviewMatch: {
+        candidateId: string;
+        score: number;
+        reasons: { signal: string; detail: string }[];
+      } | null;
+    }> => {
+      const { resolveIdentity, insertCandidateKeys, lookupKeyOwners, legacyIdentityLookup } =
+        await import("../server/candidates/identity.server");
+      let keys: NewKey[] = [];
+      let reviewQueued = false;
+
+      let existing: { id: string; skills: string[] | null } | undefined;
+      let reviewMatch: {
+        candidateId: string;
+        score: number;
+        reasons: { signal: string; detail: string }[];
+      } | null = null;
+
+      if (input.orgId) {
+        const outcome = await resolveIdentity(
+          {
+            orgId: input.orgId,
+            fullName: row.fullName,
+            email,
+            phone: row.phone ?? null,
+            linkedinUrl: row.linkedinUrl ?? null,
+            githubUrl: row.githubUrl ?? null,
+            fileHash,
+            employmentHistory: row.employmentHistory,
+            education: row.education,
+            location: row.location,
+          },
+          tx,
+        );
+        keys = keysOf(row, email, fileHash);
+        if (outcome.outcome === "merged" || outcome.outcome === "attach") {
+          [existing] = await tx
+            .select({ id: candidates.id, skills: candidates.skills })
+            .from(candidates)
+            .where(and(orgScope, eq(candidates.id, outcome.candidateId)))
+            .limit(1);
+        } else {
+          // Keyless rows (pre-A1 records, fixtures, rows created outside the
+          // module) are invisible to the key lookup — fall back to the legacy
+          // exact email/linkedin match so they keep deduping. A legacy match
+          // beats a fuzzy review: a strong contact detail is the better
+          // evidence (design §1.7, migration-safe wiring).
+          const legacy = await legacyIdentityLookup(tx, input.orgId, {
+            email,
+            linkedinUrl: row.linkedinUrl,
+          });
+          if (legacy) {
+            [existing] = await tx
+              .select({ id: candidates.id, skills: candidates.skills })
+              .from(candidates)
+              .where(and(orgScope, eq(candidates.id, legacy.id)))
+              .limit(1);
+            reviewMatch = null;
+          } else if (outcome.outcome === "review") {
+            reviewMatch = {
+              candidateId: outcome.matchedCandidateId,
+              score: outcome.score,
+              reasons: outcome.reasons,
+            };
+          }
+        }
+      } else {
+        // Legacy pool lookup: linkedin first, then the (possibly placeholder)
+        // email — placeholder equality is exactly what email matching did.
+        if (row.linkedinUrl) {
+          [existing] = await tx
+            .select({ id: candidates.id, skills: candidates.skills })
+            .from(candidates)
+            .where(and(orgScope, eq(candidates.linkedinUrl, row.linkedinUrl)))
+            .limit(1);
+        }
+        if (!existing) {
+          [existing] = await tx
+            .select({ id: candidates.id, skills: candidates.skills })
+            .from(candidates)
+            .where(and(orgScope, eq(candidates.email, email)))
+            .limit(1);
+        }
+>>>>>>> live 60c03b7
       }
 
       let candidateId: string;
+<<<<<<< refactor
       // The data-use rule the record lives under after this arrival (the
       // originating-role assertion below reads it): an existing record keeps
       // its own rule, a fresh record takes the portal's.
       let recordRule: { poolUse: "pool" | "role_only"; poolUseSource: string | null };
+||||||| bca8574
+=======
+      let createdHere = false;
+>>>>>>> live 60c03b7
       if (existing) {
         const skills = new Set(
           [...(existing.skills ?? []), ...row.skills].map((s) => s.trim()).filter(Boolean),
@@ -374,7 +575,7 @@ async function ingestCandidateInner(input: {
         const { source: _firstSourceKept, ...refresh } = updateRow as typeof row;
         await tx
           .update(candidates)
-          .set({ ...refresh, skills: [...skills] })
+          .set({ ...refresh, skills: [...skills], ...(fileHash ? { fileHash } : {}) })
           .where(eq(candidates.id, existing.id));
         candidateId = existing.id;
         recordRule = { poolUse: existing.poolUse, poolUseSource: existing.poolUseSource };
@@ -387,12 +588,72 @@ async function ingestCandidateInner(input: {
           .insert(candidates)
           .values({
             ...row,
+            ...(fileHash ? { fileHash } : {}),
             poolUse,
             poolUseSource: poolUse === "role_only" ? input.source : null,
           })
           .returning({ id: candidates.id });
         if (!created) throw new Error("Could not save the candidate.");
         candidateId = created.id;
+        createdHere = true;
+      }
+
+      // Identity keys: written only for org-scoped candidates (design §1.6).
+      // For a merged arrival the survivor already holds the colliding key —
+      // conflicts are skipped. For a fresh arrival a key collision means a
+      // concurrent intake won the race while we were inserting: the newcomer
+      // is rolled back and the arrival resolves into the key's owner instead
+      // (design §1.3, concurrency).
+      if (input.orgId) {
+        let placed = false;
+        if (createdHere) {
+          try {
+            await tx.transaction(async (sp) => {
+              await sp.insert(candidateIdentityKeys).values(
+                keys.map((k) => ({
+                  orgId: input.orgId as string,
+                  candidateId,
+                  keyType: k.keyType,
+                  keyValue: k.keyValue,
+                })),
+              );
+            });
+            placed = true;
+          } catch (e) {
+            if ((e as { code?: string }).code !== "23505") throw e;
+            // Lost the race: a concurrent arrival inserted the same key first.
+            // Fall back to its owner rather than leaving a keyless duplicate.
+            const owners = await lookupKeyOwners(tx, input.orgId, keys);
+            const owner = owners.find((o) => o.candidateId !== candidateId);
+            if (owner) {
+              await tx.delete(candidates).where(eq(candidates.id, candidateId));
+              const [ownerRow] = await tx
+                .select({ id: candidates.id, skills: candidates.skills })
+                .from(candidates)
+                .where(and(orgScope, eq(candidates.id, owner.candidateId)))
+                .limit(1);
+              if (!ownerRow) throw e;
+              existing = ownerRow;
+              const skills = new Set(
+                [...(ownerRow.skills ?? []), ...row.skills].map((s) => s.trim()).filter(Boolean),
+              );
+              const { source: _s, ...refresh } = row;
+              await tx
+                .update(candidates)
+                .set({ ...refresh, skills: [...skills], ...(fileHash ? { fileHash } : {}) })
+                .where(eq(candidates.id, owner.candidateId));
+              candidateId = owner.candidateId;
+              reviewQueued = false;
+              reviewMatch = null;
+              placed = true;
+            }
+          }
+        }
+        if (!placed) {
+          // Merged arrivals: record the newcomer's other keys against the
+          // survivor; colliding keys stay with their current owner.
+          await insertCandidateKeys(tx, input.orgId, candidateId, keys);
+        }
       }
 
       let alreadyApplied = false;
@@ -441,21 +702,61 @@ async function ingestCandidateInner(input: {
         }
       }
 
-      return { candidateId, alreadyApplied, merged: Boolean(existing) };
+      return { candidateId, alreadyApplied, merged: Boolean(existing), reviewQueued, reviewMatch };
     },
   );
 
+  // A fuzzy or shared-evidence match on a trusted surface enqueues a pair for
+  // the merge review queue — never an automatic merge (design §1.3).
+  if (result.reviewMatch && input.orgId) {
+    try {
+      const { enqueueMergeSuggestion } = await import("../server/candidates/identity.server");
+      await enqueueMergeSuggestion({
+        orgId: input.orgId,
+        existingId: result.reviewMatch.candidateId,
+        newcomerId: result.candidateId,
+        score: result.reviewMatch.score,
+        reasons: result.reviewMatch.reasons,
+      });
+      result.reviewQueued = true;
+    } catch (e) {
+      console.error("[intake] could not enqueue the merge suggestion:", e);
+    }
+  }
+
   let resumeStored = false;
   let resumeError: string | null = null;
+  let storedPath: string | null = null;
   if (input.resumeFile?.bytes?.length) {
     const stored = await storeResumeFile({
       orgId: input.orgId,
       candidateId: result.candidateId,
       filename: input.resumeFile.filename,
       bytes: input.resumeFile.bytes,
+      contentHash: fileHash,
     });
     resumeStored = Boolean(stored.path);
     resumeError = stored.error;
+    storedPath = stored.path;
+  }
+
+  // Every CV is a version (design §2): history is kept, claims are queued.
+  if (input.orgId && !input.profileOnly && (input.resumeText ?? "").trim()) {
+    try {
+      const { recordCvVersion } = await import("../server/candidates/versions.server");
+      await recordCvVersion({
+        orgId: input.orgId,
+        candidateId: result.candidateId,
+        requisitionId: input.requisitionId,
+        source: input.source,
+        fileHash,
+        filePath: storedPath,
+        fileName: input.resumeFile?.filename ?? input.fileName ?? null,
+        parsedText: input.resumeText,
+      });
+    } catch (e) {
+      console.error("[intake] could not record the CV version:", e);
+    }
   }
 
   return {

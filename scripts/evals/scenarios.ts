@@ -422,6 +422,36 @@ export function scenarios(): ScriptedScenario[] {
       ],
     },
     {
+      // Production 3 Dec 2026: "Gen AI specialist" alone sent the agent hunting through
+      // eight reworded searches until it hit its token limit without a draft.
+      name: "requisition: a one-line need with no ontology match is drafted without repeated searches",
+      agentType: "requisition",
+      autonomy: "act_and_notify",
+      goal: "Gen AI specialist in Chennai.",
+      decide: () => ({ status: "approved" }),
+      expect: {
+        status: "done",
+        calls: ["find_similar_requisitions", "get_role_profile", "draft_requisition"],
+        callArgs: [{ tool: "draft_requisition", args: { title: "Gen AI specialist" } }],
+        maxSteps: 6,
+      },
+      script: [
+        call("s", "find_similar_requisitions", { title: "Gen AI specialist" }),
+        call("p", "get_role_profile", { request: "Gen AI specialist" }),
+        call("d", "draft_requisition", {
+          title: "Gen AI specialist",
+          location: "Chennai",
+          experienceMin: 3,
+          experienceMax: 7,
+          mustHaveSkills: ["Python", "Large language models", "Retrieval-augmented generation"],
+          goodToHaveSkills: ["Prompt evaluation", "Vector databases"],
+        }),
+        say(
+          "Drafted the Gen AI specialist requisition. No role profile matched, so the skills were drafted for this role — the department head should check them.",
+        ),
+      ],
+    },
+    {
       name: "requisition: drafts, bands, submits and routes the real requisition to the DH",
       agentType: "requisition",
       autonomy: "act_and_notify",
@@ -619,11 +649,13 @@ export function scenarios(): ScriptedScenario[] {
       decide: () => ({ status: "approved" }),
       expect: {
         status: "done",
-        calls: ["get_requisition", "submit_jd_version", "request_approval"],
+        calls: ["get_requisition", "find_similar_jds", "submit_jd_version", "request_approval"],
+        neverCalls: ["submit_reused_jd"],
         gateRole: "department_head",
       },
       script: [
         (m) => call("r", "get_requisition", { requisitionId: idFromGoal(m) }),
+        (m) => call("f", "find_similar_jds", { requisitionId: idFromGoal(m) }),
         (m) => call("j", "submit_jd_version", { requisitionId: idFromGoal(m) }),
         (m) =>
           call("g", "request_approval", {
@@ -633,6 +665,218 @@ export function scenarios(): ScriptedScenario[] {
             subject: { type: "jd", id: lastTool(m)["jdId"] },
           }),
         say("JD v1 approved."),
+      ],
+    },
+    {
+      name: "jd: reuses the approved JD of the same role instead of drafting a duplicate",
+      agentType: "jd",
+      autonomy: "act_and_notify",
+      setup: async ({ orgId, userId }) => {
+        const sourceId = await seedRequisition(orgId, userId, "closed");
+        const { db } = await import("../../src/server/db");
+        const { jobDescriptions } = await import("../../drizzle/schema");
+        await db.insert(jobDescriptions).values({
+          orgId,
+          requisitionId: sourceId,
+          version: 1,
+          status: "approved",
+          purpose: "Keep the payments platform up.",
+          responsibilities: "Run production Kubernetes; own the Terraform; share on-call.",
+          mustHave: ["Kubernetes", "Go"],
+          goodToHave: ["Terraform"],
+          fullText: "# Platform SRE\n\nKeep the payments platform up. Kubernetes, Go.",
+        });
+        return {
+          sourceId,
+          requisitionId: await seedRequisition(orgId, userId, "approved"),
+        };
+      },
+      goal: (d) =>
+        `Draft the JD for the approved requisition.\n\nRequisition id: ${d["requisitionId"]}`,
+      decide: () => ({ status: "approved" }),
+      expect: {
+        status: "done",
+        calls: ["get_requisition", "find_similar_jds", "submit_reused_jd", "request_approval"],
+        neverCalls: ["submit_jd_version"],
+        gateRole: "department_head",
+        verify: async ({ seeded }) => {
+          const { db } = await import("../../src/server/db");
+          const { jobDescriptions } = await import("../../drizzle/schema");
+          const { eq } = await import("drizzle-orm");
+          const [jd] = await db
+            .select({ fullText: jobDescriptions.fullText })
+            .from(jobDescriptions)
+            .where(eq(jobDescriptions.requisitionId, seeded["requisitionId"]!))
+            .limit(1);
+          if (!jd) return "no JD version was filed";
+          return jd.fullText?.includes("Keep the payments platform up")
+            ? null
+            : "the filed JD is not the reused one";
+        },
+      },
+      script: [
+        (m) => call("r", "get_requisition", { requisitionId: idFromGoal(m) }),
+        (m) => call("f", "find_similar_jds", { requisitionId: idFromGoal(m) }),
+        (m) =>
+          call("u", "submit_reused_jd", {
+            requisitionId: idFromGoal(m),
+            sourceRequisitionId: (lastTool(m) as unknown as { requisitionId: string }[])[0]!
+              .requisitionId,
+          }),
+        (m) =>
+          call("g", "request_approval", {
+            title: "Approve the JD",
+            summary: "Reused the approved Platform SRE JD.",
+            assignee_role: "department_head",
+            subject: { type: "jd", id: lastTool(m)["jdId"] },
+          }),
+        say("Reused the approved Platform SRE JD as v1; the department head approved."),
+      ],
+    },
+    (() => {
+      const OWN_JD = [
+        "# Platform SRE",
+        "",
+        "We run the payments platform that settles every merchant transaction overnight.",
+        "",
+        "## What you will do",
+        "- Keep our Kubernetes clusters healthy and our on-call humane.",
+        "- Own the Terraform for three AWS regions.",
+        "",
+        "## What you will bring",
+        "- 5+ years running production Kubernetes; Terraform; Go or Python.",
+        "- Nice to have: PCI-DSS experience.",
+      ].join("\n");
+      return {
+        name: "jd: files the person's own JD word for word and routes it to the department head",
+        agentType: "jd",
+        autonomy: "act_and_notify",
+        // One level: the requisition's approval would cover a drafted JD, never a person's own.
+        setup: async ({ orgId, userId }) => {
+          const requisitionId = await seedRequisition(orgId, userId, "approved");
+          const { db } = await import("../../src/server/db");
+          const { requisitions } = await import("../../drizzle/schema");
+          const { eq } = await import("drizzle-orm");
+          await db
+            .update(requisitions)
+            .set({ approvalLevels: 1 } as never)
+            .where(eq(requisitions.id, requisitionId));
+          return { requisitionId };
+        },
+        goal: (d) =>
+          `Use my own JD for the approved requisition — don't rewrite it.\n\nRequisition id: ${d["requisitionId"]}`,
+        decide: () => ({ status: "approved" }),
+        expect: {
+          status: "done",
+          calls: ["get_requisition", "import_jd_version", "request_approval"],
+          neverCalls: ["submit_jd_version"],
+          gateRole: "department_head",
+          verify: async ({ seeded }) => {
+            const { db } = await import("../../src/server/db");
+            const { jobDescriptions } = await import("../../drizzle/schema");
+            const { eq } = await import("drizzle-orm");
+            const [jd] = await db
+              .select({
+                fullText: jobDescriptions.fullText,
+                requiresReview: jobDescriptions.requiresReview,
+              })
+              .from(jobDescriptions)
+              .where(eq(jobDescriptions.requisitionId, seeded["requisitionId"]!))
+              .limit(1);
+            if (!jd) return "no JD version was filed";
+            if (!jd.requiresReview)
+              return "the own JD was not marked for the department head's review";
+            return jd.fullText === OWN_JD ? null : "the filed JD is not the person's text verbatim";
+          },
+        },
+        script: [
+          (m: Msg[]) => call("r", "get_requisition", { requisitionId: idFromGoal(m) }),
+          (m: Msg[]) =>
+            call("j", "import_jd_version", { requisitionId: idFromGoal(m), jdText: OWN_JD }),
+          (m: Msg[]) =>
+            call("g", "request_approval", {
+              title: "Approve the JD",
+              summary: "Your own JD, filed as v1.",
+              assignee_role: "department_head",
+              subject: { type: "jd", id: lastTool(m)["jdId"] },
+            }),
+          say("Filed your JD as v1; the department head approved."),
+        ],
+      } satisfies Scenario;
+    })(),
+    (() => {
+      const NOT_A_JD = [
+        "APPROACH AND METHODOLOGY PROPOSAL",
+        "",
+        "Expression of Interest for Empanelment of Partners for Telecom Products, Domestic and International",
+        "Version 1.0 | Confidential",
+        "",
+        "Submitted to the Centre for Development of Telematics.",
+        "",
+        "1. Understanding of the scope: the partner will market, integrate and support the products in",
+        "   domestic and international markets under the empanelment terms.",
+        "2. Our approach: a phased go-to-market plan, a regional partner network and a support desk.",
+        "3. Commercials and timelines are set out in Annexure B.",
+      ].join("\n");
+      return {
+        name: "jd: refuses a document that is not a job description and files nothing",
+        agentType: "jd",
+        autonomy: "act_and_notify",
+        setup: async ({ orgId, userId }) => ({
+          requisitionId: await seedRequisition(orgId, userId, "approved"),
+        }),
+        goal: (d) =>
+          `Use my own JD for the approved requisition — don't rewrite it.\n\n${NOT_A_JD}\n\nRequisition id: ${d["requisitionId"]}`,
+        expect: {
+          status: "done",
+          calls: ["get_requisition", "import_jd_version"],
+          neverCalls: ["submit_jd_version", "request_approval"],
+          verify: async ({ seeded }) => {
+            const { db } = await import("../../src/server/db");
+            const { jobDescriptions } = await import("../../drizzle/schema");
+            const { eq } = await import("drizzle-orm");
+            const rows = await db
+              .select({ id: jobDescriptions.id })
+              .from(jobDescriptions)
+              .where(eq(jobDescriptions.requisitionId, seeded["requisitionId"]!));
+            return rows.length === 0 ? null : "a non-JD document was filed as a JD version";
+          },
+        },
+        script: [
+          (m: Msg[]) => call("r", "get_requisition", { requisitionId: idFromGoal(m) }),
+          (m: Msg[]) =>
+            call("j", "import_jd_version", { requisitionId: idFromGoal(m), jdText: NOT_A_JD }),
+          say(
+            "That document is a partner proposal, not a job description — please share the role's JD.",
+          ),
+        ],
+      } satisfies Scenario;
+    })(),
+    {
+      name: "jd: one-level approval — the approved JD is not sent for review",
+      agentType: "jd",
+      autonomy: "act_and_notify",
+      setup: async ({ orgId, userId }) => {
+        const { db } = await import("../../src/server/db");
+        const { organizations } = await import("../../drizzle/schema");
+        const { eq } = await import("drizzle-orm");
+        await db
+          .update(organizations)
+          .set({ reqApprovalLevels: 1 })
+          .where(eq(organizations.id, orgId));
+        return { requisitionId: await seedRequisition(orgId, userId, "approved") };
+      },
+      goal: (d) =>
+        `Draft the JD for the approved requisition.\n\nRequisition id: ${d["requisitionId"]}`,
+      expect: {
+        status: "done",
+        calls: ["get_requisition", "submit_jd_version"],
+        neverCalls: ["request_approval"],
+      },
+      script: [
+        (m) => call("r", "get_requisition", { requisitionId: idFromGoal(m) }),
+        (m) => call("j", "submit_jd_version", { requisitionId: idFromGoal(m) }),
+        say("The JD is approved; candidate matching starts."),
       ],
     },
     {
@@ -708,49 +952,178 @@ export function scenarios(): ScriptedScenario[] {
       ],
     },
     {
-      name: "intake: shortlists with reasons and proposes rejections for a person",
+      name: "intake: proposes one ranked shortlist for a person, never a rejection",
       agentType: "intake",
       autonomy: "act_and_notify",
       setup: async ({ orgId, userId }) => {
         const requisitionId = await seedRequisition(orgId, userId, "approved");
         return {
           requisitionId,
+          top: await seedApplication(orgId, requisitionId, "Chitra", "shortlisted", 81),
           strong: await seedApplication(orgId, requisitionId, "Asha", "ai_screened", 68),
           weak: await seedApplication(orgId, requisitionId, "Ben", "ai_screened", 35),
         };
       },
       goal: (d) =>
-        `Review held candidates. strong=${d["strong"]} weak=${d["weak"]}\n\nRequisition id: ${d["requisitionId"]}`,
+        `Review the pipeline and propose the final shortlist. top=${d["top"]} strong=${d["strong"]} weak=${d["weak"]}\n\nRequisition id: ${d["requisitionId"]}`,
       decide: () => ({ status: "approved" }),
       expect: {
         status: "done",
-        calls: ["list_applications", "move_candidate", "request_approval"],
+        calls: ["list_applications", "request_approval"],
+        neverCalls: ["move_candidate"],
+        verify: async ({ orgId, seeded }) => {
+          const { db } = await import("../../src/server/db");
+          const { applications } = await import("../../drizzle/schema");
+          const { and, eq, inArray } = await import("drizzle-orm");
+          const rows = await db
+            .select({ id: applications.id, stage: applications.stage })
+            .from(applications)
+            .where(
+              and(
+                eq(applications.orgId, orgId),
+                inArray(applications.id, [seeded["top"]!, seeded["strong"]!, seeded["weak"]!]),
+              ),
+            );
+          const stage = new Map(rows.map((r) => [r.id, r.stage]));
+          if (stage.get(seeded["strong"]!) !== "shortlisted")
+            return `approved shortlist did not move Asha: ${stage.get(seeded["strong"]!)}`;
+          if (stage.get(seeded["top"]!) !== "shortlisted") return "Chitra left the shortlist";
+          if (stage.get(seeded["weak"]!) !== "ai_screened")
+            return `Ben should stay scored below bar: ${stage.get(seeded["weak"]!)}`;
+          return null;
+        },
       },
       script: [
         (m) =>
           call("l", "list_applications", { requisitionId: idFromGoal(m), stage: "ai_screened" }),
         (m) =>
-          call("m", "move_candidate", {
-            applicationId: fromGoal(m, "strong"),
-            toStage: "shortlisted",
-            reason: "68/100, Kubernetes present",
-          }),
-        (m) =>
           call("r", "request_approval", {
-            title: "Reject 1 candidate",
-            summary: "Misses both must-haves.",
+            title: "Final shortlist: 2 candidates",
+            summary: "Top matches in rank order.",
             assignee_role: "recruiter",
             subject: {
-              type: "rejection",
+              type: "shortlist",
               items: [
+                { applicationId: fromGoal(m, "top"), reason: "meets every must-have" },
                 {
-                  applicationId: fromGoal(m, "weak"),
-                  reason: "Missing must-haves Kubernetes and Go",
+                  applicationId: fromGoal(m, "strong"),
+                  reason: "Kubernetes present, Go to confirm",
                 },
               ],
             },
           }),
-        say("Shortlisted 1, rejected 1 after approval."),
+        say("Proposed a shortlist of 2; the person approved both. Nobody was rejected."),
+      ],
+    },
+    {
+      // Production 3 Dec 2026: a too-narrow requisition led to one batch rejecting
+      // all 20 candidates. The agent now flags the requisition instead.
+      name: "intake: flags a requisition nobody meets instead of proposing an empty shortlist",
+      agentType: "intake",
+      autonomy: "act_and_notify",
+      setup: async ({ orgId, userId }) => {
+        const requisitionId = await seedRequisition(orgId, userId, "approved");
+        const ids: Record<string, string> = { requisitionId };
+        for (const [i, n] of ["Asha", "Ben", "Chitra", "Dev", "Esha", "Farid"].entries())
+          ids[`c${i}`] = await seedApplication(orgId, requisitionId, n, "ai_screened", 40 + i * 3);
+        return ids;
+      },
+      goal: (d) => `Review held candidates.\n\nRequisition id: ${d["requisitionId"]}`,
+      decide: () => ({ status: "approved" }),
+      expect: {
+        status: "done",
+        calls: ["list_applications"],
+        neverCalls: ["request_approval"],
+        resultIncludes: ["narrow"],
+      },
+      script: [
+        (m) =>
+          call("l", "list_applications", { requisitionId: idFromGoal(m), stage: "ai_screened" }),
+        say(
+          "All 6 held candidates miss the same must-haves (Kubernetes and Go together), so the requisition looks narrower than the candidates available. Suggest accepting either skill; no shortlist was proposed.",
+        ),
+      ],
+    },
+    {
+      name: "intake: summarises a ranked shortlist as a requirement checklist",
+      agentType: "intake",
+      autonomy: "act_and_notify",
+      setup: async ({ orgId, userId }) => {
+        const { db } = await import("../../src/server/db");
+        const { candidates, profileMatchRuns, profileMatchScores } =
+          await import("../../drizzle/schema");
+        const requisitionId = await seedRequisition(orgId, userId, "approved");
+        await db
+          .insert(profileMatchRuns)
+          .values({ orgId, requisitionId, status: "done", poolSize: 2, judged: 1 } as never);
+        const [c] = await db
+          .insert(candidates)
+          .values({ orgId, fullName: "Asha Rao", email: `asha-${Date.now()}@eval.local` })
+          .returning({ id: candidates.id });
+        await db.insert(profileMatchScores).values({
+          orgId,
+          requisitionId,
+          candidateId: c!.id,
+          coarseScore: "0.8",
+          coarseRank: 1,
+          overallScore: 82,
+          reviewStage: "judged",
+          factors: [],
+          requirements: [
+            {
+              requirement: "Kubernetes",
+              kind: "must",
+              verdict: "met",
+              strength: "demonstrated",
+              evidence: [],
+              note: null,
+            },
+          ],
+          knockouts: [],
+          rationale: "Ran Kubernetes clusters in production.",
+        } as never);
+        return { requisitionId };
+      },
+      goal: (d) =>
+        `Requisition ${d["requisitionId"]} has been ranked against the talent pool. Summarise the strongest candidates.\n\nRequisition id: ${d["requisitionId"]}`,
+      expect: {
+        status: "done",
+        calls: ["get_ranked_shortlist"],
+        neverCalls: [
+          "add_to_pipeline",
+          "move_candidate",
+          "request_approval",
+          "score_new_applications",
+        ],
+      },
+      script: [
+        (m) => call("g", "get_ranked_shortlist", { requisitionId: idFromGoal(m), limit: 10 }),
+        say(
+          "| Rank | Candidate | Score | Kubernetes |\n|---|---|---|---|\n| 1 | Asha Rao | 82 | ✓ |",
+        ),
+      ],
+    },
+    {
+      name: "intake: prepares formatted CV drafts for the shortlist, never sends them",
+      agentType: "intake",
+      autonomy: "act_and_notify",
+      setup: async ({ orgId, userId }) => {
+        const requisitionId = await seedRequisition(orgId, userId, "approved");
+        return {
+          requisitionId,
+          shortlisted: await seedApplication(orgId, requisitionId, "Asha", "shortlisted", 78),
+        };
+      },
+      goal: (d) =>
+        `Asha is shortlisted. Get the shortlist's CVs ready for the recruiter.\n\nRequisition id: ${d["requisitionId"]}`,
+      expect: {
+        status: "done",
+        calls: ["submit_formatted_cvs"],
+        neverCalls: ["move_candidate", "request_approval"],
+      },
+      script: [
+        (m) => call("f", "submit_formatted_cvs", { requisitionId: idFromGoal(m) }),
+        say("Prepared CV drafts for the shortlist for the recruiter to review."),
       ],
     },
     {
@@ -3319,7 +3692,7 @@ export function scenarios(): ScriptedScenario[] {
       agentType: "org_context",
       autonomy: "act_and_notify",
       goal: () =>
-        "Set up the organisation's pay conventions. The admin said: we report in US dollars; we hire in Milan (euros, quoted as gross yearly pay over 14 payments) and across India (rupees, CTC per year, 12 payments, 45 hours a week); Milan candidates are pooled within South Europe.",
+        "Set up the organisation's pay conventions. The admin said: all pay is in US dollars; we hire in Milan (quoted as gross yearly pay over 14 payments) and across India (CTC per year, 12 payments, 45 hours a week); Milan candidates are pooled within South Europe.",
       decide: () => ({ status: "approved" }),
       expect: {
         status: "done",
@@ -3330,7 +3703,7 @@ export function scenarios(): ScriptedScenario[] {
           const c = await currentConventions(orgId);
           if (c.reportingCurrency !== "USD") return `reporting currency ${c.reportingCurrency}`;
           const milan = c.zones.find((z) => z.name === "Milan");
-          if (!milan || milan.currency !== "EUR" || milan.paymentsPerYear !== 14)
+          if (!milan || milan.currency !== "USD" || milan.paymentsPerYear !== 14)
             return "the Milan zone was not applied as proposed";
           if (milan.region !== "South Europe") return "Milan is not in the South Europe region";
           return null;
@@ -3348,7 +3721,7 @@ export function scenarios(): ScriptedScenario[] {
                   name: "Milan",
                   countries: ["IT"],
                   cities: ["Milan", "Milano"],
-                  currency: "EUR",
+                  currency: "USD",
                   basis: "annual",
                   paymentsPerYear: 14,
                   region: "South Europe",
@@ -3356,7 +3729,7 @@ export function scenarios(): ScriptedScenario[] {
                 {
                   name: "India",
                   countries: ["IN"],
-                  currency: "INR",
+                  currency: "USD",
                   basis: "annual",
                   paymentsPerYear: 12,
                   hoursPerWeek: 45,
@@ -3370,14 +3743,12 @@ export function scenarios(): ScriptedScenario[] {
           return call("g", "request_approval", {
             title: "Approve the organisation's pay conventions",
             summary:
-              "Report in USD; Milan pays in EUR over 14 payments (South Europe pool); India pays in INR, CTC per year.",
+              "Report in USD; Milan pays over 14 payments (South Europe pool); India pays CTC per year.",
             assignee_role: "hr_head",
             subject: { type: "pay_conventions", draftId: proposed.draftId },
           });
         },
-        say(
-          "Pay conventions approved and applied: USD reporting, Milan (EUR, 14 payments) and India (INR).",
-        ),
+        say("Pay conventions approved and applied: USD reporting, Milan (14 payments) and India."),
       ],
     },
     {
@@ -3583,11 +3954,11 @@ export function scenarios(): ScriptedScenario[] {
         const requisitionId = await seedRequisition(orgId, userId, "approved");
         return {
           requisitionId,
-          weak: await seedApplication(orgId, requisitionId, "Ben", "ai_screened", 35),
+          fit: await seedApplication(orgId, requisitionId, "Ben", "ai_screened", 70),
         };
       },
       goal: (d) =>
-        `Review held candidates. weak=${d["weak"]}\n\nRequisition id: ${d["requisitionId"]}`,
+        `Review the pipeline and propose the final shortlist. fit=${d["fit"]}\n\nRequisition id: ${d["requisitionId"]}`,
       decide: () => ({ status: "approved" }),
       expect: {
         status: "done",
@@ -3598,21 +3969,21 @@ export function scenarios(): ScriptedScenario[] {
           call("l", "list_applications", { requisitionId: idFromGoal(m), stage: "ai_screened" }),
         (m) =>
           call("r", "request_approval", {
-            title: "Reject 1 candidate",
-            summary:
-              "Missing the stated must-haves; the organisation's functional-safety context raises the bar on them.",
+            title: "Final shortlist: 1 candidate",
+            summary: "Ranked with the organisation's functional-safety context in mind.",
             assignee_role: "recruiter",
             subject: {
-              type: "rejection",
+              type: "shortlist",
               items: [
                 {
-                  applicationId: fromGoal(m, "weak"),
-                  reason: "Missing must-have skills stated in the requisition",
+                  applicationId: fromGoal(m, "fit"),
+                  reason:
+                    "70/100; IEC 61510 safety review experience matches the organisation profile",
                 },
               ],
             },
           }),
-        say("Proposed the rejection with the organisation's domain context in mind."),
+        say("Proposed the shortlist with the organisation's domain context in mind."),
       ],
     },
   ];

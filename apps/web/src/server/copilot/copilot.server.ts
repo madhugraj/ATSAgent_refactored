@@ -13,7 +13,10 @@ import type { AgentMessage, AgentToolSpec } from "@/lib/ai-gateway.server";
 import { log } from "../log";
 import { loadOntology } from "../org-ontology.server";
 import { talentAvailability } from "../agents/tools-ontology";
+import { cvKeywordSearch, cvLanguageSearch } from "../candidates/cv-language.server";
+import { candidateProfiles, MAX_PROFILES } from "../candidates/candidate-profiles.server";
 import {
+  agentHealthSummary,
   budgetSummary,
   demandOutlook,
   findRequisitions,
@@ -22,6 +25,7 @@ import {
   pendingApprovals,
   pipelineSummary,
   poolCoverage,
+  rankedShortlist,
   requisitionStatus,
   roleProfile,
   type CopilotCtx,
@@ -86,6 +90,22 @@ export const COPILOT_TOOLS: CopilotTool[] = [
     run: (ctx, i: { code: string }) => requisitionStatus(ctx, i.code),
   },
   {
+    name: "ranked_shortlist",
+    description:
+      "A role's ranked shortlist from talent-pool matching (the Shortlists page), by requisition code: pool size, then the top candidates (default 10, at most 25) with score out of 100, whether the evidence was reviewed, the person's decision, knock-outs, and each requirement's verdict (met, partial, missing) with one cited CV passage. Optional decision filter: all, shortlisted, rejected, open. Use it for 'who are the best candidates for …', 'why is X ranked first', 'how many are shortlisted'.",
+    input: z.object({
+      code: z.string().min(1).max(40),
+      limit: z.number().int().min(1).max(25).optional(),
+      decision: z.enum(["all", "shortlisted", "rejected", "open"]).optional(),
+    }),
+    allowed: (s) => s.pool,
+    untrusted: true,
+    run: (
+      ctx,
+      i: { code: string; limit?: number; decision?: "all" | "shortlisted" | "rejected" | "open" },
+    ) => rankedShortlist(ctx, i),
+  },
+  {
     name: "pending_approvals",
     description:
       "Approvals waiting on this person (requisitions at their approval stage, and offers for HR head / CBO), with how long each has waited; leadership also sees every other requisition in approval.",
@@ -129,16 +149,75 @@ export const COPILOT_TOOLS: CopilotTool[] = [
   {
     name: "talent_availability",
     description:
-      "How many people in the talent pool fit a role (strong / partial, how many internal) and the best five by name. Give the title and must-have skills.",
+      'How many people in the talent pool fit a role by skill coverage: strong (at least 80% of the skills), partial (50–79%), how many of them are internal, and the best five by name. Counts the whole pool; the title is only a label. Give the must-have skills in the person\'s own words, and minimum/maximum years and location as filters. For the full list, use cv_keyword_search with match "most" (the same people as strong + partial).',
     input: z.object({
       title: z.string().min(2).max(120),
       skills: z.array(z.string().min(1).max(80)).min(1).max(12),
+      experienceMin: z.number().min(0).max(60).optional(),
+      experienceMax: z.number().min(0).max(60).optional(),
       location: z.string().max(120).optional(),
     }),
     allowed: (s) => s.pool,
     untrusted: true,
-    run: (ctx, i: { title: string; skills: string[]; location?: string }) =>
-      talentAvailability(ctx.orgId, i),
+    run: (
+      ctx,
+      i: {
+        title: string;
+        skills: string[];
+        experienceMin?: number;
+        experienceMax?: number;
+        location?: string;
+      },
+    ) => talentAvailability(ctx.orgId, i),
+  },
+  {
+    name: "cv_keyword_search",
+    description:
+      'CVs in the talent pool that mention skills, technologies, certifications or terms, in any language, read through the organisation\'s glossary — so an abbreviation also finds its full name (RAN → Radio Access Network) and vice versa. match: "all" (default) every keyword, "most" at least half (the strong + partial fits of talent_availability), "any" at least one. Minimum/maximum years and location are filters applied to the whole pool. Returns the exact count, how the CVs split by the language they are written in, what each keyword was searched as, and one page of up to 25 CVs (most keywords shown, then most years) with the keywords each shows; pass nextOffset as offset for the next page.',
+    input: z.object({
+      keywords: z.array(z.string().min(1).max(60)).min(1).max(12),
+      match: z.enum(["all", "most", "any"]).optional(),
+      experienceMin: z.number().min(0).max(60).optional(),
+      experienceMax: z.number().min(0).max(60).optional(),
+      location: z.string().max(120).optional(),
+      offset: z.number().int().min(0).optional(),
+    }),
+    allowed: (s) => s.pool,
+    untrusted: true,
+    run: (
+      ctx,
+      i: {
+        keywords: string[];
+        match?: "all" | "most" | "any";
+        experienceMin?: number;
+        experienceMax?: number;
+        location?: string;
+        offset?: number;
+      },
+    ) => cvKeywordSearch(ctx.orgId, i),
+  },
+  {
+    name: "candidate_profiles",
+    description:
+      "Profiles of named candidates (up to 5, by name or CV number, e.g. MGCV 1156 or 1156) side by side: years of experience, location, CV language, spoken languages, recent roles, and skills the CV shows (strongest first, through the glossary). Use to compare or describe specific candidates — one call for all of them.",
+    input: z.object({
+      candidates: z.array(z.string().min(1).max(60)).min(1).max(MAX_PROFILES),
+    }),
+    allowed: (s) => s.pool,
+    untrusted: true,
+    run: (ctx, i: { candidates: string[] }) => candidateProfiles(ctx.orgId, i.candidates),
+  },
+  {
+    name: "cv_document_language",
+    description:
+      "CVs in the talent pool that are WRITTEN IN a language (the document's own language, detected from its text — not the languages the candidate speaks), optionally narrowed by keywords (e.g. RAN), with how the whole pool splits by CV language. Use for any question about the language a CV is written in.",
+    input: z.object({
+      language: z.string().min(2).max(40),
+      keywords: z.array(z.string().min(1).max(60)).max(6).optional(),
+    }),
+    allowed: (s) => s.pool,
+    untrusted: true,
+    run: (ctx, i: { language: string; keywords?: string[] }) => cvLanguageSearch(ctx.orgId, i),
   },
   {
     name: "pool_coverage",
@@ -164,6 +243,14 @@ export const COPILOT_TOOLS: CopilotTool[] = [
     input: NoInput,
     allowed: (s) => s.governance,
     run: (ctx) => governanceSummary(ctx),
+  },
+  {
+    name: "agent_health",
+    description:
+      "How the hiring agents are doing (Agent observability): AI latency by feature and day over 7 days (live phone calls excluded), live calls by voice agent and day over 14 days (answered, minutes, audio gaps), and open health issues. Use for 'why is X slow / failing' questions.",
+    input: NoInput,
+    allowed: (s) => s.governance,
+    run: (ctx) => agentHealthSummary(ctx),
   },
   {
     name: "propose_agent_handoff",
@@ -200,19 +287,57 @@ export function copilotSystem(base: string, injectionRules: string, scope: Copil
     "- For 'how do I ...' questions use the USER MANUAL only; no tool is needed.",
     "- For future demand, always use demand_outlook and say how confident it is and why; separate the organisation's own trend from the market signal; if history is thin, say so.",
     "- For 'do we have enough people', use pool_coverage (and talent_availability for one role).",
+    "- To compare or describe specific candidates, call candidate_profiles once with all of them and answer with a small table (candidate, experience, location, key skills).",
+    "- For how many CVs mention a skill or term, use cv_keyword_search (it already covers abbreviations and full names; never search them separately) and say in a few words what it searched as, e.g. RAN (Radio Access Network). Use cv_document_language only when the person asks about the language a CV is written in.",
+    "- Same question, same answer. Pass the person's own terms as the keywords — never add, swap or drop terms by your own reading (\"3G\" stays 3G; the glossary expands it). Years of experience and location always go into the tool's filters, never judged from the names shown. Report the tool's count exactly and say which test it is: every keyword (match all), most of them (strong + partial), or any.",
+    "- A follow-up narrows the previous search: repeat its keywords and filters and add the new one, so the count can only stay or shrink. Never mix counts from cv_keyword_search and talent_availability in one answer unless you say what each measures.",
+    "- When the person wants to see everyone, list them from cv_keyword_search page by page (offset = nextOffset) with the same keywords, match and filters; never run a different search to show 'the rest'.",
+    "- A CV 'written in' a language is about the document, not the candidate's spoken languages: use cv_document_language. talent_availability matches spoken languages and keywords only — never present its results as CVs written in a language. If cv_document_language finds none, say so plainly.",
     "- When the person wants work done, describe what you would hand over and call propose_agent_handoff; never claim the work has started.",
     "- Say a cause only when a tool returned data that shows it. If the data shows the symptom but not the cause, say the cause is unknown and name the one page or record that would show it. Never present a guess as a finding.",
     "",
     "FORMAT AND LENGTH:",
     "- Lead with the answer in one sentence. Then at most 3–5 bullets of one line each. Stay under about 120 words unless the person asks for detail.",
     "- When comparing several items (requisitions, roles, agents, months), use a small markdown table (up to 5 rows and 4 columns) instead of bullets.",
+    "- Never write HTML tags (no <br>, <b>, <p>): the chat renders markdown only. In a table, keep each cell on one line; separate items with commas or a middle dot.",
     "- Markdown allowed: **bold** for the key number or action, `-` bullets, numbered steps, tables, and links to pages as [Page name](/path) using only the page list. No headings, no code blocks.",
+    "- Link to the exact record, never a generic page: a candidate to the `page` a tool returned, else as [MGCV 1156](/candidates?q=MGCV%201156); a count of CVs or candidates for a term to the pool search, e.g. [12 CVs](/candidates?q=RAN); a requisition to its page when a tool gave it.",
     "- One list only: when the bullets already say what to do, do not repeat them as a separate recommendations list. At most 3 actions, most important first, each one line: the action and the page — no background explanation.",
     "- Name only settings the USER MANUAL or a tool result names; if you are unsure a setting exists, name just the page.",
   ].join("\n");
 }
 
+/** Page names that rightly link to the whole Talent pool. */
+const POOL_PAGE = /^(the )?talent ?pool$|^candidates$/i;
+
+/**
+ * A link to the bare Talent pool whose text names something specific (a
+ * candidate, a skill, a count of CVs) opens the pool on that search instead.
+ */
+export function poolLinks(text: string): string {
+  return text.replace(/\[([^\]\n]{1,80})\]\(\/candidates\/?\)/g, (all, label: string) => {
+    const term = label
+      .replace(/\*\*/g, "")
+      .replace(/^\d+\s+(cvs?|candidates?|people|profiles?)\s+(with|for|in|mentioning)\s+/i, "")
+      .trim();
+    // a bare count ("12 CVs") names no search: keep the page link
+    if (!term || POOL_PAGE.test(term) || /^\d+\s+\w+$/.test(term)) return all;
+    return `[${label}](/candidates?q=${encodeURIComponent(term)})`;
+  });
+}
+
 /** Prior turns as agent messages, oldest first, starting with the person. */
+/**
+ * The chat renders markdown only: turn stray HTML line breaks into a middle
+ * dot (keeps table rows on one line) and drop other simple tags.
+ */
+export function plainMarkdown(text: string): string {
+  return poolLinks(text)
+    .replace(/\s*<br\s*\/?>\s*/gi, " · ")
+    .replace(/<\/?(?:b|strong|i|em|p|span|div)\b[^>]*>/gi, "")
+    .trim();
+}
+
 export function historyMessages(prior: { role: string; content: string }[]): AgentMessage[] {
   const msgs: AgentMessage[] = prior.map((m) =>
     m.role === "user"
@@ -249,10 +374,18 @@ export async function runCopilotTurn(input: {
       messages,
       tools: last ? [] : specs,
       maxOutputTokens: COPILOT_MAX_OUTPUT_TOKENS,
+      // A person is waiting on the reply: keep the model's reasoning short.
+      thinking: "low",
     });
     if (!res.ok) return { answer: "", handoff: null, failed: res.message };
-    if (!res.toolCalls.length) {
-      const answer = res.text.trim();
+    if (!res.toolCalls.length || last) {
+      const answer = plainMarkdown(res.text);
+      if (!answer)
+        return {
+          answer: "",
+          handoff: state.handoff,
+          failed: "The copilot could not finish that answer. Try asking for fewer items at once.",
+        };
       const cut = res.stopReason === "max_tokens" && answer;
       return {
         answer: cut ? `${answer}…\n\n_(Answer cut short — ask for the rest.)_` : answer,

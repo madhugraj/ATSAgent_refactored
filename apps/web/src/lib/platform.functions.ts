@@ -6,6 +6,9 @@ import { db } from "../server/db";
 import { writeAudit } from "../server/audit";
 import { deletePrefix } from "../server/storage";
 import {
+  agentWorkflowGrants,
+  agentWorkflows,
+  agentWorkflowVersions,
   aiProviderCredentials,
   aiSettings,
   applications,
@@ -21,6 +24,7 @@ import {
   matchScores,
   offers,
   orgMembers,
+  orgWorkflowProfiles,
   organizations,
   platformAdmins,
   requisitions,
@@ -28,8 +32,16 @@ import {
   stageEvents,
   userRoles,
   users,
+  type WorkflowProfileKind,
 } from "@db/schema";
 import { requireIdentity, requirePlatformAdmin } from "./auth.middleware";
+import { CAPABILITIES, type Capability, type WorkflowProfileSettings } from "./capabilities";
+import { invalidateCapabilities } from "./capabilities.server";
+import {
+  WorkflowProfileSettingsInput,
+  applyWorkflowProfileCore,
+  providedSettings,
+} from "./workflow-profile.functions";
 
 /**
  * Platform (product owner) layer. A super user is anyone whose email address is on the
@@ -39,6 +51,8 @@ import { requireIdentity, requirePlatformAdmin } from "./auth.middleware";
 
 export type PlatformOrg = {
   id: string;
+  /** Third AI try on Vertex AI (migration 0123). */
+  aiThirdFallback: boolean;
   name: string;
   slug: string;
   industry: string | null;
@@ -60,6 +74,13 @@ export type PlatformOrg = {
   offers: number;
   hires: number;
   lastActivityAt: string | null;
+
+  /** The applied workflow profile; null = full pipeline (no row yet). */
+  workflowProfile: {
+    profile: WorkflowProfileKind;
+    workflowName: string | null;
+    settings: WorkflowProfileSettings;
+  } | null;
 };
 
 export type PlatformState = {
@@ -182,7 +203,7 @@ export const removePlatformAdmin = createServerFn({ method: "POST" })
 export const listAllOrganizations = createServerFn({ method: "GET" })
   .middleware([requirePlatformAdmin])
   .handler(async (): Promise<PlatformOrg[]> => {
-    const [orgs, members, reqs, cands, apps, ivs, ofrs] = await Promise.all([
+    const [orgs, members, reqs, cands, apps, ivs, ofrs, profiles] = await Promise.all([
       db
         .select()
         .from(organizations)
@@ -199,6 +220,15 @@ export const listAllOrganizations = createServerFn({ method: "GET" })
         .from(applications),
       db.select({ orgId: interviews.orgId }).from(interviews),
       db.select({ orgId: offers.orgId, status: offers.status }).from(offers),
+      db
+        .select({
+          orgId: orgWorkflowProfiles.orgId,
+          profile: orgWorkflowProfiles.profile,
+          workflowName: agentWorkflows.name,
+          settings: orgWorkflowProfiles.settings,
+        })
+        .from(orgWorkflowProfiles)
+        .leftJoin(agentWorkflows, eq(agentWorkflows.id, orgWorkflowProfiles.workflowId)),
     ]);
 
     const count = <T extends { orgId: string | null }>(
@@ -216,6 +246,7 @@ export const listAllOrganizations = createServerFn({ method: "GET" })
         .pop();
       return {
         id: o.id,
+        aiThirdFallback: o.aiThirdFallback,
         name: o.name,
         slug: o.slug,
         industry: o.industry,
@@ -236,6 +267,16 @@ export const listAllOrganizations = createServerFn({ method: "GET" })
         offers: count(ofrs, o.id),
         hires: orgApps.filter((a) => a.stage === "joined" || a.stage === "hired").length,
         lastActivityAt: last ? last.toISOString() : null,
+        workflowProfile: (() => {
+          const p = profiles.find((r) => r.orgId === o.id);
+          return p
+            ? {
+                profile: p.profile,
+                workflowName: p.workflowName,
+                settings: (p.settings ?? {}) as WorkflowProfileSettings,
+              }
+            : null;
+        })(),
       };
     });
   });
@@ -269,6 +310,31 @@ export const setOrganizationStatus = createServerFn({ method: "POST" })
       entityType: "organization",
       entityId: data.orgId,
       detail: { status: data.status, reason: data.reason },
+    });
+    return { ok: true };
+  });
+
+/**
+ * Turn the third AI try (Gemini on Vertex AI, after the primary and secondary
+ * providers fail) on or off for an organisation. Platform super users only;
+ * audited.
+ */
+export const setOrgAiThirdFallback = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAdmin])
+  .validator((data: unknown) => z.object({ orgId: z.string().uuid(), on: z.boolean() }).parse(data))
+  .handler(async ({ data, context }) => {
+    await db
+      .update(organizations)
+      .set({ aiThirdFallback: data.on })
+      .where(eq(organizations.id, data.orgId));
+    await writeAudit({
+      actor: context.email,
+      actorUserId: context.userId,
+      orgId: data.orgId,
+      action: "platform.org.ai_third_fallback",
+      entityType: "organization",
+      entityId: data.orgId,
+      detail: { on: data.on },
     });
     return { ok: true };
   });
@@ -537,6 +603,217 @@ export const reviewOrganization = createServerFn({ method: "POST" })
     }
 
     await db.update(organizations).set(patch).where(eq(organizations.id, data.orgId));
+    // An approved organisation starts with the standard hiring agents; every other
+    // agent stays locked until the platform grants it (audited per agent).
+    if (data.decision === "approve") {
+      const { grantStandardSet } = await import("../server/agents/grants.server");
+      await grantStandardSet(data.orgId, context.userId);
+    }
 
     return { ok: true, emailed, emailError, notifiedAt: emailed ? now.toISOString() : null };
+  });
+
+/* ---------------------------------------------------- agent grants per tenant */
+
+export type OrgAgentGrantView = {
+  orgId: string;
+  orgName: string;
+  agents: {
+    type: string;
+    label: string;
+    description: string;
+    /** always: Aditi and the Voice Guard; platform: granted here; workflow: a granted workflow uses it. */
+    source: "always" | "platform" | "workflow" | null;
+    /** Switched on in the organisation's own Agent settings. */
+    switchedOn: boolean;
+  }[];
+  standard: string[];
+};
+
+/** The platform's view of which stock agents one organisation may run. */
+export const readOrgAgentGrants = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAdmin])
+  .validator((data: unknown) => z.object({ orgId: z.string().uuid() }).parse(data))
+  .handler(async ({ data }): Promise<OrgAgentGrantView> => {
+    const { AGENT_CATALOG } = await import("./agents.catalog");
+    const { agentGrants, STANDARD_GRANTS } = await import("../server/agents/grants.server");
+    const { agentPolicies } = await import("@db/schema");
+    const [org] = await db
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, data.orgId))
+      .limit(1);
+    if (!org) throw new Error("Organisation not found.");
+    const grants = await agentGrants(data.orgId);
+    const on = await db
+      .select({ t: agentPolicies.agentType })
+      .from(agentPolicies)
+      .where(and(eq(agentPolicies.orgId, data.orgId), eq(agentPolicies.enabled, true)));
+    const onSet = new Set(on.map((r) => r.t as string));
+    return {
+      orgId: data.orgId,
+      orgName: org.name,
+      agents: AGENT_CATALOG.map((a) => ({
+        type: a.type,
+        label: a.label,
+        description: a.description,
+        source: grants.get(a.type) ?? null,
+        switchedOn: onSet.has(a.type) || a.type === "copilot",
+      })),
+      standard: [...STANDARD_GRANTS],
+    };
+  });
+
+/** Grant or revoke one stock agent for an organisation (audited). */
+export const setOrgAgentGrant = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAdmin])
+  .validator((data: unknown) =>
+    z
+      .object({
+        orgId: z.string().uuid(),
+        agentType: z.string().regex(/^[a-z_]{2,40}$/),
+        granted: z.boolean(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data, context }) => {
+    const { AGENT_CATALOG } = await import("./agents.catalog");
+    if (!AGENT_CATALOG.some((a) => a.type === data.agentType)) throw new Error("Unknown agent.");
+    const [org] = await db
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(eq(organizations.id, data.orgId))
+      .limit(1);
+    if (!org) throw new Error("Organisation not found.");
+    const { setAgentGrant } = await import("../server/agents/grants.server");
+    return setAgentGrant({
+      orgId: data.orgId,
+      agentType: data.agentType,
+      granted: data.granted,
+      actorUserId: context.userId,
+    });
+  });
+
+const ApplyWorkflowProfileInput = z.object({
+  orgId: z.string().uuid(),
+  profile: z.enum(["full_pipeline", "template", "custom"]),
+  /** The published workflow a template/custom profile runs. */
+  workflowId: z.string().uuid().nullish(),
+  settings: WorkflowProfileSettingsInput.optional(),
+});
+
+export type ApplyWorkflowProfileInput = z.infer<typeof ApplyWorkflowProfileInput>;
+
+export type AppliedWorkflowProfile = {
+  ok: true;
+  profile: WorkflowProfileKind;
+  workflowId: string | null;
+  capabilities: Capability[];
+  settings: WorkflowProfileSettings;
+};
+
+/**
+ * Apply a tenant's workflow profile (docs/candidate-identification/
+ * track-b-design.md §1.4). Verifies the workflow is published, its studio
+ * agents are granted to the org, keeps the workflow grant bookkeeping in step,
+ * resolves the capability set server-side, refuses settings whose capability
+ * dependency is missing, and audits the whole apply. Switching profiles only
+ * writes the profile row and grants — no tenant data is touched.
+ */
+export const applyWorkflowProfile = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAdmin])
+  .validator((data: unknown) => ApplyWorkflowProfileInput.parse(data))
+  .handler(async ({ data, context }): Promise<AppliedWorkflowProfile> => {
+    return applyWorkflowProfileCore({
+      orgId: data.orgId,
+      profile: data.profile,
+      workflowId: data.workflowId ?? null,
+      settings: data.settings,
+      actor: { email: context.email, userId: context.userId },
+    });
+  });
+
+export type WorkflowProfileRead = {
+  orgId: string;
+  orgName: string;
+  profile: WorkflowProfileKind;
+  workflowId: string | null;
+  workflowName: string | null;
+  capabilities: Capability[];
+  settings: WorkflowProfileSettings;
+  appliedAt: string | null;
+  appliedByEmail: string | null;
+  /** Published workflows the profile can point at (the dialog's picker). */
+  publishedWorkflows: { id: string; name: string; publishedVersion: number }[];
+};
+
+/** Admin read behind the Workflow dialog: the current profile and readiness. */
+export const readWorkflowProfile = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAdmin])
+  .validator((data: unknown) => z.object({ orgId: z.string().uuid() }).parse(data))
+  .handler(async ({ data }): Promise<WorkflowProfileRead> => {
+    const [[org], [row], published] = await Promise.all([
+      db
+        .select({ name: organizations.name })
+        .from(organizations)
+        .where(eq(organizations.id, data.orgId))
+        .limit(1),
+      db
+        .select({
+          profile: orgWorkflowProfiles.profile,
+          workflowId: orgWorkflowProfiles.workflowId,
+          workflowName: agentWorkflows.name,
+          resolvedCapabilities: orgWorkflowProfiles.resolvedCapabilities,
+          settings: orgWorkflowProfiles.settings,
+          appliedAt: orgWorkflowProfiles.appliedAt,
+          appliedByEmail: users.email,
+        })
+        .from(orgWorkflowProfiles)
+        .leftJoin(agentWorkflows, eq(agentWorkflows.id, orgWorkflowProfiles.workflowId))
+        .leftJoin(users, eq(users.id, orgWorkflowProfiles.appliedBy))
+        .where(eq(orgWorkflowProfiles.orgId, data.orgId))
+        .limit(1),
+      db
+        .select({
+          id: agentWorkflows.id,
+          name: agentWorkflows.name,
+          publishedVersion: agentWorkflows.publishedVersion,
+          graph: agentWorkflowVersions.graph,
+        })
+        .from(agentWorkflows)
+        // Only a workflow with a saved published version can be applied.
+        .innerJoin(
+          agentWorkflowVersions,
+          and(
+            eq(agentWorkflowVersions.workflowId, agentWorkflows.id),
+            eq(agentWorkflowVersions.version, agentWorkflows.publishedVersion),
+          ),
+        )
+        .where(eq(agentWorkflows.status, "published"))
+        .orderBy(agentWorkflows.name),
+    ]);
+    const publishedWorkflows = published
+      .filter(
+        (w): w is typeof w & { publishedVersion: number } =>
+          w.publishedVersion != null && w.graph.nodes.some((n) => n.kind === "agent"),
+      )
+      .map(({ id, name, publishedVersion }) => ({ id, name, publishedVersion }));
+    return {
+      orgId: data.orgId,
+      orgName: org?.name ?? "",
+      profile: row?.profile ?? "full_pipeline",
+      workflowId: row?.workflowId ?? null,
+      workflowName: row?.workflowName ?? null,
+      capabilities: row
+        ? row.profile === "full_pipeline"
+          ? [...CAPABILITIES]
+          : row.resolvedCapabilities.filter((c): c is Capability =>
+              (CAPABILITIES as readonly string[]).includes(c),
+            )
+        : [...CAPABILITIES],
+      settings: (row?.settings ?? {}) as WorkflowProfileSettings,
+      appliedAt: row?.appliedAt ? row.appliedAt.toISOString() : null,
+      appliedByEmail: row?.appliedByEmail ?? null,
+      publishedWorkflows,
+    };
   });

@@ -112,6 +112,13 @@ questions and approvals in the app (`appPath`). Rate-limited per caller and per 
 
 - **Hiring need (manual) trigger** — the flow starts by hand with the need's text (`{{payload.need}}`): super
   admin with **Run now** (Runs tab) in an organisation they own. Its agents act for whoever starts it.
+- **Hiring details first (desk intake)** — before a hand-started flow's Requisition agent drafts a new role,
+  the run uses the hiring desk's own intake on its thread: the need is read into the desk's required details
+  (role, location, work mode, experience, openings, must-have skills, hiring manager) and the first missing
+  one is asked, one question at a time, exactly as on the desk. The run waits ("Waiting for you — the hiring
+  details"; the thread takes replies only while it gathers) and starts the agent once every detail is in, with
+  them in its goal as "Hiring details the person confirmed" — the agent never assumes them. A need that already
+  gives every detail starts the agent at once (`openWorkflowIntake` / `resumeWorkflowIntake`).
 - **Wait for** — pauses until an event happens **on the flow's own role**, then continues; gives up after the
   timeout (hours, default 72, max 720). **Only when** (optional) keeps waiting until the event's payload matches,
   e.g. `requisition.status_changed` only when `payload.to` equals `approved`. Afterwards `wait.status` is
@@ -184,7 +191,7 @@ Event fields the templates use: `application.shortlisted` → `payload.applicati
 ## Try it with real agents — sample scenario
 
 Template **Shortlisted → screening, follow up if it stalls**, in an organisation with its own AI key
-(locally: **Yavar**, role **REQ-2026-001 Head of AI**, candidates at _AI screened_). Real runs use real tokens.
+(locally: **Yavar**, role **REQ-2026-001 Head of AI**, candidates at _Scored, below bar_). Real runs use real tokens.
 
 **Set up (super admin)**
 
@@ -243,3 +250,16 @@ Template **Hiring need → requisition → JD → screening → report**, in an 
 
 Try the other paths: leave the requisition unapproved past the timeout (set a short one, e.g. 1 hour, in a
 draft) and the run goes straight to the report with _timed out_.
+
+## Requisition approval in agent mode
+
+The trigger node has a **Requisition approval** option: _Organisation setting_
+(default), _Department head only_ or _Department head → HR head → CBO_. When the
+flow links to the requisition its Requisition agent raised — while it is still
+a draft or waiting for the department head — the choice is recorded on that
+requisition (`requisitions.approval_levels`, migration 0106) and audited as
+`requisition.approval_levels_set`. The server then applies it when people
+approve: at one level the department head's approval is final and the JD is
+approved with the role. Roles raised outside the flow keep the organisation's
+setting (manual mode). The ready-made template _Hiring need → requisition → JD →
+CV matching (one approval)_ uses it.

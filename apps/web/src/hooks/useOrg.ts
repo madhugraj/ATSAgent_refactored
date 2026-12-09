@@ -24,11 +24,15 @@ export function useOrg() {
   });
   return {
     org: q.data?.org ?? null,
+    /** The organisation's reporting currency — the one reference for amounts with no currency of their own. */
+    currency: q.data?.org?.currency || "INR",
     membership: q.data?.membership ?? null,
     roles: q.data?.roles ?? [],
     isOwner: Boolean(q.data?.membership?.isOwner),
     /** Interviewer role only: the app shows the panel view and nothing else. */
     panelOnly: Boolean(q.data?.panelOnly),
+    /** A pending invitation to join an organisation (no membership yet). */
+    invite: q.data?.invite ?? null,
     isLoading: q.isLoading,
     isError: q.isError,
     error: q.error as Error | null,

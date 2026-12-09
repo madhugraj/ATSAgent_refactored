@@ -40,6 +40,7 @@ const actorLabel = (a: LifecycleActor) => (a.via ? `${a.memberEmail} (via agent)
 export type AiMoveActor = { orgId: string; userId: null; memberEmail: string };
 
 export async function moveStageCore(
+<<<<<<< refactor
   actor: LifecycleActor | AiMoveActor,
   input: {
     applicationId: string;
@@ -51,6 +52,20 @@ export async function moveStageCore(
     /** "ai" journals actor "ai", rides into outcome capture as by: "ai", and never reaches assertRole (§3). */
     source?: "ai";
   },
+||||||| bca8574
+  actor: LifecycleActor,
+  input: { applicationId: string; toStage: Stage; reason?: string | null; note?: string | null },
+=======
+  actor: LifecycleActor,
+  input: {
+    applicationId: string;
+    toStage: Stage;
+    reason?: string | null;
+    note?: string | null;
+    /** An agent tool moved them (on a hiring-desk role this starts nothing on its own). */
+    byAgent?: boolean;
+  },
+>>>>>>> live 60c03b7
 ): Promise<{ from: Stage; to: Stage; unchanged: boolean }> {
   const [app] = await db
     .select({ id: applications.id, stage: applications.stage })
@@ -123,7 +138,12 @@ export async function moveStageCore(
     source: ai ? "ai" : undefined,
     reason: skipNote ?? (input.reason?.trim() || null),
     note: input.note?.trim() || null,
+<<<<<<< refactor
     cause: input.cause ?? null,
+||||||| bca8574
+=======
+    ...(input.byAgent ? { byAgent: true } : {}),
+>>>>>>> live 60c03b7
   });
   return { from, to: input.toStage, unchanged: false };
 }
@@ -316,6 +336,7 @@ export function assertReusable(
 
 export async function addApplicationsCore(
   actor: LifecycleActor,
+<<<<<<< refactor
   input: {
     requisitionId: string;
     candidateIds: string[];
@@ -326,13 +347,19 @@ export async function addApplicationsCore(
     entryStage?: "applied" | "sourced";
   },
 ): Promise<{ added: number; skipped: { candidateId: string; name: string; reason: string }[] }> {
+||||||| bca8574
+  input: { requisitionId: string; candidateIds: string[]; source: string },
+): Promise<{ added: number; skipped: { candidateId: string; name: string; reason: string }[] }> {
+=======
+  input: { requisitionId: string; candidateIds: string[]; source: string },
+): Promise<{ added: number; alreadyInPipeline?: string[] }> {
+>>>>>>> live 60c03b7
   const [requisition] = await db
     .select({ id: requisitions.id })
     .from(requisitions)
     .where(and(eq(requisitions.id, input.requisitionId), eq(requisitions.orgId, actor.orgId)))
     .limit(1);
   if (!requisition) throw new Error("Requisition not found");
-  const requestedIds = [...new Set(input.candidateIds)];
   const owned = await db
     .select({
       id: candidates.id,
@@ -341,10 +368,11 @@ export async function addApplicationsCore(
       poolUseSource: candidates.poolUseSource,
     })
     .from(candidates)
-    .where(and(inArray(candidates.id, requestedIds), eq(candidates.orgId, actor.orgId)));
-  if (owned.length !== requestedIds.length) {
+    .where(and(inArray(candidates.id, input.candidateIds), eq(candidates.orgId, actor.orgId)));
+  if (owned.length !== new Set(input.candidateIds).size) {
     throw new Error("Some candidates are not in this organisation's talent pool.");
   }
+<<<<<<< refactor
   if (!input.skipReusable) assertReusable(owned);
   // Candidates already in this requisition's pipeline are skipped and
   // reported, never a database error: the unique (requisition, candidate)
@@ -386,6 +414,65 @@ export async function addApplicationsCore(
       .onConflictDoNothing();
   }
   return { added: fresh.length, skipped };
+||||||| bca8574
+  assertReusable(owned);
+  // Candidates already in this requisition's pipeline are skipped and
+  // reported, never a database error: the unique (requisition, candidate)
+  // index used to fail the whole batch, and the caller then retried it.
+  const existing = await db
+    .select({ candidateId: applications.candidateId })
+    .from(applications)
+    .where(
+      and(
+        eq(applications.requisitionId, input.requisitionId),
+        eq(applications.orgId, actor.orgId),
+        inArray(applications.candidateId, requestedIds),
+      ),
+    );
+  const existingIds = new Set(existing.map((e) => e.candidateId));
+  const fresh = requestedIds.filter((id) => !existingIds.has(id));
+  const names = new Map(owned.map((o) => [o.id, o.name]));
+  const skipped = requestedIds
+    .filter((id) => existingIds.has(id))
+    .map((id) => ({
+      candidateId: id,
+      name: names.get(id) ?? "Candidate",
+      reason: "Already in this requisition's pipeline",
+    }));
+  if (fresh.length) {
+    await db
+      .insert(applications)
+      .values(
+        fresh.map((candidateId) => ({
+          requisitionId: input.requisitionId,
+          candidateId,
+          orgId: actor.orgId,
+          source: input.source,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+  return { added: fresh.length, skipped };
+=======
+  assertReusable(owned);
+  // Someone already in the role (another agent or a person added them) is not an
+  // error: skipped, and reported back by name.
+  const inserted = await db
+    .insert(applications)
+    .values(
+      input.candidateIds.map((candidateId) => ({
+        requisitionId: input.requisitionId,
+        candidateId,
+        orgId: actor.orgId,
+        source: input.source,
+      })),
+    )
+    .onConflictDoNothing({ target: [applications.requisitionId, applications.candidateId] })
+    .returning({ candidateId: applications.candidateId });
+  const addedIds = new Set(inserted.map((r) => r.candidateId));
+  const alreadyIn = owned.filter((o) => !addedIds.has(o.id)).map((o) => o.name);
+  return { added: inserted.length, ...(alreadyIn.length ? { alreadyInPipeline: alreadyIn } : {}) };
+>>>>>>> live 60c03b7
 }
 
 export async function addCandidateNoteCore(

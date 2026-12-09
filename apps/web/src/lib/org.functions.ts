@@ -40,6 +40,8 @@ export type Organization = {
   fiscal_year_start_month: number;
   /** End-to-end hiring SLA: days from application to offer. */
   hiring_sla_days: number;
+  /** 3 = DH → HR head → CBO; 1 = the department head's approval is final. */
+  req_approval_levels: 1 | 3;
   careers_email: string | null;
   onboarding_step: string;
   onboarded_at: string | null;
@@ -69,8 +71,101 @@ export type MyOrg = {
   roles: AppRole[];
   /** Holds only the interviewer role: the app shows the panel view and nothing else. */
   panelOnly: boolean;
+  /** No organisation yet, but invited into one (verified e-mail): offer to join it. */
+  invite?: { orgName: string; roleLabel: string | null } | null;
 };
 
+<<<<<<< refactor
+||||||| bca8574
+const ROLE_LABELS: Record<AppRole, string> = {
+  recruiter: "Recruiter",
+  hiring_manager: "Hiring manager",
+  department_head: "Department head",
+  hr_head: "HR head",
+  president_cbo: "President / CBO",
+  interviewer: "Interviewer",
+};
+
+/**
+ * Tell an invited colleague they now have access. Best-effort: the roster entry
+ * is already saved, so a mail failure must never fail the invitation.
+ */
+const notifyInvitedMember = createServerOnlyFn(async function notifyInvitedMember(args: {
+  email: string;
+  orgName: string;
+  role: AppRole;
+  title?: string | null;
+  inviteeName?: string | null;
+  inviterName?: string | null;
+  memberId?: string | null;
+  orgId?: string | null;
+}) {
+  try {
+    const { sendTemplateEmail } = await import("@/lib/email-templates/send-email");
+    await sendTemplateEmail("member-invited", args.email, {
+      idempotencyKey: `member-invited:${args.memberId ?? args.email}`,
+      orgId: args.orgId ?? null,
+      templateData: {
+        orgName: args.orgName,
+        roleLabel: ROLE_LABELS[args.role],
+        title: args.title ?? undefined,
+        inviteeName: args.inviteeName ?? undefined,
+        inviterName: args.inviterName ?? undefined,
+        email: args.email,
+      },
+    });
+  } catch (e) {
+    const { redactEmail } = await import("../server/audit");
+    console.error("invitation email failed", redactEmail(args.email), e);
+  }
+});
+
+=======
+const ROLE_LABELS: Record<AppRole, string> = {
+  recruiter: "Recruiter",
+  hiring_manager: "Hiring manager",
+  department_head: "Department head",
+  hr_head: "HR head",
+  president_cbo: "President / CBO",
+  interviewer: "Interviewer",
+};
+
+/**
+ * Tell an invited colleague they now have access. Best-effort: the roster entry
+ * is already saved, so a mail failure must never fail the invitation.
+ */
+const notifyInvitedMember = createServerOnlyFn(async function notifyInvitedMember(args: {
+  email: string;
+  orgName: string;
+  role: AppRole;
+  title?: string | null;
+  inviteeName?: string | null;
+  inviterName?: string | null;
+  memberId?: string | null;
+  orgId?: string | null;
+}) {
+  try {
+    const { sendTemplateEmail } = await import("@/lib/email-templates/send-email");
+    await sendTemplateEmail("member-invited", args.email, {
+      idempotencyKey: `member-invited:${args.memberId ?? args.email}`,
+      orgId: args.orgId ?? null,
+      templateData: {
+        orgName: args.orgName,
+        roleLabel: ROLE_LABELS[args.role],
+        title: args.title ?? undefined,
+        inviteeName: args.inviteeName ?? undefined,
+        inviterName: args.inviterName ?? undefined,
+        email: args.email,
+        siteUrl: (await import("../server/env")).env.PUBLIC_SITE_URL.replace(/\/$/, ""),
+      },
+    });
+  } catch (e) {
+    const { redactEmail } = await import("../server/audit");
+    console.error("invitation email failed", redactEmail(args.email), e);
+  }
+});
+
+>>>>>>> live 60c03b7
 function slugify(name: string) {
   const base = name
     .toLowerCase()
@@ -93,6 +188,7 @@ function orgRowToOrganization(o: typeof organizations.$inferSelect): Organizatio
     currency: o.currency,
     fiscal_year_start_month: o.fiscalYearStartMonth,
     hiring_sla_days: o.hiringSlaDays,
+    req_approval_levels: o.reqApprovalLevels === 1 ? 1 : 3,
     careers_email: o.careersEmail,
     onboarding_step: o.onboardingStep,
     onboarded_at: o.onboardedAt ? o.onboardedAt.toISOString() : null,
@@ -123,7 +219,38 @@ export const myOrg = createServerFn({ method: "GET" })
       .orderBy(orgMembers.createdAt)
       .limit(1);
 
-    if (!member) return { org: null, membership: null, roles: [], panelOnly: false };
+    if (!member) {
+      const email = (context.claims?.email as string | undefined)?.toLowerCase();
+      const verified = emailVerified(context.claims as Record<string, unknown> | undefined);
+      const [inv] =
+        email && verified
+          ? await db
+              .select({ orgName: organizations.name, role: orgMembers.invitedRole })
+              .from(orgMembers)
+              .innerJoin(organizations, eq(organizations.id, orgMembers.orgId))
+              .where(
+                and(
+                  ilike(orgMembers.email, email),
+                  isNull(orgMembers.userId),
+                  eq(organizations.status, "active"),
+                ),
+              )
+              .orderBy(orgMembers.createdAt)
+              .limit(1)
+          : [];
+      return {
+        org: null,
+        membership: null,
+        roles: [],
+        panelOnly: false,
+        invite: inv
+          ? {
+              orgName: inv.orgName,
+              roleLabel: inv.role ? (ROLE_LABELS[inv.role as AppRole] ?? null) : null,
+            }
+          : null,
+      };
+    }
 
     const [org, roles] = await Promise.all([
       db.select().from(organizations).where(eq(organizations.id, member.orgId)).limit(1),
@@ -153,6 +280,8 @@ export const claimInvite = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     const email = (context.claims?.email as string | undefined)?.toLowerCase();
     if (!email) throw new Error("Your account has no email address.");
+    if (!emailVerified(context.claims as Record<string, unknown> | undefined))
+      throw new Error("Confirm your email address first.");
 
     const [invite] = await db
       .select({ id: orgMembers.id, orgId: orgMembers.orgId, invitedRole: orgMembers.invitedRole })
@@ -184,6 +313,16 @@ export const claimInvite = createServerFn({ method: "POST" })
         .insert(userRoles)
         .values({ userId: context.userId, role: invite.invitedRole, orgId: invite.orgId });
     }
+    const { writeAudit } = await import("../server/audit");
+    await writeAudit({
+      actor: email,
+      actorUserId: context.userId,
+      orgId: invite.orgId,
+      action: "member.joined",
+      entityType: "org_member",
+      entityId: invite.id,
+      detail: { role: invite.invitedRole },
+    });
     return { ok: true, orgId: invite.orgId };
   });
 
@@ -298,6 +437,14 @@ export const createOrganization = createServerFn({ method: "POST" })
       })
       .returning({ id: organizations.id, name: organizations.name });
     if (!org) throw new Error("The organisation could not be created.");
+    // Agents are locked until the platform grants them (approval grants the standard set).
+    // If that fails the organisation must not exist unenforced: remove it.
+    try {
+      await (await import("../server/agents/grants.server")).startEnforcing(org.id);
+    } catch (e) {
+      await db.delete(organizations).where(eq(organizations.id, org.id));
+      throw e;
+    }
 
     // The Integrations page reads this org's own provider rows — seed them
     // now so a new tenant never opens an empty page. Best-effort by design.
@@ -448,6 +595,7 @@ export const updateOrganization = createServerFn({ method: "POST" })
           .optional(),
         fiscalYearStartMonth: z.number().int().min(1).max(12).optional(),
         hiringSlaDays: z.number().int().min(2).max(60).optional(),
+        reqApprovalLevels: z.union([z.literal(1), z.literal(3)]).optional(),
         careersEmail: z.string().max(160).optional(),
       })
       .parse(data),
@@ -467,8 +615,31 @@ export const updateOrganization = createServerFn({ method: "POST" })
       patch.fiscalYearStartMonth = data.fiscalYearStartMonth;
     if (data.careersEmail !== undefined) patch.careersEmail = data.careersEmail.trim() || null;
     if (data.hiringSlaDays !== undefined) patch.hiringSlaDays = data.hiringSlaDays;
+    let approvalLevelsChanged: { from: number; to: number } | null = null;
+    if (data.reqApprovalLevels !== undefined) {
+      const [cur] = await db
+        .select({ levels: organizations.reqApprovalLevels })
+        .from(organizations)
+        .where(eq(organizations.id, orgId))
+        .limit(1);
+      if (cur && cur.levels !== data.reqApprovalLevels)
+        approvalLevelsChanged = { from: cur.levels, to: data.reqApprovalLevels };
+      patch.reqApprovalLevels = data.reqApprovalLevels;
+    }
 
     await db.update(organizations).set(patch).where(eq(organizations.id, orgId));
+    if (approvalLevelsChanged) {
+      const { writeAudit } = await import("../server/audit");
+      await writeAudit({
+        actor: context.claims.email,
+        actorUserId: context.userId,
+        orgId,
+        action: "org.req_approval_levels_changed",
+        entityType: "organization",
+        entityId: orgId,
+        detail: approvalLevelsChanged,
+      });
+    }
     if (data.hiringSlaDays !== undefined) {
       const { writeAudit } = await import("../server/audit");
       await writeAudit({

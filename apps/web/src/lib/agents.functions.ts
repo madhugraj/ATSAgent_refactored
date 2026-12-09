@@ -64,7 +64,14 @@ export type AgentTaskView = {
   /** What a gate decides (e.g. "requisition", "org_profile"), when it is tied to a record. */
   subjectType: string | null;
   createdAt: string;
+  /** A rejection batch: one row per candidate, so the reviewer can keep anyone out of it. */
+  candidates?: RejectionCandidateView[];
+  /** An approval naming candidates: who they are, ticked by default. */
+  pick?: import("../server/agents/rejection-view.server").CandidatePick;
 };
+
+export type { RejectionCandidateView } from "../server/agents/rejection-view.server";
+import type { RejectionCandidateView } from "../server/agents/rejection-view.server";
 
 /** Open agent requests the caller can act on (owner: all of the org's). */
 export const listAgentTasks = createServerFn({ method: "GET" })
@@ -115,6 +122,15 @@ export const listWorkflowRunTasks = createServerFn({ method: "GET" })
     return ids.size ? openTasks(context, [...ids]) : [];
   });
 
+/** The agent working on a workflow run's current step: its steps and its own words. */
+export const getWorkflowRunActivity = createServerFn({ method: "GET" })
+  .middleware([requireOrg])
+  .validator((d: unknown) => z.object({ workflowRunId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { workflowRunActivity } = await import("../server/desk/desk.server");
+    return workflowRunActivity(context.orgId, data.workflowRunId);
+  });
+
 async function openTasks(
   context: { userId: string; orgId: string; isOwner: boolean },
   runIds?: string[],
@@ -153,12 +169,18 @@ async function openTasks(
       )
       .orderBy(agentTasks.createdAt)
       .limit(200);
+    const { rejectionRows } = await import("../server/agents/rejection-view.server");
+    const batches = await rejectionRows(context.orgId, rows);
+    const { candidatePicks } = await import("../server/agents/rejection-view.server");
+    const picks = await candidatePicks(context.orgId, rows);
     return rows.map((r) => {
       const a = r.proposedAction as {
         name?: string;
         args?: { subject?: { type?: string } } | unknown;
       } | null;
       return {
+        ...(batches.has(r.id) ? { candidates: batches.get(r.id)! } : {}),
+        ...(picks.has(r.id) ? { pick: picks.get(r.id)! } : {}),
         id: r.id,
         kind: r.kind,
         title: r.title,
@@ -188,6 +210,10 @@ const Decision = z.discriminatedUnion("status", [
     comment: z.string().max(2000).optional(),
     /** A screening decision decided the other way: the person's call, with a comment. */
     outcome: z.enum(["proceed", "hold"]).optional(),
+    /** A rejection batch approved in part: these applications are kept, not rejected. */
+    keep: z.array(z.string().uuid()).max(200).optional(),
+    /** A shortlist approved in part: these applications are left off it (kept for later). */
+    leaveOut: z.array(z.string().uuid()).max(60).optional(),
   }),
   z.object({
     status: z.literal("rejected"),
@@ -336,6 +362,10 @@ export type AgentSettingsView = {
     defaultStepsPerLeg: number;
     /** Measured over 30 days; a person applies it (docs/agentic-plan.md §5.2). */
     recommendation: import("../server/agents/autonomy.server").AutonomyRecommendation | null;
+    /** On/off is set by a platform super user only (Aditi). */
+    switchLocked: boolean;
+    /** Granted to the organisation (else locked: only the platform can enable it). */
+    granted: boolean;
     /** An Agent studio agent granted to this organisation (its published version). */
     studio?: { label: string; description: string; version: number; riskTier: string };
   }[];
@@ -352,6 +382,12 @@ export const agentSettings = createServerFn({ method: "GET" })
       .where(eq(agentPolicies.orgId, context.orgId));
     const roles = await rolesOf(context.userId, context.orgId);
     const by = new Map(rows.map((r) => [r.agentType, r]));
+    const { ON_BY_DEFAULT, LOCKED_SWITCH } = await import("../server/agents/policy");
+    const grants = await (
+      await import("../server/agents/grants.server")
+    ).agentGrants(context.orgId);
+    const { isPlatformAdminClaims } = await import("./auth.middleware");
+    const superUser = await isPlatformAdminClaims(context.claims);
     const { autonomyRecommendations } = await import("../server/agents/autonomy.server");
     const { ensureAgentsRegistered } = await import("../server/agents");
     ensureAgentsRegistered();
@@ -370,7 +406,9 @@ export const agentSettings = createServerFn({ method: "GET" })
         return {
           type: a.type,
           live: isAgentLive(a.type),
-          enabled: r?.enabled ?? false,
+          enabled: grants.has(a.type) && (r?.enabled ?? ON_BY_DEFAULT.has(a.type)),
+          switchLocked: LOCKED_SWITCH.has(a.type) && !superUser,
+          granted: grants.has(a.type),
           autonomy: r?.autonomy ?? "suggest",
           whitelistedTemplates: r?.whitelistedTemplates ?? [],
           monthlyTokenBudget: r?.monthlyTokenBudget ?? null,
@@ -391,6 +429,8 @@ export const agentSettings = createServerFn({ method: "GET" })
             type: g.type,
             live: true,
             enabled: r?.enabled ?? false,
+            switchLocked: false,
+            granted: true,
             autonomy: r?.autonomy ?? "suggest",
             whitelistedTemplates: [],
             monthlyTokenBudget: r?.monthlyTokenBudget ?? null,
@@ -469,6 +509,23 @@ export const saveAgentPolicy = createServerFn({ method: "POST" })
         throw new Error("This agent is not available to your organisation.");
       // Studio agents send nothing on their own: no pre-approved templates.
       if (data.whitelistedTemplates?.length) data.whitelistedTemplates = [];
+    }
+    // A locked agent (not granted by the platform) cannot be switched on; switching
+    // one off is always allowed.
+    if (data.enabled && data.agentType !== "*") {
+      const { assertAgentGranted } = await import("../server/agents/grants.server");
+      await assertAgentGranted(context.orgId, data.agentType);
+    }
+    // Aditi's on/off switch belongs to the platform super user: others may tune
+    // her autonomy and budgets but never flip her on or off.
+    const { LOCKED_SWITCH, loadPolicy } = await import("../server/agents/policy");
+    if (LOCKED_SWITCH.has(data.agentType)) {
+      const current = await loadPolicy(context.orgId, data.agentType as never);
+      if (data.enabled !== current.enabled) {
+        const { isPlatformAdminClaims } = await import("./auth.middleware");
+        if (!(await isPlatformAdminClaims(context.claims)))
+          throw new Error("Only a platform super user can switch Aditi on or off.");
+      }
     }
     // Every AI phone call is reviewed: the Voice Guard stays on while a phone agent is.
     if (data.agentType === "voice_guard" && !data.enabled) {
@@ -582,6 +639,8 @@ export type AgentRunDetail = {
     durationMs: number;
     at: string;
   }[];
+  /** The agent's own working time and the time spent waiting on people's decisions. */
+  time: { workingMs: number; waitingMs: number };
 };
 
 /** Run inspector: the step trail of one run (redacted summaries, no provider text). */
@@ -601,9 +660,17 @@ export const getAgentRun = createServerFn({ method: "GET" })
       .from(agentSteps)
       .where(and(eq(agentSteps.runId, run.id), eq(agentSteps.orgId, context.orgId)))
       .orderBy(agentSteps.seq);
+    const { runTimeSplit } = await import("./agent-run-time");
     return {
       id: run.id,
       traceId: run.traceId,
+      time: runTimeSplit(
+        steps.map((s) => ({
+          kind: s.kind,
+          durationMs: s.durationMs,
+          at: s.createdAt.toISOString(),
+        })),
+      ),
       steps: steps.map((s) => {
         // Model-call failures carry provider text; keep it server-side.
         const output =

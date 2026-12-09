@@ -1,10 +1,11 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { requireRouteCapability } from "@/lib/route-guard";
 import { useNavCtx } from "@/hooks/useNavCtx";
 import { ChevronDown, Github, Linkedin, Loader2, PenLine, Target, UserPlus } from "lucide-react";
 import { z } from "zod";
@@ -27,10 +28,21 @@ import {
   type MatchWire,
 } from "@/lib/matching.functions";
 import { addApplicationsToRequisition } from "@/lib/requisitions.functions";
+import { getCandidate } from "@/lib/queries.functions";
 import { moveStage } from "@/lib/lifecycle.functions";
 import { importCandidates } from "@/lib/integrations.functions";
-import { balanceWeights } from "@/lib/cv-extract";
-import { rankPool } from "@/lib/shortlist";
+import { rankPool, type PoolRank } from "@/lib/shortlist";
+import { getShortlistFn } from "@/lib/shortlist.functions";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { WEIGHT_NAMES, WeightGrid } from "@/components/WeightGrid";
+import { MatchFunnelStats, MatchFunnelStatus } from "@/components/MatchFunnel";
 
 import {
   EmptyState,
@@ -43,7 +55,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -55,7 +66,16 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 
+/** The pool list carries only a CV preview; scoring reads the candidate's full CV. */
+async function fullResumeText(candidateId: string): Promise<string | null> {
+  const c = (await getCandidate({ data: { id: candidateId } })) as {
+    resume_text?: string | null;
+  } | null;
+  return c?.resume_text ?? null;
+}
+
 export const Route = createFileRoute("/matching")({
+  beforeLoad: requireRouteCapability,
   validateSearch: z.object({ req: z.string().optional() }),
   head: () => ({
     meta: [
@@ -85,14 +105,7 @@ type Weights = {
   social: number;
 };
 
-const WEIGHT_LABELS: Record<keyof Weights, string> = {
-  skills: "Skills fit",
-  experience: "Experience",
-  career: "Career history",
-  impact: "Impact & innovation",
-  education: "Education",
-  social: "Social profiling",
-};
+const WEIGHT_LABELS: Record<keyof Weights, string> = WEIGHT_NAMES;
 
 /** Social signals are re-used for this many days instead of being re-fetched. */
 const SOCIAL_TTL_DAYS = 14;
@@ -162,7 +175,10 @@ function Matching() {
   const jds = useQuery({ ...jdQuery(activeId), enabled: Boolean(activeId) });
   const jd = (jds.data ?? [])[0];
 
-  const [weights, setWeights] = useState<Weights | null>(null);
+  const [weightsState, setWeightsState] = useState<{
+    reqId: string;
+    w: Record<string, number>;
+  } | null>(null);
   const [includeSocial, setIncludeSocial] = useState(true);
   const [running, setRunning] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -176,6 +192,10 @@ function Matching() {
   const [selected, setSelected] = useState<string[]>([]);
   const [poolQuery, setPoolQuery] = useState("");
   const [minFit, setMinFit] = useState("60");
+  const [expMode, setExpMode] = useState<"any" | "jd" | "custom">("any");
+  const [expMin, setExpMin] = useState("");
+  const [expMax, setExpMax] = useState("");
+  const [skillFilter, setSkillFilter] = useState<string[]>([]);
 
   function toggleSelected(applicationId: string, on: boolean) {
     setSelected((prev) =>
@@ -183,32 +203,77 @@ function Matching() {
     );
   }
 
-  const effWeights: Weights = weights ?? {
+  /** The requisition's own dimensions, defined with its weights (or the organisation template). */
+  const reqCustomDimensions =
+    (
+      requisition as {
+        custom_weights?: { key: string; label: string; hint: string; weight: number }[];
+      }
+    )?.custom_weights ?? [];
+  // Edits belong to one requisition; switching requisitions falls back to its own weights.
+  const edited = weightsState?.reqId === activeId ? weightsState.w : null;
+  /** Built-in and custom weights share one 100-point budget; custom ones are keyed `custom:<key>`. */
+  const allWeights: Record<string, number> = edited ?? {
     skills: requisition?.weight_skills ?? 40,
     experience: requisition?.weight_experience ?? 15,
     career: requisition?.weight_career ?? 10,
     impact: requisition?.weight_impact ?? 10,
     education: requisition?.weight_education ?? 10,
     social: requisition?.weight_social ?? 15,
+    ...Object.fromEntries(reqCustomDimensions.map((d) => [`custom:${d.key}`, d.weight])),
   };
-  /** The requisition's own dimensions, defined with the weights on its page. */
-  const customDimensions =
-    (
-      requisition as {
-        custom_weights?: { key: string; label: string; hint: string; weight: number }[];
-      }
-    )?.custom_weights ?? [];
-  const weightTotal =
-    (Object.keys(effWeights) as (keyof Weights)[]).reduce((s, k) => s + effWeights[k], 0) +
-    customDimensions.reduce((s, d) => s + d.weight, 0);
+  const effWeights: Weights = {
+    skills: allWeights["skills"] ?? 0,
+    experience: allWeights["experience"] ?? 0,
+    career: allWeights["career"] ?? 0,
+    impact: allWeights["impact"] ?? 0,
+    education: allWeights["education"] ?? 0,
+    social: allWeights["social"] ?? 0,
+  };
+  const customDimensions = reqCustomDimensions.map((d) => ({
+    ...d,
+    weight: allWeights[`custom:${d.key}`] ?? d.weight,
+  }));
+  const weightRows: { key: string; label: string }[] = [
+    ...(Object.keys(WEIGHT_LABELS) as (keyof Weights)[]).map((k) => ({
+      key: k as string,
+      label: WEIGHT_LABELS[k],
+    })),
+    ...reqCustomDimensions.map((d) => ({ key: `custom:${d.key}`, label: d.label })),
+  ];
+  /** Live social profiling runs only while Social carries weight. */
+  const socialOn = includeSocial && (allWeights["social"] ?? 0) > 0;
+  const weightTotal = Object.values(allWeights).reduce((s, n) => s + n, 0);
+  const setWeights = (w: Record<string, number> | null) =>
+    setWeightsState(w ? { reqId: activeId, w } : null);
+
+  /** Scale every weight so the total is exactly 100. */
+  function balanceAll(w: Record<string, number>): Record<string, number> {
+    const keys = Object.keys(w);
+    const total = keys.reduce((s, k) => s + w[k]!, 0);
+    if (keys.length === 0) return w;
+    const next: Record<string, number> = {};
+    let assigned = 0;
+    keys.forEach((k, i) => {
+      const v =
+        i === keys.length - 1
+          ? 100 - assigned
+          : total === 0
+            ? Math.floor(100 / keys.length)
+            : Math.round((w[k]! / total) * 100);
+      next[k] = Math.max(0, v);
+      assigned += next[k]!;
+    });
+    return next;
+  }
 
   /** Set one weight and spread the remaining points across the others, keeping the total at 100. */
-  function setWeight(key: keyof Weights, raw: number) {
+  function setWeight(key: string, raw: number) {
     const value = Math.max(0, Math.min(100, Math.round(Number.isFinite(raw) ? raw : 0)));
-    const others = (Object.keys(effWeights) as (keyof Weights)[]).filter((k) => k !== key);
-    const otherTotal = others.reduce((s, k) => s + effWeights[k], 0);
+    const others = Object.keys(allWeights).filter((k) => k !== key);
+    const otherTotal = others.reduce((s, k) => s + allWeights[k]!, 0);
     const remaining = 100 - value;
-    const next = { ...effWeights, [key]: value } as Weights;
+    const next: Record<string, number> = { ...allWeights, [key]: value };
 
     if (otherTotal === 0) {
       const n = others.length;
@@ -219,9 +284,9 @@ function Matching() {
         const v =
           i === others.length - 1
             ? remaining - assigned
-            : Math.round((effWeights[k] / otherTotal) * remaining);
+            : Math.round((allWeights[k]! / otherTotal) * remaining);
         next[k] = Math.max(0, v);
-        assigned += next[k];
+        assigned += next[k]!;
       });
     }
     setWeights(next);
@@ -244,22 +309,135 @@ function Matching() {
     });
   }, [apps.data, cands.data, scoreMap, results, activeId]);
 
-  /** Every unattached person in the pool, pre-ranked against this JD. */
-  const poolRanked = useMemo(() => {
+  /**
+   * The evidence ranking for this role (the same scores as its shortlist, from
+   * the requisition's weights). Absent when the role is not ranked yet or the
+   * organisation does not use the ranked shortlist.
+   */
+  const getShortlist = useServerFn(getShortlistFn);
+  // Everyone at or above the floor, AI-checked only (no row cap) — the same
+  // people the role's funnel counts; "Everyone" also lists the unchecked.
+  const evidence = useQuery({
+    queryKey: ["shortlist", activeId, "all", "pool", minFit],
+    queryFn: () =>
+      getShortlist({
+        data: {
+          requisitionId: activeId,
+          filter: "all",
+          limit: 5000,
+          ...(Number(minFit) > 0 ? { minScore: Number(minFit) } : {}),
+        },
+      }),
+    enabled: Boolean(activeId),
+    retry: false,
+    placeholderData: keepPreviousData,
+  });
+
+  /** Every unattached person in the pool, ranked against this JD. */
+  const poolRanked = useMemo((): (PoolRank & { mustTotal: number; reviewed: boolean })[] => {
     if (!requisition) return [];
     const attached = new Set(pipeline.map((row) => row.app.candidate_id));
+    const byId = new Map((cands.data ?? []).map((c) => [c.id, c]));
+    const ranked = evidence.data?.rows ?? [];
+    // Ranked role: only the ranking's people (never a keyword guess beside them).
+    if (evidence.data?.run) {
+      return ranked.flatMap((row) => {
+        const candidate = byId.get(row.candidateId);
+        if (!candidate || attached.has(row.candidateId)) return [];
+        const must = row.requirements.filter((q) => q.kind === "must");
+        return [
+          {
+            candidate,
+            fit: row.score,
+            mustHits: must.filter((q) => q.verdict !== "missing").map((q) => q.requirement),
+            mustMisses: must.filter((q) => q.verdict === "missing").map((q) => q.requirement),
+            goodHits: row.requirements
+              .filter((q) => q.kind === "nice" && q.verdict !== "missing")
+              .map((q) => q.requirement),
+            experienceOk: true,
+            locationOk: !row.knockouts.some((k) => k.kind === "location"),
+            mustTotal: must.length,
+            reviewed: row.reviewed,
+          },
+        ];
+      });
+    }
+    // Not ranked yet: the quick keyword pre-rank.
     return rankPool(
       (cands.data ?? []).filter((candidate) => !attached.has(candidate.id)),
       requisition,
+    ).map((row) => ({
+      ...row,
+      mustTotal: requisition.must_have_skills.length,
+      reviewed: false,
+    }));
+  }, [cands.data, pipeline, requisition, evidence.data]);
+
+  /**
+   * The pipeline narrowed to the pool panel's filter — one filter, one view. A ranked
+   * role uses the ranking (the same people the panel counts as "already in pipeline");
+   * an unranked one falls back to each person's match score.
+   */
+  const shownPipeline = useMemo(() => {
+    const floor = Number(minFit) || 0;
+    if (!floor) return pipeline;
+    if (evidence.data?.run) {
+      const inRanking = new Set((evidence.data.rows ?? []).map((r) => r.candidateId));
+      return pipeline.filter((row) => inRanking.has(row.app.candidate_id));
+    }
+    return pipeline.filter(
+      (row) => (row.live?.overall_score ?? row.stored?.overall_score ?? -1) >= floor,
     );
-  }, [cands.data, pipeline, requisition]);
+  }, [pipeline, minFit, evidence.data]);
+
+  /** Probable people (at this floor) already in the role's pipeline. */
+  const inPipeline = useMemo(() => {
+    const attached = new Set(pipeline.map((row) => row.app.candidate_id));
+    return (evidence.data?.rows ?? []).filter((r) => attached.has(r.candidateId)).length;
+  }, [pipeline, evidence.data]);
+
+  /** Skill filter options: a ranked role's own requirements (what it judged), else the role's skills. */
+  const poolSkills = useMemo(() => {
+    if (evidence.data?.run) {
+      const must = new Set<string>();
+      const nice = new Set<string>();
+      for (const row of evidence.data.rows)
+        for (const q of row.requirements)
+          if (q.kind === "must") must.add(q.requirement);
+          else if (q.kind === "nice") nice.add(q.requirement);
+      return [...must, ...[...nice].filter((n) => !must.has(n))];
+    }
+    return [
+      ...new Set(
+        [
+          ...(requisition?.must_have_skills ?? []),
+          ...(requisition?.good_to_have_skills ?? []),
+        ].filter(Boolean),
+      ),
+    ];
+  }, [requisition, evidence.data]);
 
   /** Only the probable CVs: above the fit floor, optionally narrowed by a keyword. */
   const suggestedPool = useMemo(() => {
     const q = poolQuery.trim().toLowerCase();
     const floor = Number(minFit) || 0;
+    const [lo, hi] =
+      expMode === "jd" && requisition
+        ? [requisition.experience_min, requisition.experience_max]
+        : expMode === "custom"
+          ? [expMin === "" ? 0 : Number(expMin), expMax === "" ? Infinity : Number(expMax)]
+          : [0, Infinity];
     return poolRanked
-      .filter((row) => row.fit >= floor)
+      .filter((row) => Boolean(evidence.data?.run) || row.fit >= floor)
+      .filter((row) => {
+        const years = Number(row.candidate.experience_years) || 0;
+        return years >= lo && years <= hi;
+      })
+      .filter((row) =>
+        skillFilter
+          .filter((s) => poolSkills.includes(s))
+          .every((s) => row.mustHits.includes(s) || row.goodHits.includes(s)),
+      )
       .filter((row) =>
         q
           ? [
@@ -273,7 +451,17 @@ function Matching() {
           : true,
       )
       .slice(0, 50);
-  }, [poolRanked, poolQuery, minFit]);
+  }, [
+    poolRanked,
+    poolQuery,
+    minFit,
+    expMode,
+    expMin,
+    expMax,
+    skillFilter,
+    requisition,
+    poolSkills,
+  ]);
 
   async function addFromTalentPool(candidateIds: string[]) {
     if (!requisition || candidateIds.length === 0) return;
@@ -302,6 +490,7 @@ function Matching() {
     }
     setRunning(applicationId);
     try {
+      const resumeText = await fullResumeText(row.candidate.id);
       const result = await runMatch({
         data: {
           jd: {
@@ -328,7 +517,7 @@ function Matching() {
             skills: row.candidate.skills,
             experienceYears: Number(row.candidate.experience_years),
             education: row.candidate.education,
-            resumeText: row.candidate.resume_text,
+            resumeText,
             linkedinUrl: row.candidate.linkedin_url,
             githubUrl: row.candidate.github_url,
             websiteUrl: row.candidate.website_url,
@@ -342,8 +531,10 @@ function Matching() {
             workAuthorization: row.candidate.work_authorization,
           },
           weights: effWeights,
-          customDimensions,
-          includeSocial,
+          // The server loads the dimensions' text itself (org-scoped); only weights travel.
+          requisitionId: requisition.id,
+          customWeights: Object.fromEntries(customDimensions.map((d) => [d.key, d.weight])),
+          includeSocial: socialOn,
         },
       });
 
@@ -446,6 +637,9 @@ function Matching() {
 
     setBulk({ done: 0, total: targets.length });
     try {
+      const fullTexts = new Map<string, string | null>();
+      for (const r of targets)
+        fullTexts.set(r.candidate!.id, await fullResumeText(r.candidate!.id));
       const rows = await runPipeline({
         data: {
           jd: {
@@ -468,8 +662,10 @@ function Matching() {
             },
           },
           weights: effWeights,
-          customDimensions,
-          includeSocial,
+          // The server loads the dimensions' text itself (org-scoped); only weights travel.
+          requisitionId: requisition.id,
+          customWeights: Object.fromEntries(customDimensions.map((d) => [d.key, d.weight])),
+          includeSocial: socialOn,
           concurrency: 3,
           rows: targets.map((r) => ({
             applicationId: r.app.id,
@@ -478,7 +674,7 @@ function Matching() {
               skills: r.candidate!.skills,
               experienceYears: Number(r.candidate!.experience_years),
               education: r.candidate!.education,
-              resumeText: r.candidate!.resume_text,
+              resumeText: fullTexts.get(r.candidate!.id) ?? r.candidate!.resume_text,
               linkedinUrl: r.candidate!.linkedin_url,
               githubUrl: r.candidate!.github_url,
               websiteUrl: r.candidate!.website_url,
@@ -490,7 +686,7 @@ function Matching() {
               preferredLocations: r.candidate!.preferred_locations ?? null,
               willingToRelocate: r.candidate!.willing_to_relocate,
               workAuthorization: r.candidate!.work_authorization,
-              cachedSocial: includeSocial ? cachedSocialFor(r.candidate!.id) : [],
+              cachedSocial: socialOn ? cachedSocialFor(r.candidate!.id) : [],
             },
           })),
         },
@@ -608,8 +804,8 @@ function Matching() {
             </label>
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
               <Checkbox
-                checked={selected.length > 0 && selected.length === pipeline.length}
-                onCheckedChange={(v) => setSelected(v ? pipeline.map((r) => r.app.id) : [])}
+                checked={selected.length > 0 && selected.length === shownPipeline.length}
+                onCheckedChange={(v) => setSelected(v ? shownPipeline.map((r) => r.app.id) : [])}
               />
               Select all
             </label>
@@ -634,8 +830,8 @@ function Matching() {
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-4">
-        <aside className="space-y-6 lg:col-span-1">
+      <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
+        <aside className="space-y-6">
           <section className="panel p-5">
             <Label className="mb-1.5 block text-xs text-muted-foreground">Requisition</Label>
             <Select value={activeId} onValueChange={(v) => navigate({ search: { req: v } })}>
@@ -656,8 +852,12 @@ function Matching() {
                   {requisition.experience_min}–{requisition.experience_max} yrs ·{" "}
                   {requisition.location}
                 </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">Must-have baseline</Label>
+                <details className="group">
+                  <summary className="cursor-pointer list-none text-xs text-muted-foreground hover:text-foreground">
+                    <span className="group-open:hidden">▸</span>
+                    <span className="hidden group-open:inline">▾</span> Must-haves (
+                    {(jd?.must_have?.length ? jd.must_have : requisition.must_have_skills).length})
+                  </summary>
                   <div className="mt-1.5">
                     <SkillPills
                       skills={(jd?.must_have?.length
@@ -667,7 +867,7 @@ function Matching() {
                       tone="match"
                     />
                   </div>
-                </div>
+                </details>
                 <p className="text-xs text-muted-foreground">
                   {jd
                     ? `Scoring against JD v${jd.version} (${jd.status})`
@@ -679,27 +879,34 @@ function Matching() {
 
           <section className="panel p-5">
             <h2 className="font-semibold">Probable CVs from the pool</h2>
-            <p className="text-xs text-muted-foreground">
-              Ranked against this JD. Only people clearing the fit floor are listed — add the right
-              ones, then run the full AI and social score.
-            </p>
+            {evidence.data ? (
+              <div className="mt-3 space-y-2">
+                <MatchFunnelStatus
+                  funnel={evidence.data.funnel}
+                  runStatus={evidence.data.run?.status}
+                  weightsStale={evidence.data.run?.weightsStale}
+                  lastRunAt={evidence.data.run?.lastRunAt}
+                />
+                <MatchFunnelStats funnel={evidence.data.funnel} compact />
+              </div>
+            ) : null}
             {!requisition ? (
               <p className="mt-3 text-xs text-muted-foreground">Select a requisition first.</p>
-            ) : poolRanked.length === 0 ? (
+            ) : !evidence.data?.run && poolRanked.length === 0 ? (
               <p className="mt-3 text-xs text-muted-foreground">
                 Everyone in the talent pool is already attached.
               </p>
             ) : (
-              <div className="mt-3 space-y-3">
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                  <Input
-                    value={poolQuery}
-                    onChange={(e) => setPoolQuery(e.target.value)}
-                    placeholder="Filter by name, skill or location"
-                    className="h-9"
-                  />
+              <div className="mt-3 space-y-2.5">
+                <Input
+                  value={poolQuery}
+                  onChange={(e) => setPoolQuery(e.target.value)}
+                  placeholder="Filter by name, skill or location"
+                  className="h-9"
+                />
+                <div className="grid grid-cols-2 gap-2">
                   <Select value={minFit} onValueChange={setMinFit}>
-                    <SelectTrigger className="h-9 w-[140px]">
+                    <SelectTrigger className="h-9 w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -709,10 +916,94 @@ function Matching() {
                       <SelectItem value="0">Everyone</SelectItem>
                     </SelectContent>
                   </Select>
+                  <Select
+                    value={expMode}
+                    onValueChange={(v) => setExpMode(v as "any" | "jd" | "custom")}
+                  >
+                    <SelectTrigger className="h-9 w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="any">Any experience</SelectItem>
+                      <SelectItem value="jd">
+                        JD {requisition.experience_min}–{requisition.experience_max} yrs
+                      </SelectItem>
+                      <SelectItem value="custom">Custom years</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {expMode === "custom" ? (
+                    <>
+                      <Input
+                        type="number"
+                        min={0}
+                        value={expMin}
+                        onChange={(e) => setExpMin(e.target.value)}
+                        placeholder="Min yrs"
+                        aria-label="Minimum years"
+                        className="h-9"
+                      />
+                      <Input
+                        type="number"
+                        min={0}
+                        value={expMax}
+                        onChange={(e) => setExpMax(e.target.value)}
+                        placeholder="Max yrs"
+                        aria-label="Maximum years"
+                        className="h-9"
+                      />
+                    </>
+                  ) : null}
                 </div>
+                {poolSkills.length > 0 ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-9 w-full justify-between font-normal"
+                      >
+                        <span className="truncate">
+                          {skillFilter.length
+                            ? `Skills · ${skillFilter.length} selected`
+                            : "Skills"}
+                        </span>
+                        <ChevronDown className="size-4 opacity-50" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="start"
+                      className="max-h-80 w-[22rem] overflow-y-auto"
+                    >
+                      {poolSkills.map((skill) => (
+                        <DropdownMenuCheckboxItem
+                          key={skill}
+                          checked={skillFilter.includes(skill)}
+                          onSelect={(e) => e.preventDefault()}
+                          onCheckedChange={(on) =>
+                            setSkillFilter((prev) =>
+                              on ? [...prev, skill] : prev.filter((s) => s !== skill),
+                            )
+                          }
+                          className="text-xs"
+                        >
+                          <span className="line-clamp-2">{skill}</span>
+                        </DropdownMenuCheckboxItem>
+                      ))}
+                      {skillFilter.length ? (
+                        <>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem onSelect={() => setSkillFilter([])} className="text-xs">
+                            Clear
+                          </DropdownMenuItem>
+                        </>
+                      ) : null}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null}
                 <div className="flex items-center justify-between gap-2">
                   <span className="num text-xs text-muted-foreground">
-                    {suggestedPool.length} of {poolRanked.length} unattached
+                    {suggestedPool.length} to add
+                    {inPipeline ? ` · ${inPipeline} already in pipeline` : ""}
                   </span>
                   <Button
                     variant="outline"
@@ -732,7 +1023,7 @@ function Matching() {
                 </div>
                 {suggestedPool.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
-                    Nobody clears this fit floor. Lower it, or source externally below.
+                    Nobody matches these filters. Loosen them, or source externally below.
                   </p>
                 ) : (
                   <ul className="max-h-72 divide-y divide-border overflow-y-auto rounded-md border border-border">
@@ -744,8 +1035,12 @@ function Matching() {
                             {row.candidate.full_name}
                           </div>
                           <div className="num truncate text-xs text-muted-foreground">
-                            {row.mustHits.length}/{Math.max(1, requisition.must_have_skills.length)}{" "}
-                            must-haves · {row.candidate.experience_years} yrs
+                            {!row.reviewed
+                              ? "not yet checked"
+                              : row.mustTotal
+                                ? `${row.mustHits.length}/${row.mustTotal} must-haves`
+                                : "checked"}{" "}
+                            · {row.candidate.experience_years} yrs
                             {row.candidate.location ? ` · ${row.candidate.location}` : ""}
                           </div>
                         </div>
@@ -762,9 +1057,6 @@ function Matching() {
                     ))}
                   </ul>
                 )}
-                <p className="text-xs text-muted-foreground">
-                  Fit is a live skill and experience pre-rank, not the final AI score.
-                </p>
               </div>
             )}
 
@@ -805,460 +1097,460 @@ function Matching() {
           </section>
 
           <section className="panel p-5">
-            <h2 className="font-semibold">Scoring weights</h2>
-            <p className="text-xs text-muted-foreground">
-              Move a slider or type a number — the others rebalance so the total always stays 100.
-            </p>
-            <div className="mt-4 space-y-4">
-              {(Object.keys(WEIGHT_LABELS) as (keyof Weights)[]).map((key) => {
-                const label = WEIGHT_LABELS[key];
-                return (
-                  <div key={key}>
-                    <div className="mb-1.5 flex items-center justify-between gap-3 text-sm">
-                      <span>{label}</span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={effWeights[key]}
-                        onChange={(e) => setWeight(key, Number(e.target.value))}
-                        className="num h-8 w-16 rounded-md border border-border bg-background px-2 text-right text-sm"
-                      />
-                    </div>
-                    <Slider
-                      value={[effWeights[key]]}
-                      min={0}
-                      max={100}
-                      step={1}
-                      onValueChange={([v]) => setWeight(key, v ?? 0)}
-                    />
+            <h2 className="mb-3 font-semibold">Scoring weights</h2>
+            <div className="space-y-4">
+              <WeightGrid
+                rows={weightRows.map(({ key, label }) => ({
+                  key,
+                  label,
+                  value: allWeights[key] ?? 0,
+                }))}
+                onChange={setWeight}
+                actions={
+                  <>
+                    {weightTotal !== 100 && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setWeights(balanceAll(allWeights))}
+                      >
+                        Balance to 100
+                      </Button>
+                    )}
+                    {edited ? (
+                      <Button size="sm" variant="ghost" onClick={() => setWeights(null)}>
+                        Reset
+                      </Button>
+                    ) : null}
+                  </>
+                }
+              />
+
+              {(allWeights["social"] ?? 0) > 0 ? (
+                <div className="flex items-center justify-between border-t border-border pt-4">
+                  <div>
+                    <div className="text-sm">Live social profiling</div>
+                    <p className="text-xs text-muted-foreground">
+                      Fetches GitHub, LinkedIn & writing signals
+                    </p>
                   </div>
-                );
-              })}
-
-              <div className="flex items-center justify-between gap-3">
-                <p
-                  className={
-                    weightTotal === 100
-                      ? "num text-xs text-muted-foreground"
-                      : "num text-xs text-destructive"
-                  }
-                >
-                  Total {weightTotal} / 100
-                  {weightTotal !== 100 ? " — rebalance to score" : ""}
-                </p>
-                <div className="flex gap-2">
-                  {weightTotal !== 100 && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setWeights(balanceWeights(effWeights))}
-                    >
-                      Balance to 100
-                    </Button>
-                  )}
-                  <Button size="sm" variant="ghost" onClick={() => setWeights(null)}>
-                    Reset to requisition
-                  </Button>
+                  <Switch checked={includeSocial} onCheckedChange={setIncludeSocial} />
                 </div>
-              </div>
-
-              <div className="flex items-center justify-between border-t border-border pt-4">
-                <div>
-                  <div className="text-sm">Live social profiling</div>
-                  <p className="text-xs text-muted-foreground">
-                    Fetches GitHub, LinkedIn & writing signals
-                  </p>
-                </div>
-                <Switch checked={includeSocial} onCheckedChange={setIncludeSocial} />
-              </div>
+              ) : null}
             </div>
           </section>
         </aside>
 
-        <section className="space-y-4 lg:col-span-3">
+        <section className="min-w-0 space-y-4">
           {pipeline.length === 0 ? (
             <EmptyState
               title="No applicants on this requisition"
               hint="Add candidates from the talent pool and attach them to this requisition."
             />
           ) : (
-            pipeline.map(({ app, candidate, stored, live }) => {
-              const result = live;
-              const overall = result?.overall_score ?? stored?.overall_score;
-              const isOpen = expanded === app.id;
-              const social = (socials.data ?? []).filter(
-                (s) => s.candidate_id === app.candidate_id,
-              );
-              return (
-                <article key={app.id} className="panel overflow-hidden">
-                  <div className="flex flex-wrap items-center gap-4 p-5">
-                    <Checkbox
-                      checked={selected.includes(app.id)}
-                      onCheckedChange={(v) => toggleSelected(app.id, Boolean(v))}
-                      aria-label={`Select ${candidate?.full_name ?? "candidate"} for matching`}
-                    />
-                    {overall !== undefined ? (
-                      <ScoreChip score={overall} size="lg" />
-                    ) : (
-                      <div className="num flex size-14 items-center justify-center rounded-lg border border-dashed border-border text-xs text-muted-foreground">
-                        —
+            <>
+              <h2 className="font-semibold">
+                In pipeline{" "}
+                <span className="num font-normal text-muted-foreground">
+                  {shownPipeline.length === pipeline.length
+                    ? pipeline.length
+                    : `${shownPipeline.length} of ${pipeline.length}`}
+                </span>
+              </h2>
+              {shownPipeline.map(({ app, candidate, stored, live }) => {
+                const result = live;
+                const overall = result?.overall_score ?? stored?.overall_score;
+                const isOpen = expanded === app.id;
+                const social = (socials.data ?? []).filter(
+                  (s) => s.candidate_id === app.candidate_id,
+                );
+                return (
+                  <article key={app.id} className="panel overflow-hidden">
+                    <div className="flex flex-wrap items-center gap-4 p-5">
+                      <Checkbox
+                        checked={selected.includes(app.id)}
+                        onCheckedChange={(v) => toggleSelected(app.id, Boolean(v))}
+                        aria-label={`Select ${candidate?.full_name ?? "candidate"} for matching`}
+                      />
+                      {overall !== undefined ? (
+                        <ScoreChip score={overall} size="lg" />
+                      ) : (
+                        <div className="num flex size-14 items-center justify-center rounded-lg border border-dashed border-border text-xs text-muted-foreground">
+                          —
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <h3 className="truncate font-semibold">
+                          {candidate?.full_name ?? "Unknown candidate"}
+                        </h3>
+                        <p className="num line-clamp-2 text-xs text-muted-foreground">
+                          {candidate?.experience_years} yrs ·{" "}
+                          {educationLabel(candidate?.education) || "education not captured"}
+                        </p>
+
+                        <div className="mt-2 flex items-center gap-3 text-muted-foreground">
+                          {candidate?.linkedin_url ? <Linkedin className="size-4" /> : null}
+                          {candidate?.github_url ? <Github className="size-4" /> : null}
+                          {candidate?.website_url || candidate?.x_url ? (
+                            <PenLine className="size-4" />
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => score(app.id)}
+                          disabled={running === app.id}
+                        >
+                          {running === app.id ? <Loader2 className="size-4 animate-spin" /> : null}
+                          {overall === undefined ? "Run match" : "Re-score"}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setExpanded(isOpen ? null : app.id)}
+                          disabled={!result && !stored}
+                        >
+                          Detail <ChevronDown className={isOpen ? "size-4 rotate-180" : "size-4"} />
+                        </Button>
+                      </div>
+                    </div>
+
+                    {(result || stored) && (
+                      <div className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-x-6 gap-y-4 border-t border-border bg-surface-2 p-5">
+                        <ScoreBar
+                          label="Skills"
+                          score={result?.skills_score ?? stored!.skills_score}
+                          weight={effWeights.skills}
+                        />
+                        <ScoreBar
+                          label="Experience"
+                          score={result?.experience_score ?? stored!.experience_score}
+                          weight={effWeights.experience}
+                        />
+                        <ScoreBar
+                          label="Career history"
+                          score={result?.career_score ?? stored!.career_score}
+                          weight={effWeights.career}
+                        />
+                        <ScoreBar
+                          label="Impact & innov."
+                          score={
+                            result?.impact_innovation_score ??
+                            Math.round(stored!.impact_score * 0.6 + stored!.innovation_score * 0.4)
+                          }
+                          weight={effWeights.impact}
+                        />
+                        <ScoreBar
+                          label="Education"
+                          score={result?.education_score ?? stored!.education_score}
+                          weight={effWeights.education}
+                        />
+                        <ScoreBar
+                          label="Social"
+                          score={result?.social_score ?? stored!.social_score}
+                          weight={effWeights.social}
+                        />
                       </div>
                     )}
-                    <div className="min-w-0 flex-1">
-                      <h3 className="truncate font-semibold">
-                        {candidate?.full_name ?? "Unknown candidate"}
-                      </h3>
-                      <p className="num line-clamp-2 text-xs text-muted-foreground">
-                        {candidate?.experience_years} yrs ·{" "}
-                        {educationLabel(candidate?.education) || "education not captured"}
-                      </p>
 
-                      <div className="mt-2 flex items-center gap-3 text-muted-foreground">
-                        {candidate?.linkedin_url ? <Linkedin className="size-4" /> : null}
-                        {candidate?.github_url ? <Github className="size-4" /> : null}
-                        {candidate?.website_url || candidate?.x_url ? (
-                          <PenLine className="size-4" />
-                        ) : null}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => score(app.id)}
-                        disabled={running === app.id}
-                      >
-                        {running === app.id ? <Loader2 className="size-4 animate-spin" /> : null}
-                        {overall === undefined ? "Run match" : "Re-score"}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setExpanded(isOpen ? null : app.id)}
-                        disabled={!result && !stored}
-                      >
-                        Detail <ChevronDown className={isOpen ? "size-4 rotate-180" : "size-4"} />
-                      </Button>
-                    </div>
-                  </div>
-
-                  {(result || stored) && (
-                    <div className="grid gap-3 border-t border-border bg-surface-2 p-5 sm:grid-cols-3 lg:grid-cols-6">
-                      <ScoreBar
-                        label="Skills"
-                        score={result?.skills_score ?? stored!.skills_score}
-                        weight={effWeights.skills}
-                      />
-                      <ScoreBar
-                        label="Experience"
-                        score={result?.experience_score ?? stored!.experience_score}
-                        weight={effWeights.experience}
-                      />
-                      <ScoreBar
-                        label="Career history"
-                        score={result?.career_score ?? stored!.career_score}
-                        weight={effWeights.career}
-                      />
-                      <ScoreBar
-                        label="Impact & innov."
-                        score={
-                          result?.impact_innovation_score ??
-                          Math.round(stored!.impact_score * 0.6 + stored!.innovation_score * 0.4)
-                        }
-                        weight={effWeights.impact}
-                      />
-                      <ScoreBar
-                        label="Education"
-                        score={result?.education_score ?? stored!.education_score}
-                        weight={effWeights.education}
-                      />
-                      <ScoreBar
-                        label="Social"
-                        score={result?.social_score ?? stored!.social_score}
-                        weight={effWeights.social}
-                      />
-                    </div>
-                  )}
-
-                  {isOpen && (result || stored) && (
-                    <div className="space-y-6 border-t border-border p-5">
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <div>
-                          <Label className="text-xs text-muted-foreground">Evidenced skills</Label>
-                          <div className="mt-1.5">
-                            <SkillPills
-                              skills={result?.matched_skills ?? stored!.matched_skills}
-                              tone="match"
-                            />
-                          </div>
-                        </div>
-                        <div>
-                          <Label className="text-xs text-muted-foreground">Gaps</Label>
-                          <div className="mt-1.5">
-                            <SkillPills
-                              skills={result?.missing_skills ?? stored!.missing_skills}
-                              tone="miss"
-                            />
-                          </div>
-                        </div>
-                        {result?.transferable_skills?.length ? (
-                          <div className="sm:col-span-2">
-                            <Label className="text-xs text-muted-foreground">
-                              Transferable / adjacent
-                            </Label>
-                            <div className="mt-1.5">
-                              <SkillPills skills={result.transferable_skills} />
-                            </div>
-                          </div>
-                        ) : null}
-                      </div>
-
-                      {result?.contributions ? (
-                        <div>
-                          <Label className="text-xs text-muted-foreground">
-                            Weighted contribution
-                          </Label>
-                          <table className="num mt-2 w-full text-sm">
-                            <thead className="text-xs text-muted-foreground">
-                              <tr>
-                                <th className="py-1 text-left font-normal">Dimension</th>
-                                <th className="py-1 text-right font-normal">Raw</th>
-                                <th className="py-1 text-right font-normal">Weight</th>
-                                <th className="py-1 text-right font-normal">Points</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {result.contributions.map((c) => (
-                                <tr key={c.label} className="border-t border-border">
-                                  <td className="py-1.5 text-left">{c.label}</td>
-                                  <td className="py-1.5 text-right">{c.raw}</td>
-                                  <td className="py-1.5 text-right text-muted-foreground">
-                                    {c.weight}%
-                                  </td>
-                                  <td className="py-1.5 text-right font-semibold">{c.weighted}</td>
-                                </tr>
-                              ))}
-                              <tr className="border-t border-border">
-                                <td className="py-1.5 font-medium">Overall</td>
-                                <td />
-                                <td />
-                                <td className="py-1.5 text-right font-semibold">
-                                  {result.overall_score}
-                                </td>
-                              </tr>
-                            </tbody>
-                          </table>
-                        </div>
-                      ) : null}
-
-                      {result?.career ? (
+                    {isOpen && (result || stored) && (
+                      <div className="space-y-6 border-t border-border p-5">
                         <div className="grid gap-4 sm:grid-cols-2">
                           <div>
                             <Label className="text-xs text-muted-foreground">
-                              Career history (measured, not guessed)
+                              Evidenced skills
                             </Label>
-                            <dl className="num mt-2 space-y-1 text-sm">
-                              {(
-                                [
-                                  ["Employers", String(result.career.metrics.employers)],
-                                  ["Avg tenure", `${result.career.metrics.avg_tenure_years} yrs`],
-                                  [
-                                    "Current tenure",
-                                    result.career.metrics.current_tenure_years === null
-                                      ? "—"
-                                      : `${result.career.metrics.current_tenure_years} yrs`,
-                                  ],
-                                  [
-                                    "Jobs in last 5 yrs",
-                                    String(result.career.metrics.jobs_last_5y),
-                                  ],
-                                  ["Longest gap", `${result.career.metrics.longest_gap_months} mo`],
-                                  ["Progression", result.career.metrics.progression],
-                                ] as const
-                              ).map(([k, v]) => (
-                                <div
-                                  key={k}
-                                  className="flex justify-between border-b border-border pb-1"
-                                >
-                                  <dt className="text-muted-foreground">{k}</dt>
-                                  <dd>{v}</dd>
-                                </div>
-                              ))}
-                            </dl>
-                            {result.career.assessment.notes.length ? (
-                              <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
-                                {result.career.assessment.notes.map((n) => (
-                                  <li key={n}>{n}</li>
-                                ))}
-                              </ul>
-                            ) : null}
+                            <div className="mt-1.5">
+                              <SkillPills
+                                skills={result?.matched_skills ?? stored!.matched_skills}
+                                tone="match"
+                              />
+                            </div>
                           </div>
-                          <div className="space-y-3">
+                          <div>
+                            <Label className="text-xs text-muted-foreground">Gaps</Label>
+                            <div className="mt-1.5">
+                              <SkillPills
+                                skills={result?.missing_skills ?? stored!.missing_skills}
+                                tone="miss"
+                              />
+                            </div>
+                          </div>
+                          {result?.transferable_skills?.length ? (
+                            <div className="sm:col-span-2">
+                              <Label className="text-xs text-muted-foreground">
+                                Transferable / adjacent
+                              </Label>
+                              <div className="mt-1.5">
+                                <SkillPills skills={result.transferable_skills} />
+                              </div>
+                            </div>
+                          ) : null}
+                        </div>
+
+                        {result?.contributions ? (
+                          <div>
+                            <Label className="text-xs text-muted-foreground">
+                              Weighted contribution
+                            </Label>
+                            <table className="num mt-2 w-full text-sm">
+                              <thead className="text-xs text-muted-foreground">
+                                <tr>
+                                  <th className="py-1 text-left font-normal">Dimension</th>
+                                  <th className="py-1 text-right font-normal">Raw</th>
+                                  <th className="py-1 text-right font-normal">Weight</th>
+                                  <th className="py-1 text-right font-normal">Points</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {result.contributions.map((c) => (
+                                  <tr key={c.label} className="border-t border-border">
+                                    <td className="py-1.5 text-left">{c.label}</td>
+                                    <td className="py-1.5 text-right">{c.raw}</td>
+                                    <td className="py-1.5 text-right text-muted-foreground">
+                                      {c.weight}%
+                                    </td>
+                                    <td className="py-1.5 text-right font-semibold">
+                                      {c.weighted}
+                                    </td>
+                                  </tr>
+                                ))}
+                                <tr className="border-t border-border">
+                                  <td className="py-1.5 font-medium">Overall</td>
+                                  <td />
+                                  <td />
+                                  <td className="py-1.5 text-right font-semibold">
+                                    {result.overall_score}
+                                  </td>
+                                </tr>
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : null}
+
+                        {result?.career ? (
+                          <div className="grid gap-4 sm:grid-cols-2">
                             <div>
                               <Label className="text-xs text-muted-foreground">
-                                Impact {result.impact_score} · Innovation {result.innovation_score}
+                                Career history (measured, not guessed)
                               </Label>
-                              <ul className="mt-1.5 space-y-1 text-sm">
-                                {[
-                                  ...result.impact.highlights,
-                                  ...result.impact.innovation_signals,
-                                ].map((h) => (
-                                  <li key={h} className="text-muted-foreground">
-                                    • {h}
-                                  </li>
+                              <dl className="num mt-2 space-y-1 text-sm">
+                                {(
+                                  [
+                                    ["Employers", String(result.career.metrics.employers)],
+                                    ["Avg tenure", `${result.career.metrics.avg_tenure_years} yrs`],
+                                    [
+                                      "Current tenure",
+                                      result.career.metrics.current_tenure_years === null
+                                        ? "—"
+                                        : `${result.career.metrics.current_tenure_years} yrs`,
+                                    ],
+                                    [
+                                      "Jobs in last 5 yrs",
+                                      String(result.career.metrics.jobs_last_5y),
+                                    ],
+                                    [
+                                      "Longest gap",
+                                      `${result.career.metrics.longest_gap_months} mo`,
+                                    ],
+                                    ["Progression", result.career.metrics.progression],
+                                  ] as const
+                                ).map(([k, v]) => (
+                                  <div
+                                    key={k}
+                                    className="flex justify-between border-b border-border pb-1"
+                                  >
+                                    <dt className="text-muted-foreground">{k}</dt>
+                                    <dd>{v}</dd>
+                                  </div>
                                 ))}
-                              </ul>
-                              {result.impact.rationale ? (
-                                <p className="mt-1.5 text-xs text-muted-foreground">
-                                  {result.impact.rationale}
-                                </p>
+                              </dl>
+                              {result.career.assessment.notes.length ? (
+                                <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+                                  {result.career.assessment.notes.map((n) => (
+                                    <li key={n}>{n}</li>
+                                  ))}
+                                </ul>
                               ) : null}
                             </div>
-                            {result.logistics ? (
+                            <div className="space-y-3">
                               <div>
                                 <Label className="text-xs text-muted-foreground">
-                                  Logistics — joining risk: {result.logistics.join_risk} (never
-                                  affects the score)
+                                  Impact {result.impact_score} · Innovation{" "}
+                                  {result.innovation_score}
                                 </Label>
                                 <ul className="mt-1.5 space-y-1 text-sm">
-                                  {result.logistics.blockers.map((b) => (
-                                    <li key={b} className="text-destructive">
-                                      ✕ {b}
+                                  {[
+                                    ...result.impact.highlights,
+                                    ...result.impact.innovation_signals,
+                                  ].map((h) => (
+                                    <li key={h} className="text-muted-foreground">
+                                      • {h}
                                     </li>
                                   ))}
-                                  {result.logistics.flags.map((f) => (
-                                    <li key={f} className="text-muted-foreground">
-                                      ! {f}
-                                    </li>
-                                  ))}
-                                  {!result.logistics.blockers.length &&
-                                  !result.logistics.flags.length ? (
-                                    <li className="text-muted-foreground">
-                                      No compensation, notice or location issues.
-                                    </li>
-                                  ) : null}
                                 </ul>
-                                {result.logistics.missing.length ? (
-                                  <p className="mt-1 text-xs text-muted-foreground">
-                                    Not captured yet: {result.logistics.missing.join(", ")}
+                                {result.impact.rationale ? (
+                                  <p className="mt-1.5 text-xs text-muted-foreground">
+                                    {result.impact.rationale}
                                   </p>
                                 ) : null}
                               </div>
-                            ) : null}
-                          </div>
-                        </div>
-                      ) : null}
-
-                      <div>
-                        <Label className="text-xs text-muted-foreground">Social profiling</Label>
-                        <p className="mb-2 text-xs text-muted-foreground">
-                          {result?.social.basis ?? "Stored from the last scoring run"}
-                        </p>
-                        <div className="grid gap-3 sm:grid-cols-3">
-                          {(result?.social.signals ?? []).map((s) => (
-                            <div key={s.provider} className="rounded-lg border border-border p-3">
-                              <div className="flex items-center justify-between">
-                                <span className="text-sm font-medium capitalize">{s.provider}</span>
-                                <span className="num text-sm font-semibold">
-                                  {s.status === "ok" ? s.score : "n/a"}
-                                </span>
-                              </div>
-                              <p className="mt-1 text-xs text-muted-foreground">{s.rationale}</p>
-                              {s.status === "ok" ? (
-                                <dl className="num mt-2 space-y-0.5 text-xs text-muted-foreground">
-                                  {Object.entries(s.signals)
-                                    .slice(0, 5)
-                                    .map(([k, v]) => (
-                                      <div key={k} className="flex justify-between gap-2">
-                                        <dt className="truncate">{k.replace(/_/g, " ")}</dt>
-                                        <dd>
-                                          {typeof v === "object" ? JSON.stringify(v) : String(v)}
-                                        </dd>
-                                      </div>
+                              {result.logistics ? (
+                                <div>
+                                  <Label className="text-xs text-muted-foreground">
+                                    Logistics — joining risk: {result.logistics.join_risk} (never
+                                    affects the score)
+                                  </Label>
+                                  <ul className="mt-1.5 space-y-1 text-sm">
+                                    {result.logistics.blockers.map((b) => (
+                                      <li key={b} className="text-destructive">
+                                        ✕ {b}
+                                      </li>
                                     ))}
-                                </dl>
+                                    {result.logistics.flags.map((f) => (
+                                      <li key={f} className="text-muted-foreground">
+                                        ! {f}
+                                      </li>
+                                    ))}
+                                    {!result.logistics.blockers.length &&
+                                    !result.logistics.flags.length ? (
+                                      <li className="text-muted-foreground">
+                                        No compensation, notice or location issues.
+                                      </li>
+                                    ) : null}
+                                  </ul>
+                                  {result.logistics.missing.length ? (
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                      Not captured yet: {result.logistics.missing.join(", ")}
+                                    </p>
+                                  ) : null}
+                                </div>
                               ) : null}
                             </div>
-                          ))}
-                          {!result &&
-                            social.map((s) => (
-                              <div key={s.id} className="rounded-lg border border-border p-3">
+                          </div>
+                        ) : null}
+
+                        <div>
+                          <Label className="text-xs text-muted-foreground">Social profiling</Label>
+                          <p className="mb-2 text-xs text-muted-foreground">
+                            {result?.social.basis ?? "Stored from the last scoring run"}
+                          </p>
+                          <div className="grid gap-3 sm:grid-cols-3">
+                            {(result?.social.signals ?? []).map((s) => (
+                              <div key={s.provider} className="rounded-lg border border-border p-3">
                                 <div className="flex items-center justify-between">
                                   <span className="text-sm font-medium capitalize">
                                     {s.provider}
                                   </span>
-                                  <span className="num text-sm font-semibold">{s.score}</span>
+                                  <span className="num text-sm font-semibold">
+                                    {s.status === "ok" ? s.score : "n/a"}
+                                  </span>
                                 </div>
                                 <p className="mt-1 text-xs text-muted-foreground">{s.rationale}</p>
+                                {s.status === "ok" ? (
+                                  <dl className="num mt-2 space-y-0.5 text-xs text-muted-foreground">
+                                    {Object.entries(s.signals)
+                                      .slice(0, 5)
+                                      .map(([k, v]) => (
+                                        <div key={k} className="flex justify-between gap-2">
+                                          <dt className="truncate">{k.replace(/_/g, " ")}</dt>
+                                          <dd>
+                                            {typeof v === "object" ? JSON.stringify(v) : String(v)}
+                                          </dd>
+                                        </div>
+                                      ))}
+                                  </dl>
+                                ) : null}
                               </div>
                             ))}
-                          {!result && social.length === 0 ? (
-                            <p className="text-xs text-muted-foreground">
-                              No social signals captured yet.
-                            </p>
-                          ) : null}
-                        </div>
-                      </div>
-
-                      <div>
-                        <Label className="text-xs text-muted-foreground">Rationale</Label>
-                        <p className="mt-1 text-sm">{result?.rationale ?? stored?.rationale}</p>
-                      </div>
-
-                      {(result?.risk_flags ?? stored?.risk_flags ?? []).length > 0 ? (
-                        <div>
-                          <Label className="text-xs text-muted-foreground">Risk flags</Label>
-                          <ul className="mt-1 space-y-1 text-sm text-destructive">
-                            {(result?.risk_flags ?? stored!.risk_flags).map((f) => (
-                              <li key={f}>· {f}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      ) : null}
-
-                      <div className="rounded-lg border border-border p-4">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div>
-                            <Label className="text-xs text-muted-foreground">
-                              AI recommendation
-                            </Label>
-                            <p className="text-sm font-semibold capitalize">
-                              {result?.recommendation ?? stored?.recommendation ?? "—"}
-                            </p>
-                            {stored?.recruiter_override ? (
+                            {!result &&
+                              social.map((s) => (
+                                <div key={s.id} className="rounded-lg border border-border p-3">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-sm font-medium capitalize">
+                                      {s.provider}
+                                    </span>
+                                    <span className="num text-sm font-semibold">{s.score}</span>
+                                  </div>
+                                  <p className="mt-1 text-xs text-muted-foreground">
+                                    {s.rationale}
+                                  </p>
+                                </div>
+                              ))}
+                            {!result && social.length === 0 ? (
                               <p className="text-xs text-muted-foreground">
-                                Recruiter override: {stored.recruiter_override}
-                                {stored.override_reason ? ` — ${stored.override_reason}` : ""}
+                                No social signals captured yet.
                               </p>
                             ) : null}
                           </div>
-                          <div className="flex gap-2">
-                            {(["select", "hold", "reject"] as const).map((v) => (
-                              <Button
-                                key={v}
-                                size="sm"
-                                variant="outline"
-                                onClick={() => saveOverride(app.id, v)}
-                              >
-                                Override: {v}
-                              </Button>
-                            ))}
-                          </div>
                         </div>
-                        <Textarea
-                          className="mt-3"
-                          rows={2}
-                          placeholder="Reason for override (kept on the audit trail)"
-                          value={overrideReason}
-                          onChange={(e) => setOverrideReason(e.target.value)}
-                        />
+
+                        <div>
+                          <Label className="text-xs text-muted-foreground">Rationale</Label>
+                          <p className="mt-1 text-sm">{result?.rationale ?? stored?.rationale}</p>
+                        </div>
+
+                        {(result?.risk_flags ?? stored?.risk_flags ?? []).length > 0 ? (
+                          <div>
+                            <Label className="text-xs text-muted-foreground">Risk flags</Label>
+                            <ul className="mt-1 space-y-1 text-sm text-destructive">
+                              {(result?.risk_flags ?? stored!.risk_flags).map((f) => (
+                                <li key={f}>· {f}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : null}
+
+                        <div className="rounded-lg border border-border p-4">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <Label className="text-xs text-muted-foreground">
+                                AI recommendation
+                              </Label>
+                              <p className="text-sm font-semibold capitalize">
+                                {result?.recommendation ?? stored?.recommendation ?? "—"}
+                              </p>
+                              {stored?.recruiter_override ? (
+                                <p className="text-xs text-muted-foreground">
+                                  Recruiter override: {stored.recruiter_override}
+                                  {stored.override_reason ? ` — ${stored.override_reason}` : ""}
+                                </p>
+                              ) : null}
+                            </div>
+                            <div className="flex gap-2">
+                              {(["select", "hold", "reject"] as const).map((v) => (
+                                <Button
+                                  key={v}
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => saveOverride(app.id, v)}
+                                >
+                                  Override: {v}
+                                </Button>
+                              ))}
+                            </div>
+                          </div>
+                          <Textarea
+                            className="mt-3"
+                            rows={2}
+                            placeholder="Reason for override (kept on the audit trail)"
+                            value={overrideReason}
+                            onChange={(e) => setOverrideReason(e.target.value)}
+                          />
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </article>
-              );
-            })
+                    )}
+                  </article>
+                );
+              })}
+              {shownPipeline.length === 0 ? (
+                <p className="panel p-5 text-sm text-muted-foreground">
+                  No one in the pipeline at this score.
+                </p>
+              ) : null}
+            </>
           )}
         </section>
       </div>

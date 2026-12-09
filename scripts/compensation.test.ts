@@ -39,6 +39,7 @@ const {
   requisitions,
   userRoles,
   users,
+<<<<<<< refactor
 } = await import("../apps/web/drizzle/schema");
 await import("../apps/web/src/server/agents");
 const comp = await import("../apps/web/src/lib/compensation.server");
@@ -47,6 +48,26 @@ const { expectationLine } = await import("../apps/web/src/server/agents/runtime.
 const { offerReadiness } = await import("../apps/web/src/server/agents/tools-phase4");
 const { getTool } = await import("../apps/web/src/server/agents/registry");
 const { processAgentEvents } = await import("../apps/web/src/server/agents/orchestrator.server");
+||||||| bca8574
+} = await import("../drizzle/schema");
+await import("../apps/web/src/server/agents");
+const comp = await import("../apps/web/src/lib/compensation.server");
+const { lakhsToRupees } = await import("@ats/std/shared");
+const { expectationLine } = await import("../apps/web/src/server/agents/runtime.server");
+const { offerReadiness } = await import("../apps/web/src/server/agents/tools-phase4");
+const { getTool } = await import("@ats/kernel/server");
+const { processAgentEvents } = await import("../apps/web/src/server/agents/orchestrator.server");
+=======
+} = await import("../drizzle/schema");
+await import("../apps/web/src/server/agents");
+const comp = await import("../apps/web/src/lib/compensation.server");
+const { toAmount } = await import("@ats/std/shared");
+const lakhsToRupees = (v: string) => toAmount(v, "INR");
+const { expectationLine } = await import("../apps/web/src/server/agents/runtime.server");
+const { offerReadiness } = await import("../apps/web/src/server/agents/tools-phase4");
+const { getTool } = await import("@ats/kernel/server");
+const { processAgentEvents } = await import("../apps/web/src/server/agents/orchestrator.server");
+>>>>>>> live 60c03b7
 
 const stamp = Date.now();
 let orgId: string;
@@ -313,6 +334,8 @@ describe("pure", () => {
     expect(lakhsToRupees("")).toBeNull();
     expect(lakhsToRupees("abc")).toBeNaN();
     expect(lakhsToRupees("-3")).toBeNaN();
+    // Other currencies are typed in whole units.
+    expect(toAmount("52,000", "EUR")).toBe(52_000);
   });
 
   test("the approval card states the expectation and the gap", () => {

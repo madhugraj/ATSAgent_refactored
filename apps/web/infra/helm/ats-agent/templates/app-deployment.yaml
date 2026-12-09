@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "atsagent.fullname" . }}-app
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "atsagent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: app
+spec:
+  {{- if not .Values.app.hpa.enabled }}
+  replicas: {{ .Values.app.replicas }}
+  {{- end }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "atsagent.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: app
+  template:
+    metadata:
+      labels:
+        {{- include "atsagent.labels" . | nindent 8 }}
+        app.kubernetes.io/component: app
+    spec:
+      serviceAccountName: {{ include "atsagent.fullname" . }}-app
+      automountServiceAccountToken: false
+      containers:
+        - name: app
+          image: "{{ .Values.image.repository }}:{{ required "image.tag is required (short SHA)" .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - { containerPort: 3000, name: http }
+          envFrom:
+            - secretRef: { name: {{ .Values.env.existingSecret }} }
+          env:
+            - name: PARSER_URL
+              value: {{ include "atsagent.parserUrl" . | quote }}
+            # Same secret the parser pods use, so the two cannot drift: the app
+            # sends it as x-parser-token on every parse call.
+            - name: PARSER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.parser.existingSecret }}
+                  key: PARSER_TOKEN
+            {{- range $k, $v := .Values.env.plain }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+          # /healthz answers from the process alone (src/server.ts). Probing "/"
+          # rendered the dashboard against the DB with a 1s timeout, so a busy
+          # pod failed liveness and was restarted mid-request (2026-12-04 RCA).
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 24
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.app.resources | nindent 12 }}

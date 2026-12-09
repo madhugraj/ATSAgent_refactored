@@ -7,7 +7,7 @@
  * Run: bun --env-file=.env.local test scripts/interview-confirmations.test.ts
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { and, eq, like } from "drizzle-orm";
+import { and, eq, like, sql } from "drizzle-orm";
 
 const { db } = await import("../apps/web/src/server/db");
 const {
@@ -349,6 +349,121 @@ describe("interview confirmations", () => {
     });
   });
 
+  const offerOf = async (offerId: string) =>
+    (await db.select().from(interviewSlotOffers).where(eq(interviewSlotOffers.id, offerId)))[0]!;
+  const timeChecksTo = async (offerId: string, email: string) =>
+    (
+      await db
+        .select({ id: emailOutbox.id })
+        .from(emailOutbox)
+        .where(eq(emailOutbox.idempotencyKey, `panel-time-check:${offerId}:${email}`))
+    ).length;
+
+  test("a sole panellist's own suggested time is their yes: it goes to the candidate, no re-ask", async () => {
+    const r = await offers.offerSlotsCore(
+      orgId,
+      { userId, runId: null },
+      {
+        applicationId: app,
+        level: 1,
+        interviewerEmail: lead,
+        slots: [inDays(20, 9).toISOString(), inDays(21, 9).toISOString()],
+        durationMins: 60,
+        mode: "online",
+      },
+    );
+    const tok = await tokensOf(r.offerId);
+    const mine = inDays(22, 11).toISOString();
+    await conf.answerConfirmation(tok[lead]!, { accept: false, okSlots: [], suggestedAt: mine });
+    const o = await offerOf(r.offerId);
+    expect(o.status).toBe("offered");
+    expect(o.slots.map((x) => Date.parse(x))).toEqual([Date.parse(mine)]);
+    expect(o.linkEmailedAt).not.toBeNull();
+  });
+
+  test("a new offer never re-asks a panellist about the time they suggested", async () => {
+    const mine = inDays(25, 11);
+    const r1 = await offerTwo([23, 24]);
+    const t1 = await tokensOf(r1.offerId);
+    await conf.answerConfirmation(t1[lead]!, {
+      accept: false,
+      okSlots: [],
+      suggestedAt: mine.toISOString(),
+    });
+    await conf.answerConfirmation(t1[second]!, { accept: true, okSlots: [r1.slots[0]!] });
+    // Ravi never agreed to Priya's time, so it is not offered; the coordinator offers again.
+    expect((await offerOf(r1.offerId)).status).toBe("cancelled");
+    const r2 = await offers.offerSlotsCore(
+      orgId,
+      { userId, runId: null },
+      {
+        applicationId: app,
+        level: 1,
+        interviewerEmail: lead,
+        panelEmails: [second],
+        slots: [mine.toISOString(), inDays(26, 9).toISOString()],
+        durationMins: 60,
+        mode: "online",
+      },
+    );
+    // Priya already said yes to her own time: no e-mail, accepted for it alone.
+    expect(await timeChecksTo(r2.offerId, lead)).toBe(0);
+    expect(await timeChecksTo(r2.offerId, second)).toBe(1);
+    const [row] = await db
+      .select()
+      .from(interviewConfirmations)
+      .where(
+        and(eq(interviewConfirmations.offerId, r2.offerId), eq(interviewConfirmations.email, lead)),
+      );
+    expect(row!.state).toBe("accepted");
+    expect(row!.okSlots).toEqual([mine.toISOString()]);
+    const t2 = await tokensOf(r2.offerId);
+    await conf.answerConfirmation(t2[second]!, { accept: true, okSlots: [mine.toISOString()] });
+    const o = await offerOf(r2.offerId);
+    expect(o.slots.map((x) => Date.parse(x))).toEqual([mine.getTime()]);
+    expect(o.linkEmailedAt).not.toBeNull();
+  });
+
+  test("agreed suggestions (pure): every panellist suggested or ticked it", () => {
+    const t = inDays(30, 11);
+    expect(
+      conf.agreedSuggestions([
+        { party: "panelist", state: "declined", okSlots: [], suggestedAt: t },
+        { party: "panelist", state: "accepted", okSlots: [t.toISOString()], suggestedAt: null },
+      ]),
+    ).toEqual([t.toISOString()]);
+    expect(
+      conf.agreedSuggestions([
+        { party: "panelist", state: "declined", okSlots: [], suggestedAt: t },
+        { party: "panelist", state: "accepted", okSlots: [], suggestedAt: null },
+      ]),
+    ).toEqual([]);
+    // A lapsed (silent) panellist never agrees by silence.
+    expect(
+      conf.agreedSuggestions([
+        { party: "panelist", state: "declined", okSlots: [], suggestedAt: t },
+        { party: "panelist", state: "lapsed", okSlots: null, suggestedAt: null },
+      ]),
+    ).toEqual([]);
+  });
+
+  test("the offer page lets a panellist set the length, until another has agreed", async () => {
+    const r = await offerTwo([31, 32]);
+    const tok = await tokensOf(r.offerId);
+    const page = await conf.publicConfirmation(tok[lead]!);
+    expect(page!.kind).toBe("offer");
+    expect(page!.durations).toContain(45);
+    await conf.answerConfirmation(tok[lead]!, { accept: true, durationMins: 45 });
+    expect((await offerOf(r.offerId)).durationMins).toBe(45);
+    expect((await conf.publicConfirmation(tok[second]!))!.durationMins).toBe(45);
+    expect(
+      await conf.answerConfirmation(tok[second]!, { accept: true, durationMins: 90 }),
+    ).toMatchObject({ ok: false });
+    expect(
+      await conf.answerConfirmation(tok[second]!, { accept: true, durationMins: 37 }),
+    ).toMatchObject({ ok: false });
+  });
+
   test("a booked round moves to a panelist's suggested time while the candidate has not been told", async () => {
     const r = await scheduleInterviewCore(
       { orgId, actor: "Madhu" },
@@ -430,7 +545,7 @@ describe("interview confirmations", () => {
     expect((await invite(id)).filter((m) => m.status === "held")).toHaveLength(1);
   });
 
-  test("a silent panelist is reminded, then the offer goes ahead with the rest of the panel", async () => {
+  test("a silent panelist is reminded, then lapses: nothing reaches the candidate until their own yes", async () => {
     const r = await offerTwo([30, 31]);
     const tok = await tokensOf(r.offerId);
     await conf.answerConfirmation(tok[lead]!, { accept: true, okSlots: [r.slots[1]!] });
@@ -454,8 +569,8 @@ describe("interview confirmations", () => {
     expect((await reminders()).map((m) => m.to)).toEqual([second]);
     await conf.sweepPanelAnswers(orgId);
     expect(await reminders()).toHaveLength(1);
-    // The window closes; no calendar is connected, so the panelist lapses and the
-    // candidate is offered the time the rest of the panel agreed.
+    // The window closes: silence is never a yes. The panelist lapses, HR is
+    // e-mailed, and the candidate hears nothing yet.
     await back(2.5);
     await conf.sweepPanelAnswers(orgId);
     const [row] = await db
@@ -468,12 +583,61 @@ describe("interview confirmations", () => {
         ),
       );
     expect(row!.state).toBe("lapsed");
-    const [o] = await db
-      .select()
-      .from(interviewSlotOffers)
-      .where(eq(interviewSlotOffers.id, r.offerId));
-    expect(o!.slots.map((x) => Date.parse(x))).toEqual([Date.parse(r.slots[1]!)]);
-    expect(o!.linkEmailedAt).not.toBeNull();
+    const offerRow = async () =>
+      (
+        await db.select().from(interviewSlotOffers).where(eq(interviewSlotOffers.id, r.offerId))
+      )[0]!;
+    expect((await offerRow()).status).toBe("offered");
+    expect((await offerRow()).linkEmailedAt).toBeNull();
+    const hr = await db
+      .select({ heading: sql<string>`${emailOutbox.templateData}->>'heading'` })
+      .from(emailOutbox)
+      .where(
+        and(
+          eq(emailOutbox.orgId, orgId),
+          sql`${emailOutbox.idempotencyKey} like 'panel-unanswered:%'`,
+        ),
+      );
+    expect(hr.length).toBeGreaterThan(0);
+    expect(hr[0]!.heading).toContain("has not answered");
+    // Their late yes still counts: the candidate is then offered the common time.
+    const late = await conf.answerConfirmation(tok[second]!, {
+      accept: true,
+      okSlots: [r.slots[1]!],
+    });
+    expect(late).toMatchObject({ ok: true, state: "accepted" });
+    const o = await offerRow();
+    expect(o.slots.map((x) => Date.parse(x))).toEqual([Date.parse(r.slots[1]!)]);
+    expect(o.linkEmailedAt).not.toBeNull();
+  });
+
+  test("a time the candidate picked that the panel never approved holds their invite", async () => {
+    const r = await scheduleInterviewCore(
+      { orgId, actor: "candidate (AI scheduling call)" },
+      {
+        applicationId: app,
+        level: 1,
+        interviewer: "Priya",
+        interviewerEmail: lead,
+        scheduledAt: inDays(40, 11).toISOString(),
+        durationMins: 60,
+        mode: "online",
+      },
+    );
+    const mails = await invite(r.interviewId!);
+    expect(mails.length).toBeGreaterThan(0);
+    expect(mails.every((m) => m.status === "held")).toBe(true);
+  });
+
+  test("silence is never a yes (pure)", () => {
+    const t = ["2026-12-03T05:00:00.000Z"];
+    expect(conf.panelAgreed([{ party: "panelist", state: "lapsed" }])).toBe(false);
+    expect(
+      conf.commonTimes(t, [
+        { party: "panelist", state: "accepted", okSlots: null },
+        { party: "panelist", state: "lapsed", okSlots: null },
+      ]),
+    ).toEqual([]);
   });
 
   test("a silent panelist on a booked round: a stand-in is asked for, the invite stays held", async () => {

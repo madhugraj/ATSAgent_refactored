@@ -1,41 +1,56 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { CvPreviewButton } from "@/components/CvPreview";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
+
+import { CandidateProfileSection } from "@/components/candidate-profile";
+import { requireRouteCapability } from "@/lib/route-guard";
 import { ScreeningPanel } from "@/components/ScreeningPanel";
 import { CandidateCollab } from "@/components/CandidateCollab";
 import { CompensationPanel } from "@/components/CompensationPanel";
+import { CvFormatDialog } from "@/components/CvFormatDialog";
 import { ArrowLeft, Download, ExternalLink, ShieldCheck, Sparkles } from "lucide-react";
 
 import {
-  aiInterviewsQuery,
-  applicationsQuery,
   candidateQuery,
+  candidateRecordsQuery,
   candidateAgentActivityQuery,
   candidateVerificationsQuery,
   candidateAssessmentsQuery,
-  evaluationsQuery,
   jdQuery,
   latestScores,
-  matchScoresQuery,
   requisitionsQuery,
-  socialProfilesQuery,
   stageEventsQuery,
 } from "@/lib/data";
 import { runAiScreening } from "@/lib/matching.functions";
-import type { CandidateAgentActivityRun } from "@/lib/data";
+import type {
+  AiInterview,
+  Application,
+  CandidateAgentActivityRun,
+  Evaluation,
+  MatchScore,
+  SocialProfile,
+} from "@/lib/data";
 import { saveAiInterview } from "@/lib/interviews.functions";
 import { verifyCandidate } from "@/lib/verification.functions";
 import { createAssessment } from "@/lib/assessment.functions";
 import { getResumeDownloadUrl } from "@/lib/resume.functions";
+<<<<<<< refactor
 import { downloadResume } from "@ats/candidates/shared";
+||||||| bca8574
+import { downloadResume } from "@/lib/resume-download";
+=======
+import { fetchAndDownloadResume } from "@/lib/resume-download";
+>>>>>>> live 60c03b7
 import { normalizeExternalUrl } from "@/lib/external-links";
 import { nextAction, STAGE_LABEL, type Stage } from "@/lib/lifecycle";
 import { CandidateCostLine } from "@/components/HiringCost";
 import { StageMover } from "@/components/StageMover";
 import {
   EmptyState,
+  LoadError,
   educationLabel,
   PageHeader,
   ScoreBar,
@@ -47,6 +62,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 
 export const Route = createFileRoute("/candidates/$id")({
+  beforeLoad: requireRouteCapability,
   head: () => ({
     meta: [
       { title: "Candidate profile — match, social score & interviews" },
@@ -70,12 +86,13 @@ function CandidateDetail() {
   const { id } = Route.useParams();
   const qc = useQueryClient();
   const cand = useQuery(candidateQuery(id));
-  const apps = useQuery(applicationsQuery);
+  // This candidate's records only — not every org table filtered here.
+  const apps = useQuery(candidateRecordsQuery<Application>("applications", id));
   const reqs = useQuery(requisitionsQuery);
-  const scores = useQuery(matchScoresQuery);
-  const socials = useQuery(socialProfilesQuery);
-  const evals = useQuery(evaluationsQuery);
-  const aiRuns = useQuery(aiInterviewsQuery);
+  const scores = useQuery(candidateRecordsQuery<MatchScore>("match_scores", id));
+  const socials = useQuery(candidateRecordsQuery<SocialProfile>("social_profiles", id));
+  const evals = useQuery(candidateRecordsQuery<Evaluation>("evaluations", id));
+  const aiRuns = useQuery(candidateRecordsQuery<AiInterview>("ai_interviews", id));
   const screen = useServerFn(runAiScreening);
   const saveScreen = useServerFn(saveAiInterview);
   const verify = useServerFn(verifyCandidate);
@@ -101,6 +118,7 @@ function CandidateDetail() {
   const events = useQuery({ ...stageEventsQuery(appIds), enabled: appIds.length > 0 });
 
   if (cand.isLoading) return <p className="text-sm text-muted-foreground">Loading candidate…</p>;
+  if (cand.isError) return <LoadError onRetry={() => void cand.refetch()} />;
   if (!c) return <EmptyState title="Candidate not found" />;
 
   async function aiScreen(applicationId: string, requisitionId: string) {
@@ -196,26 +214,35 @@ function CandidateDetail() {
         description={[c.email, c.location, educationLabel(c.education)].filter(Boolean).join(" · ")}
       />
 
-      {c.resume_file_path ? (
-        <div className="-mt-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={downloading}
-            onClick={async () => {
-              setDownloading(true);
-              try {
-                const out = await getResumeUrl({ data: { candidateId: c.id } });
-                if (out.ok) downloadResume(out);
-                else toast.error(out.error);
-              } finally {
-                setDownloading(false);
-              }
-            }}
-          >
-            <Download className="mr-1.5 size-3.5" />
-            {downloading ? "Opening…" : "Download original CV"}
-          </Button>
+      {c.resume_file_path || c.resume_text ? (
+        <div className="-mt-2 flex flex-wrap gap-2">
+          {c.resume_file_path ? (
+            <CvPreviewButton candidateId={c.id} candidateName={c.full_name} />
+          ) : null}
+          {c.resume_file_path ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={downloading}
+              onClick={async () => {
+                setDownloading(true);
+                try {
+                  await fetchAndDownloadResume(
+                    () => getResumeUrl({ data: { candidateId: c.id } }),
+                    (message) => toast.error(message),
+                  );
+                } finally {
+                  setDownloading(false);
+                }
+              }}
+            >
+              <Download className="mr-1.5 size-3.5" />
+              {downloading ? "Opening…" : "Download original CV"}
+            </Button>
+          ) : null}
+          {c.resume_text ? (
+            <CvFormatDialog candidateId={c.id} originalText={c.resume_text} />
+          ) : null}
         </div>
       ) : null}
 
@@ -415,6 +442,8 @@ function CandidateDetail() {
               </ol>
             )}
           </section>
+
+          <CandidateProfileSection candidateId={id} requisitionId={firstReqId || null} />
 
           <AgentActivitySection candidateId={id} />
         </div>

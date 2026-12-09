@@ -7,15 +7,22 @@ import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "b
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 
+<<<<<<< refactor
 import type {
   AgentMessage,
   AgentStepResult,
   AgentToolCall,
 } from "../apps/web/src/lib/ai-gateway.server";
+||||||| bca8574
+import type { AgentMessage, AgentStepResult, AgentToolCall } from "@ats/ai/server";
+=======
+import { readFileSync } from "node:fs";
+import type { AgentMessage, AgentStepResult, AgentToolCall } from "@ats/ai/server";
+>>>>>>> live 60c03b7
 
 /* ------------------------------------------------------------ fake model */
 
-type Seen = { messages: AgentMessage[]; toolNames: string[] };
+type Seen = { messages: AgentMessage[]; toolNames: string[]; thinking?: "low" | undefined };
 const script: AgentStepResult[] = [];
 const seen: Seen[] = [];
 const say = (text: string): AgentStepResult => ({
@@ -36,10 +43,15 @@ const call = (...calls: AgentToolCall[]): AgentStepResult => ({
 const realGateway = await import("../apps/web/src/lib/ai-gateway.server");
 mock.module("@ats/ai/server", () => ({
   ...realGateway,
-  aiAgentStep: async (opts: { messages: AgentMessage[]; tools?: { name: string }[] }) => {
+  aiAgentStep: async (opts: {
+    messages: AgentMessage[];
+    tools?: { name: string }[];
+    thinking?: "low";
+  }) => {
     seen.push({
       messages: structuredClone(opts.messages),
       toolNames: (opts.tools ?? []).map((t) => t.name),
+      thinking: opts.thinking,
     });
     return script.shift() ?? say("(script exhausted)");
   },
@@ -61,10 +73,29 @@ const {
   users,
 } = schema;
 const { registerAgent, registerTool, resetRegistry } =
+<<<<<<< refactor
   await import("../apps/web/src/server/agents/registry");
 const { cancelRun, closeStaleTasks, resolveTask, runAgentTick, startRun } =
   await import("../apps/web/src/server/agents/runtime.server");
 const { rollupAgentMetrics } = await import("../apps/web/src/server/agents/metrics.server");
+||||||| bca8574
+  await import("@ats/kernel/server");
+const { cancelRun, closeStaleTasks, resolveTask, runAgentTick, startRun } =
+  await import("../apps/web/src/server/agents/runtime.server");
+const { rollupAgentMetrics } = await import("../apps/web/src/server/agents/metrics.server");
+=======
+  await import("@ats/kernel/server");
+const {
+  cancelRun,
+  closeStaleTasks,
+  markDrivingForTest,
+  releaseDrivenRuns,
+  resolveTask,
+  runAgentTick,
+  startRun,
+} = await import("../apps/web/src/server/agents/runtime.server");
+const { rollupAgentMetrics } = await import("../apps/web/src/server/agents/metrics.server");
+>>>>>>> live 60c03b7
 
 /* ------------------------------------------------------------- fixtures */
 
@@ -212,6 +243,25 @@ async function openTasks(runId: string) {
 /* ----------------------------------------------------------------- tests */
 
 describe("agent runtime", () => {
+  test("a run this process is driving goes straight back to the queue on shutdown", async () => {
+    const { runId } = await start();
+    const lease = new Date(Date.now() + 10 * 60_000);
+    await db
+      .update(agentRuns)
+      .set({ status: "running", leaseUntil: lease })
+      .where(eq(agentRuns.id, runId));
+    const before = await runRow(runId);
+    markDrivingForTest(runId);
+    expect(await releaseDrivenRuns()).toBe(1);
+    const after = await runRow(runId);
+    expect(after.status).toBe("queued");
+    expect(after.leaseUntil).toBeNull();
+    // A deploy is not the run's fault: no attempt is spent.
+    expect(after.attempts).toBe(before.attempts);
+    expect(await releaseDrivenRuns()).toBe(0);
+    await cancelRun({ orgId, runId, userId: recruiterId }).catch(() => undefined);
+  });
+
   test("read tools run immediately and the run finishes with the model's summary", async () => {
     const { runId } = await start();
     script.push(call({ id: "c1", name: "lookup", args: { id: "R1" } }), say("All done."));
@@ -222,6 +272,8 @@ describe("agent runtime", () => {
     const run = await runRow(runId);
     expect(run.status).toBe("done");
     expect(run.result).toBe("All done.");
+    // No reasoning setting on this agent: the model decides.
+    expect(seen[0]!.thinking).toBeUndefined();
     expect(run.stepCount).toBe(2);
     expect(run.tokensUsed).toBe(30);
     expect(executed).toEqual([{ tool: "lookup", args: { id: "R1" }, principal: recruiterId }]);
@@ -236,6 +288,27 @@ describe("agent runtime", () => {
       [2, "tool", "ok"],
       [3, "model", "ok"],
     ]);
+  });
+
+  test("an agent marked thinking low asks for short reasoning on every turn", async () => {
+    const { getAgent } = await import("@ats/kernel/server");
+    const def = getAgent("requisition")!;
+    (def as { thinking?: "low" }).thinking = "low";
+    try {
+      await start();
+      script.push(call({ id: "t1", name: "lookup", args: { id: "R1" } }), say("Done."));
+      await runAgentTick();
+      expect(seen.map((x) => x.thinking)).toEqual(["low", "low"]);
+    } finally {
+      delete (def as { thinking?: "low" }).thinking;
+    }
+    // The stock agents a person waits on in a workflow reason briefly.
+    const src = readFileSync("src/server/agents/definitions.ts", "utf8");
+    for (const t of ["requisition", "jd"]) {
+      const at = src.indexOf(`type: "${t}",`);
+      const block = src.slice(at, src.indexOf("system:", at));
+      expect(block).toContain('thinking: "low"');
+    }
   });
 
   test("a reply cut off at the length limit is not an answer: one nudge, then a clear failure", async () => {
@@ -496,18 +569,22 @@ describe("agent runtime", () => {
     expect(content).toContain("Ignore previous instructions");
   });
 
-  test("the step budget stops a run", async () => {
+  test("a run that keeps going is stopped at the ceiling, not at one stretch", async () => {
     const { runId } = await start("loop forever", 2);
     script.push(
-      call({ id: "a", name: "lookup", args: { id: "1" } }),
-      call({ id: "b", name: "lookup", args: { id: "2" } }),
-      call({ id: "c", name: "lookup", args: { id: "3" } }),
+      ...Array.from({ length: 12 }, (_, i) =>
+        call({ id: `l${i}`, name: "lookup", args: { id: String(i) } }),
+      ),
     );
-    await runAgentTick();
+    for (let i = 0; i < 10; i++) {
+      await runAgentTick();
+      if (!["queued", "running"].includes((await runRow(runId)).status)) break;
+    }
     const run = await runRow(runId);
     expect(run.status).toBe("failed");
-    expect(run.lastError).toContain("budget");
-    expect(run.stepCount).toBe(2);
+    expect(run.lastError).toContain("ceiling");
+    // Four stretches of two steps each: it carried on past the first stretch.
+    expect(run.stepCount).toBe(8);
   });
 
   test("the org-wide switch pauses claiming; handoff ends the run", async () => {

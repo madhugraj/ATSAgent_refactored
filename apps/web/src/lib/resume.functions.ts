@@ -9,10 +9,11 @@ import { z } from "zod";
 import { db } from "../server/db";
 import { candidates } from "@db/schema";
 import { requireOrg } from "./auth.middleware";
+import { requireCapability } from "./capabilities.server";
 import { getObject, isStorageConfigured } from "../server/storage";
 
 export const getResumeDownloadUrl = createServerFn({ method: "GET" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("matching.pool")])
   .validator((data: unknown) => z.object({ candidateId: z.string().uuid() }).parse(data))
   .handler(async ({ data, context }) => {
     const [candidate] = await db
@@ -37,10 +38,17 @@ export const getResumeDownloadUrl = createServerFn({ method: "GET" })
     let file: { bytes: Uint8Array; contentType: string } | null;
     try {
       file = await getObject(candidate.resumeFilePath);
-    } catch {
+    } catch (error) {
+      // The user sees a plain message; the real cause (storage down, timeout,
+      // missing object) must still reach the logs.
+      console.error("resume.download.storage_failed", {
+        candidateId: candidate.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
       return { ok: false as const, error: "That CV file could not be opened." };
     }
     if (!file) {
+      console.error("resume.download.missing_object", { candidateId: candidate.id });
       return { ok: false as const, error: "That CV file could not be opened." };
     }
     if (file.bytes.byteLength > 20 * 1024 * 1024) {

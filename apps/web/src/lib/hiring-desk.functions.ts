@@ -39,12 +39,46 @@ const isLeadership = createServerOnlyFn(async function isLeadership(
   return rows.length > 0;
 });
 
+/** Same roles that see a workflow's runs (org-workflows.functions VIEW_ROLES). */
+const WORKFLOW_VIEW_ROLES = [
+  "hr_head",
+  "president_cbo",
+  "department_head",
+  "hiring_manager",
+  "recruiter",
+] as const;
+
 const accessible = createServerOnlyFn(async function accessible(
   ctx: { orgId: string; userId: string; isOwner: boolean },
   id: string,
+  /** intake: a workflow run's thread may take answers while it gathers the hiring details. */
+  /**
+   * agentInput: something the person hands an agent (their own JD, CVs to
+   * score) — an agent's scope is the same in a workflow as in the desk.
+   */
+  opts: { read?: boolean; intake?: boolean; agentInput?: boolean } = {},
 ) {
+<<<<<<< refactor
   const { loadConversation } = await import("@ats/desk-core/server");
+||||||| bca8574
+  const { loadConversation } = await import("../server/desk/desk.server");
+=======
+  const { loadConversation, WORKFLOW_THREAD_MESSAGE } = await import("../server/desk/desk.server");
+>>>>>>> live 60c03b7
   const conv = await loadConversation(ctx.orgId, id);
+  if (conv.kind === "workflow") {
+    // A workflow run's thread is read-only: the workflow acts, never a desk
+    // action (messages, JDs, roles, screening, closing, deleting).
+    if (!opts.read && !opts.agentInput && !(opts.intake && conv.status === "gathering"))
+      throw new Error(WORKFLOW_THREAD_MESSAGE);
+    // Whoever may see the workflow's runs may read it.
+    if (conv.createdBy === ctx.userId || ctx.isOwner) return conv;
+    const { assertRole } = await import("./auth.middleware");
+    await assertRole(ctx.userId, ctx.orgId, [...WORKFLOW_VIEW_ROLES]).catch(() => {
+      throw new Error("Conversation not found.");
+    });
+    return conv;
+  }
   if (conv.createdBy !== ctx.userId && !(await isLeadership(ctx.userId, ctx.orgId, ctx.isOwner)))
     throw new Error("Conversation not found.");
   return conv;
@@ -156,6 +190,8 @@ export type DeskConversationView = {
   id: string;
   title: string;
   status: string;
+  /** `workflow`: a workflow run's thread — it shows the run's work; the workflow acts. */
+  kind: string;
   slots: import("../server/desk/desk.server").DeskSlots;
   requisition: {
     id: string;
@@ -173,6 +209,17 @@ export type DeskConversationView = {
   taskSubjects: Record<string, string>;
   /** What each approval request would do, as label / value lines. */
   taskDetails: Record<string, { label: string; value: string }[]>;
+  /** A rejection batch's candidates (name, score, stage, why), per open request. */
+  taskCandidates: Record<
+    string,
+    import("../server/agents/rejection-view.server").RejectionCandidateView[]
+  >;
+  /** An open approval naming candidates: who they are, so the person ticks people. */
+  taskPicks: Record<string, import("../server/agents/rejection-view.server").CandidatePick>;
+  taskShortlists: Record<
+    string,
+    import("../server/agents/rejection-view.server").RejectionCandidateView[]
+  >;
   /** Why each ranked candidate scored as they did (live from their match score). */
   reasoning: Record<string, import("../server/desk/desk.server").CandidateReasoning>;
   /** Each ranked candidate's current stage (the list is a snapshot; this is live). */
@@ -224,7 +271,7 @@ const deskConversationView = createServerOnlyFn(async function deskConversationV
   context: { orgId: string; userId: string; isOwner: boolean },
   id: string,
 ): Promise<DeskConversationView> {
-  let conv = await accessible(context, id);
+  let conv = await accessible(context, id, { read: true });
   // Self-heal: the role ended (closed / rejected elsewhere, perhaps before this
   // thread followed it) but the thread did not — sync it now.
   if (conv.requisitionId && conv.status !== "closed") {
@@ -236,7 +283,7 @@ const deskConversationView = createServerOnlyFn(async function deskConversationV
     if (r && (r.status === "closed" || r.status === "rejected")) {
       const { onRequisitionEnded } = await import("../server/desk/desk.server");
       await onRequisitionEnded(context.orgId, conv.requisitionId, r.status, null);
-      conv = await accessible(context, id);
+      conv = await accessible(context, id, { read: true });
     }
   }
   const msgs = await db
@@ -283,10 +330,13 @@ const deskConversationView = createServerOnlyFn(async function deskConversationV
   const selfNeedsYou = Object.values(statuses as Record<string, string>).filter(
     (s) => s === "open",
   ).length;
+  // Open requests read once for the rejection batches, reused for candidate picks.
+  let openTaskRows: { id: string; kind: string; proposedAction: unknown }[] = [];
   return {
     id: conv.id,
     title: conv.title,
     status: conv.status,
+    kind: conv.kind,
     slots: conv.slots as import("../server/desk/desk.server").DeskSlots,
     requisition: req
       ? {
@@ -321,6 +371,37 @@ const deskConversationView = createServerOnlyFn(async function deskConversationV
       );
     })(),
     taskDetails: await taskDetails(context.orgId, taskIds),
+    taskCandidates: await (async () => {
+      if (!taskIds.length) return {};
+      const { agentTasks } = await import("@db/schema");
+      const rows = await db
+        .select({
+          id: agentTasks.id,
+          kind: agentTasks.kind,
+          proposedAction: agentTasks.proposedAction,
+        })
+        .from(agentTasks)
+        .where(
+          and(
+            eq(agentTasks.orgId, context.orgId),
+            inArray(agentTasks.id, taskIds),
+            eq(agentTasks.status, "open"),
+          ),
+        );
+      const { rejectionRows } = await import("../server/agents/rejection-view.server");
+      openTaskRows = rows;
+      return Object.fromEntries(await rejectionRows(context.orgId, rows));
+    })(),
+    taskShortlists: await (async () => {
+      if (!openTaskRows.length) return {};
+      const { rejectionRows } = await import("../server/agents/rejection-view.server");
+      return Object.fromEntries(await rejectionRows(context.orgId, openTaskRows, "shortlist"));
+    })(),
+    taskPicks: await (async () => {
+      if (!openTaskRows.length) return {};
+      const { candidatePicks } = await import("../server/agents/rejection-view.server");
+      return Object.fromEntries(await candidatePicks(context.orgId, openTaskRows));
+    })(),
     deciders: await (
       await import("../server/desk/desk.server")
     ).taskDeciders(context.orgId, context.userId, context.isOwner, taskIds),
@@ -356,10 +437,17 @@ const deskConversationView = createServerOnlyFn(async function deskConversationV
 
 const Text = z.string().trim().min(1).max(2000);
 
+/** A workflows-only organisation has no free hiring-desk conversation (platform setting). */
+async function refuseWhenWorkflowsOnly(orgId: string) {
+  const { isWorkflowsOnly, WORKFLOWS_ONLY_MESSAGE } = await import("./capabilities.server");
+  if (await isWorkflowsOnly(orgId)) throw new Error(WORKFLOWS_ONLY_MESSAGE);
+}
+
 export const startDeskConversation = createServerFn({ method: "POST" })
   .middleware([requireOrg])
   .validator((d: unknown) => z.object({ message: Text }).parse(d))
   .handler(async ({ data, context }) => {
+    await refuseWhenWorkflowsOnly(context.orgId);
     await needsAiKey(context.orgId);
     await registered();
     const [conv] = await db
@@ -375,11 +463,34 @@ export const sendDeskMessage = createServerFn({ method: "POST" })
   .middleware([requireOrg])
   .validator((d: unknown) => z.object({ id: z.string().uuid(), message: Text }).parse(d))
   .handler(async ({ data, context }) => {
-    const conv = await accessible(context, data.id);
+    // A workflow run's intake answers come here too (also in workflows-only organisations).
+    const conv = await accessible(context, data.id, { intake: true });
+    if (conv.kind !== "workflow") await refuseWhenWorkflowsOnly(context.orgId);
     await needsAiKey(context.orgId);
     await registered();
     const { handleUserMessage } = await import("../server/desk/desk.server");
     await handleUserMessage(conv, context.userId, data.message);
+    return { ok: true as const };
+  });
+
+/** The person's own JD (a file's extracted text or a long paste), kept word for word. */
+export const attachDeskJd = createServerFn({ method: "POST" })
+  .middleware([requireOrg])
+  .validator((d: unknown) =>
+    z
+      .object({
+        id: z.string().uuid(),
+        text: z.string().trim().min(200).max(12_000),
+        fileName: z.string().trim().min(1).max(200).nullable().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const conv = await accessible(context, data.id, { agentInput: true });
+    await needsAiKey(context.orgId);
+    await registered();
+    const { attachOwnJd } = await import("../server/desk/desk.server");
+    await attachOwnJd(conv, context.userId, data.text, data.fileName ?? null);
     return { ok: true as const };
   });
 
@@ -436,7 +547,7 @@ export const chooseHiringManagerOption = createServerFn({ method: "POST" })
     z.object({ id: z.string().uuid(), memberId: z.string().uuid() }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const conv = await accessible(context, data.id);
+    const conv = await accessible(context, data.id, { intake: true });
     if (conv.status !== "gathering")
       throw new Error("The hiring manager is already settled for this role.");
     const [member] = await db
@@ -501,6 +612,25 @@ export const screenDeskCandidates = createServerFn({ method: "POST" })
     return { screening: n };
   });
 
+/** Add people picked from a pool search to the role's pipeline; they are then scored and ranked. */
+export const addDeskPoolCandidates = createServerFn({ method: "POST" })
+  .middleware([requireOrg])
+  .validator((d: unknown) =>
+    z
+      .object({
+        id: z.string().uuid(),
+        candidateIds: z.array(z.string().uuid()).min(1).max(20),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const conv = await accessible(context, data.id);
+    await registered();
+    const { addFromPoolDesk } = await import("../server/desk/desk.server");
+    const added = await addFromPoolDesk(conv, context.userId, { candidateIds: data.candidateIds });
+    return { added };
+  });
+
 export const closeDeskConversation = createServerFn({ method: "POST" })
   .middleware([requireOrg])
   .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
@@ -544,7 +674,7 @@ export const scoreDeskCandidates = createServerFn({ method: "POST" })
   .middleware([requireOrg])
   .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    const conv = await accessible(context, data.id);
+    const conv = await accessible(context, data.id, { agentInput: true });
     await needsAiKey(context.orgId);
     const { scoreAndRank } = await import("../server/desk/desk.server");
     return { scored: await scoreAndRank(conv, context.userId) };
@@ -578,12 +708,34 @@ export const acceptDeskProposal = createServerFn({ method: "POST" })
   .middleware([requireOrg])
   .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    const conv = await accessible(context, data.id);
+    const conv = await accessible(context, data.id, { intake: true });
     await needsAiKey(context.orgId);
     await echoClick(conv, "Use these");
     const { applyProposal } = await import("../server/desk/desk.server");
     await applyProposal(conv);
     return { ok: true as const };
+  });
+
+/**
+ * The person confirms the role's hiring plan: only now does the Requisition agent
+ * complete the draft and send it for approval. Audited.
+ */
+export const confirmDeskHiringPlan = createServerFn({ method: "POST" })
+  .middleware([requireOrg])
+  .validator((d: unknown) =>
+    z
+      .object({
+        id: z.string().uuid(),
+        /** The plan's stamp as the person saw it: an older view is not confirmed. */
+        rev: z.string().max(64).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const conv = await accessible(context, data.id);
+    const { confirmHiringPlan } = await import("../server/desk/desk.server");
+    const out = await confirmHiringPlan(conv, context.userId, data.rev);
+    return out;
   });
 
 /** Ask the role's hiring manager what the role really needs (Role expert interview agent). */
@@ -614,7 +766,7 @@ export const researchDeskRole = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const conv = await accessible(context, data.id);
+    const conv = await accessible(context, data.id, { intake: true });
     await needsAiKey(context.orgId);
     const words = { skills: "the skills", experience: "the experience", budget: "the budget" };
     const asked = data.fields.map((f) => words[f]);

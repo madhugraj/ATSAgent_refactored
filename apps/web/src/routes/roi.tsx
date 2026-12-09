@@ -15,13 +15,16 @@ import {
   Users,
 } from "lucide-react";
 
+import { requireRouteCapability } from "@/lib/route-guard";
 import { readReturnOnIndividual, type RoiView } from "@/lib/roi.functions";
 import { usePlatform } from "@/hooks/usePlatform";
-import { inr } from "@/components/ats";
+import { money as formatMoney } from "@/components/ats";
+import { useOrg } from "@/hooks/useOrg";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/roi")({
+  beforeLoad: requireRouteCapability,
   head: () => ({
     meta: [
       { title: "Return on Individual — what the organisation got for every hire" },
@@ -55,7 +58,8 @@ function RoiPage() {
   });
 
   const data = q.data as RoiView | undefined;
-  const money = (n: number | null) => (n === null || !n ? "—" : inr(n));
+  const { currency } = useOrg();
+  const money = (n: number | null) => (n === null || !n ? "—" : formatMoney(n, currency));
 
   const verdictTone = (v: string) =>
     v === "compounding"
@@ -160,7 +164,7 @@ function RoiPage() {
             <p className="max-w-3xl text-base font-medium leading-snug">
               {data.totals.joined + data.totals.committed === 0
                 ? "No hire has reached offer yet — release an offer and this page starts reading value automatically."
-                : `Every ₹ committed to hiring is currently returning ${data.totals.portfolioRoi} index points of capability, with ${data.totals.goalsReady} programme${data.totals.goalsReady === 1 ? "" : "s"} fully staffable today and ${data.totals.soleSource} single-person dependenc${data.totals.soleSource === 1 ? "y" : "ies"} to protect.`}
+                : `Every ${currency} committed to hiring is currently returning ${data.totals.portfolioRoi} index points of capability, with ${data.totals.goalsReady} programme${data.totals.goalsReady === 1 ? "" : "s"} fully staffable today and ${data.totals.soleSource} single-person dependenc${data.totals.soleSource === 1 ? "y" : "ies"} to protect.`}
             </p>
             <div className="flex items-center gap-2">
               <Bar
@@ -223,6 +227,11 @@ function RoiPage() {
                 </div>
               </div>
             </header>
+            {goals.length === 0 && (
+              <p className="px-5 py-6 text-sm text-muted-foreground">
+                No requisition lists must-have skills yet.
+              </p>
+            )}
             <div className="grid gap-0 sm:grid-cols-2 xl:grid-cols-3">
               {goals.map((g) => (
                 <article key={g.id} className="border-b border-r p-5 last:border-r-0">

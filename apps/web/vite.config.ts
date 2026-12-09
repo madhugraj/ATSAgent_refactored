@@ -55,6 +55,11 @@ export default defineConfig(({ command }) => ({
     // playwright runs from node_modules at runtime (dynamic import in
     // src/lib/org-context.server.ts); bundling it breaks on chromium-bidi.
     external: ["playwright", "playwright-core", "chromium-bidi"],
+    // safe-fetch imports undici directly; left external, nitro does not copy
+    // it into .output and the image's bundle check fails. Bundled for builds
+    // only: in `vite dev` the bundled CommonJS undici throws "require is not
+    // defined", which broke every agent run (and safeFetch) on a local server.
+    ...(command === "build" ? { noExternal: ["undici"] } : {}),
   },
   build: {
     rolldownOptions: {
@@ -104,7 +109,20 @@ export default defineConfig(({ command }) => ({
     }),
     // Self-hosted deploys (Docker/GKE/Cloud Run) run a Node server:
     // `vite build` produces .output/server/index.mjs.
-    ...(command === "build" ? [nitro({ preset: "node-server" })] : []),
+    ...(command === "build"
+      ? [
+          nitro({
+            preset: "node-server",
+            // safe-fetch imports undici directly; nitro's trace leaves it out of
+            // .output (the image's bundle check fails), so it is bundled in.
+            noExternals: ["undici"],
+            // Pre-compressed .br/.gz copies of the JS/CSS bundles, served by
+            // Nitro's static handler to browsers that accept them (lossless;
+            // ~7 MB of JavaScript → ~2 MB gzip).
+            compressPublicAssets: { gzip: true, brotli: true },
+          }),
+        ]
+      : []),
     viteReact(),
   ],
 }));

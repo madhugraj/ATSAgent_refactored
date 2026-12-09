@@ -17,6 +17,7 @@ import {
   requisitions,
 } from "@db/schema";
 import { assertRole, requireOrg, requirePanel } from "./auth.middleware";
+import { requireCapability } from "./capabilities.server";
 import { canMove, REASON_REQUIRED, STAGE_LABEL, type Stage } from "./lifecycle";
 import { buildIcs } from "@ats/comms/shared";
 import { meetingRefOf, type MeetingRef } from "./meeting-ref";
@@ -92,6 +93,8 @@ export type MyInterview = {
   anchors: Record<string, { low: string; mid: string; high: string }>;
   /** Everyone on the panel (names or emails). */
   panel: string[];
+  /** Everyone on the panel with their address; `me` is the signed-in interviewer. */
+  panel_people: { name: string; email: string; me: boolean }[];
   /** Panel members who have not scored yet (when I have). */
   waiting_for: string[];
   /** I said I cannot make this booked round (a stand-in is being arranged). */
@@ -102,7 +105,7 @@ export type MyInterview = {
 
 /** Every interview assigned to the signed-in user, newest first. */
 export const myInterviews = createServerFn({ method: "GET" })
-  .middleware([requirePanel])
+  .middleware([requirePanel, requireCapability("recruiting.interviews")])
   .handler(async ({ context }): Promise<MyInterview[]> => {
     const email = actorOf(context).toLowerCase();
 
@@ -224,6 +227,11 @@ export const myInterviews = createServerFn({ method: "GET" })
         weights: round?.weights ?? {},
         anchors: round?.anchors ?? {},
         panel: members.map((m) => m.name ?? m.email),
+        panel_people: members.map((m) => ({
+          name: m.name ?? m.email,
+          email: m.email.toLowerCase(),
+          me: m.email.toLowerCase() === email,
+        })),
         waiting_for: members
           .filter((m) => !by.includes(m.email.toLowerCase()))
           .map((m) => m.name ?? m.email),
@@ -611,7 +619,7 @@ export const submitScorecardCore = createServerOnlyFn(async function submitScore
  * Refused unless the caller's email is on the round.
  */
 export const myRoundBrief = createServerFn({ method: "GET" })
-  .middleware([requirePanel])
+  .middleware([requirePanel, requireCapability("recruiting.interviews")])
   .validator((d: unknown) => z.object({ interviewId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const [r] = await db
@@ -635,7 +643,7 @@ export const myRoundBrief = createServerFn({ method: "GET" })
   });
 
 export const submitScorecard = createServerFn({ method: "POST" })
-  .middleware([requirePanel])
+  .middleware([requirePanel, requireCapability("recruiting.interviews")])
   .validator((data: unknown) => ScorecardInput.parse(data))
   .handler(async ({ data, context }): Promise<ScorecardResult> =>
     submitScorecardCore(
@@ -655,6 +663,8 @@ const OutcomeInput = z.object({
   interviewId: z.string().uuid(),
   outcome: z.enum(["candidate_no_show", "interviewer_unavailable", "cancelled"]),
   note: z.string().trim().max(500).default(""),
+  /** Interviewer unavailable: who on the round did not join (addresses on the round). */
+  missed: z.array(z.string().trim().toLowerCase().email()).max(20).optional(),
 });
 
 /**
@@ -696,52 +706,163 @@ export const markInterviewOutcomeCore = createServerOnlyFn(async function markIn
       ["recruiter", "hiring_manager", "hr_head", "president_cbo"],
       "Only an interviewer on this round or the hiring team can mark it.",
     );
-  const status = data.outcome === "candidate_no_show" ? "no_show" : "cancelled";
+  let missed: string[] | undefined;
+  if (data.outcome === "interviewer_unavailable" && data.missed) {
+    const onRound = new Set(emailsOf(r).map((e) => e.toLowerCase()));
+    if (!data.missed.length) throw new Error("Pick who did not join.");
+    if (data.missed.some((e) => !onRound.has(e)))
+      throw new Error("Only people on this round can be marked as not joining.");
+    missed = [...new Set(data.missed)];
+  }
+  await recordMissedRound(
+    ctx.orgId,
+    r,
+    data.outcome,
+    data.note,
+    { email: ctx.email, userId: ctx.userId },
+    missed,
+  );
+  return { ok: true };
+});
+
+/**
+ * Record a booked round that did not (or will not) happen, tell the hiring
+ * desk, and have the Interview coordinator offer new times. When it was on our
+ * side — the interviewer could not make it, or it was called off — the
+ * candidate is told at once, with an apology, so nobody waits in an empty call.
+ */
+export async function recordMissedRound(
+  orgId: string,
+  r: {
+    id: string;
+    level: number;
+    applicationId: string;
+    requisitionId: string;
+    candidateName: string | null;
+  },
+  outcome: "candidate_no_show" | "interviewer_unavailable" | "cancelled",
+  note: string,
+  actor: { email: string; userId: string | null },
+  /** Who on the round did not join, when the person marking it said so. */
+  missedEmails?: string[],
+): Promise<void> {
+  const status = outcome === "candidate_no_show" ? "no_show" : "cancelled";
   const label =
-    data.outcome === "candidate_no_show"
+    outcome === "candidate_no_show"
       ? "the candidate did not join"
-      : data.outcome === "interviewer_unavailable"
+      : outcome === "interviewer_unavailable"
         ? "the interviewer could not make it"
         : "it was cancelled";
   await db
     .update(interviews)
-    .set({ status, outcomeNote: [label, data.note].filter(Boolean).join(" — ") })
-    .where(and(eq(interviews.orgId, ctx.orgId), eq(interviews.id, r.id)));
+    .set({ status, outcomeNote: [label, note].filter(Boolean).join(" — ") })
+    .where(and(eq(interviews.orgId, orgId), eq(interviews.id, r.id)));
   const { writeAudit } = await import("../server/audit");
   await writeAudit({
-    actor: ctx.email,
-    actorUserId: ctx.userId,
-    orgId: ctx.orgId,
+    actor: actor.email,
+    actorUserId: actor.userId,
+    orgId,
     action: `interview.${status}`,
     entityType: "interview",
     entityId: r.id,
-    detail: { outcome: data.outcome, note: data.note || null, level: r.level },
+    detail: { outcome, note: note || null, level: r.level },
   });
+  if (outcome !== "candidate_no_show") await apologiseToCandidate(orgId, r);
+  const { closeRoundRequests } = await import("../server/agents/runtime.server");
+  await closeRoundRequests(orgId, r.applicationId, r.level);
+  // A panellist who did not join and gave no notice: warned, escalated to the
+  // HR heads, and replaced by a stand-in before new times go to the candidate.
+  const missed =
+    outcome === "interviewer_unavailable"
+      ? await (
+          await import("./panel-no-show.server")
+        ).handlePanelNoShow(orgId, r, actor.email, actor, missedEmails)
+      : [];
   const { emitAgentEvent } = await import("../server/agents/events");
   await emitAgentEvent({
-    orgId: ctx.orgId,
+    orgId,
     type: "interview.missed",
     subjectType: "application",
     subjectId: r.applicationId,
-    actorUserId: ctx.userId,
-    payload: { requisitionId: r.requisitionId, level: r.level, outcome: data.outcome },
+    actorUserId: actor.userId,
+    payload: {
+      requisitionId: r.requisitionId,
+      level: r.level,
+      outcome,
+      ...(missed.length
+        ? { noShows: missed.map((m) => ({ memberId: m.memberId, name: m.name })) }
+        : {}),
+    },
   });
   try {
+<<<<<<< refactor
     const desk = await import("@ats/desk-core/server");
     const conv = await desk.conversationForRequisition(ctx.orgId, r.requisitionId);
+||||||| bca8574
+    const desk = await import("../server/desk/desk.server");
+    const conv = await desk.conversationForRequisition(ctx.orgId, r.requisitionId);
+=======
+    const desk = await import("../server/desk/desk.server");
+    const conv = await desk.conversationForRequisition(orgId, r.requisitionId);
+>>>>>>> live 60c03b7
     if (conv)
       await desk.postMessage(conv, {
         role: "desk",
-        body: `${r.candidateName}'s L${r.level} interview did not happen: ${label}${data.note ? ` ("${data.note}")` : ""}. Nothing about the candidate changed; the Interview coordinator offers new times when it is on.`,
+        body: `${r.candidateName}'s L${r.level} interview did not happen: ${label}${note ? ` ("${note}")` : ""}.${outcome === "candidate_no_show" ? "" : " The candidate was told, with an apology."}${missed.length ? ` Panel no-show: ${missed.map((m) => m.name).join(", ")} did not join and gave no notice — each was warned and the HR head was told. The Interview coordinator proposes a stand-in for each before offering new times.` : " Nothing about the candidate changed; the Interview coordinator offers new times when it is on."}`,
       });
   } catch {
     /* the thread is a courtesy; the audit trail has the record */
   }
-  return { ok: true };
-});
+}
+
+/** The candidate is told the round is moving, with an apology; new times follow. */
+async function apologiseToCandidate(
+  orgId: string,
+  r: { id: string; level: number; applicationId: string },
+): Promise<void> {
+  const [c] = await db
+    .select({
+      email: candidates.email,
+      name: candidates.fullName,
+      jobTitle: requisitions.title,
+      orgName: organizations.name,
+      scheduledAt: interviews.scheduledAt,
+    })
+    .from(applications)
+    .innerJoin(
+      interviews,
+      and(eq(interviews.applicationId, applications.id), eq(interviews.id, r.id)),
+    )
+    .innerJoin(candidates, eq(candidates.id, applications.candidateId))
+    .innerJoin(requisitions, eq(requisitions.id, applications.requisitionId))
+    .innerJoin(organizations, eq(organizations.id, applications.orgId))
+    .where(and(eq(applications.orgId, orgId), eq(applications.id, r.applicationId)))
+    .limit(1);
+  if (!c?.email) return;
+  const { enqueueEmail } = await import("./email-outbox.server");
+  await enqueueEmail({
+    orgId,
+    // An interview e-mail (not a stage update: a later one must not replace it).
+    kind: "interview_reminder",
+    templateName: "stage_update",
+    toEmail: c.email,
+    applicationId: r.applicationId,
+    idempotencyKey: `interview-moved:${r.id}`,
+    templateData: {
+      candidateName: c.name?.split(" ")[0] ?? undefined,
+      orgName: c.orgName,
+      jobTitle: c.jobTitle,
+      stageHeading: `Your L${r.level} interview is being moved`,
+      stageBody:
+        c.scheduledAt && c.scheduledAt.getTime() <= Date.now()
+          ? "We are sorry — your interviewer could not join at the booked time, and you were left waiting. That should not have happened. We will send you new times shortly."
+          : "We are sorry — your interviewer cannot make the booked time, so this interview will not go ahead as planned. Please do not wait in the meeting. We will send you new times shortly.",
+    },
+  });
+}
 
 export const markInterviewOutcome = createServerFn({ method: "POST" })
-  .middleware([requirePanel])
+  .middleware([requirePanel, requireCapability("recruiting.interviews")])
   .validator((data: unknown) => OutcomeInput.parse(data))
   .handler(async ({ data, context }) =>
     markInterviewOutcomeCore(
@@ -860,7 +981,7 @@ export const interviewerUnavailableCore = createServerOnlyFn(
 );
 
 export const interviewerUnavailable = createServerFn({ method: "POST" })
-  .middleware([requirePanel])
+  .middleware([requirePanel, requireCapability("recruiting.interviews")])
   .validator((data: unknown) => UnavailableInput.parse(data))
   .handler(async ({ data, context }) =>
     interviewerUnavailableCore(
@@ -1052,8 +1173,8 @@ export const scheduleInterviewCore = createServerOnlyFn(async function scheduleI
     }
   }
 
-  /* Confirmations: on a round a person booked, the candidate's invite waits
-   * until every panelist accepts, then asks the candidate to confirm. A time the
+  /* Confirmations: the candidate's invite waits until every panelist accepts;
+   * on a round a person booked it then asks the candidate to confirm. A time the
    * candidate picked is theirs already (interview-confirmations.server.ts). */
   const panelPeople = [
     ...(row.interviewerEmail ? [{ name: row.interviewer, email: row.interviewerEmail }] : []),
@@ -1061,7 +1182,10 @@ export const scheduleInterviewCore = createServerOnlyFn(async function scheduleI
   ];
   const confirmations = await import("./interview-confirmations.server");
   const picked = confirmations.candidatePicked(actor);
-  const holdInvite = !picked && panelPeople.length > 0;
+  // Held until every panelist has said yes — a time the candidate picked too: a
+  // time from the offer the panel accepted is released at once (below); an
+  // alternate they never saw waits for their yes, never for their silence.
+  const holdInvite = panelPeople.length > 0;
   let candidateToken: string | null = null;
   if (interviewId) {
     try {
@@ -1216,7 +1340,7 @@ export const scheduleInterviewCore = createServerOnlyFn(async function scheduleI
 });
 
 export const scheduleInterview = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("recruiting.interviews")])
   .validator((data: unknown) => ScheduleInput.parse(data))
   .handler(async ({ data, context }) =>
     scheduleInterviewCore({ orgId: context.orgId, actor: actorOf(context) }, data),
@@ -1238,7 +1362,7 @@ const AiScreenSaveInput = z.object({
  * failures of that stage bump, so it stays best-effort.
  */
 export const saveAiInterview = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("recruiting.interviews")])
   .validator((data: unknown) => AiScreenSaveInput.parse(data))
   .handler(async ({ data, context }) => {
     const [application] = await db

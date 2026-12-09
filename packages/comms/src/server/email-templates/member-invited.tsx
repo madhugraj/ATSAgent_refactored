@@ -42,13 +42,16 @@ const Email = ({
       need your decisions are all in one place.
     </p>
     <Section style={{ margin: "22px 0" }}>
-      <Button href={siteUrl} style={primaryButton}>
-        Sign in
+      <Button
+        href={email ? `${siteUrl}/?invite=${encodeURIComponent(email)}` : siteUrl}
+        style={primaryButton}
+      >
+        Get started
       </Button>
     </Section>
     <p style={detail}>
-      Sign in with {email ? <strong>{email}</strong> : "this email address"}; your role is applied
-      the first time you do.
+      Use {email ? <strong>{email}</strong> : "this email address"} — first time, create your
+      account with it; your role is applied when you join.
     </p>
   </EmailLayout>
 );

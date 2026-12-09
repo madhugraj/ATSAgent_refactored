@@ -472,6 +472,7 @@ async function notifySloAlert(
     target: s.target,
   });
 
+<<<<<<< refactor
   if (sloNotifier) {
     const notice: SloAlertNotice = {
       alertId,
@@ -487,6 +488,45 @@ async function notifySloAlert(
       channels.push(...(await sloNotifier(notice)));
     } catch (e) {
       log.warn("slo.alert.email_failed", { error: e instanceof Error ? e : String(e) });
+||||||| bca8574
+  if (process.env["SMTP_URL"]) {
+    const admins = await db.select({ email: platformAdmins.email }).from(platformAdmins);
+    const { sendTemplateEmail } = await import("@/lib/email-templates/send-email");
+    let sent = 0;
+    for (const a of admins) {
+      try {
+        await sendTemplateEmail("member_reminder", a.email, {
+          idempotencyKey: `slo-alert:${alertId}:${severity}:${a.email.toLowerCase()}`,
+          templateData: {
+            heading: `Service alert (${severity}): ${s.name}`.slice(0, 180),
+            message: `${s.name} is spending its error budget ${burn}× faster than allowed over the last ${windowMinutes >= 60 ? `${windowMinutes / 60} h` : `${windowMinutes} min`} (target ${(s.target * 100).toFixed(1)} % over ${s.windowDays} days). Check Service health and the request logs for the failing route group.`,
+            actionUrl: url,
+          },
+        });
+        sent++;
+      } catch (e) {
+        log.warn("slo.alert.email_failed", { error: e instanceof Error ? e : String(e) });
+      }
+=======
+  if ((await import("@/lib/email-templates/send-email")).emailTransportConfigured()) {
+    const admins = await db.select({ email: platformAdmins.email }).from(platformAdmins);
+    const { sendTemplateEmail } = await import("@/lib/email-templates/send-email");
+    let sent = 0;
+    for (const a of admins) {
+      try {
+        await sendTemplateEmail("member_reminder", a.email, {
+          idempotencyKey: `slo-alert:${alertId}:${severity}:${a.email.toLowerCase()}`,
+          templateData: {
+            heading: `Service alert (${severity}): ${s.name}`.slice(0, 180),
+            message: `${s.name} is spending its error budget ${burn}× faster than allowed over the last ${windowMinutes >= 60 ? `${windowMinutes / 60} h` : `${windowMinutes} min`} (target ${(s.target * 100).toFixed(1)} % over ${s.windowDays} days). Check Service health and the request logs for the failing route group.`,
+            actionUrl: url,
+          },
+        });
+        sent++;
+      } catch (e) {
+        log.warn("slo.alert.email_failed", { error: e instanceof Error ? e : String(e) });
+      }
+>>>>>>> live 60c03b7
     }
   }
 

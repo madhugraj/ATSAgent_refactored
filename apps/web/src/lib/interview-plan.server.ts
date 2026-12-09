@@ -1,13 +1,14 @@
+import { createHash } from "node:crypto";
 /**
  * Interview plans and round progress, server side. A role's plan is its saved
  * one, else the default built from its must-haves (src/lib/interview-plan.ts).
  * A round is complete when every interviewer on it has submitted a scorecard
  * (legacy scorecards without a round count as complete for their level).
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { db } from "../server/db";
-import { applications, evaluations, interviews, requisitions } from "@db/schema";
+import { applications, evaluations, interviews, panelAssessments, requisitions } from "@db/schema";
 import {
   defaultPlan,
   finalLevel,
@@ -18,10 +19,21 @@ import {
   type Verdict,
 } from "./interview-plan";
 
+/**
+ * A stamp of the plan as stored (pure): changes whenever the saved plan changes,
+ * so an editor holding an older copy cannot overwrite a newer one.
+ */
+export function planRev(plan: InterviewPlan | null): string {
+  return createHash("sha256")
+    .update(JSON.stringify(plan ?? null))
+    .digest("hex")
+    .slice(0, 16);
+}
+
 export async function planFor(
   orgId: string,
   requisitionId: string,
-): Promise<{ plan: InterviewPlan; saved: boolean }> {
+): Promise<{ plan: InterviewPlan; saved: boolean; rev: string }> {
   const [r] = await db
     .select({ plan: requisitions.interviewPlan, mustHave: requisitions.mustHaveSkills })
     .from(requisitions)
@@ -30,9 +42,9 @@ export async function planFor(
   if (!r) throw new Error("Requisition not found.");
   if (r.plan) {
     const parsed = InterviewPlanSchema.safeParse(r.plan);
-    if (parsed.success) return { plan: parsed.data, saved: true };
+    if (parsed.success) return { plan: parsed.data, saved: true, rev: planRev(parsed.data) };
   }
-  return { plan: defaultPlan(r.mustHave), saved: false };
+  return { plan: defaultPlan(r.mustHave), saved: false, rev: planRev(null) };
 }
 
 export async function savePlan(
@@ -187,6 +199,22 @@ export async function hiringDecisionBlocked(
   const p = await progressOf(orgId, applicationId);
   if (!p.rounds.some((r) => r.complete))
     return "No interview round is complete yet, so there is nothing to decide on.";
+  // A round's panel agent disagreed with the panel and the HR head has not yet
+  // reviewed it: the hiring decision waits for that review.
+  const [review] = await db
+    .select({ level: panelAssessments.level })
+    .from(panelAssessments)
+    .where(
+      and(
+        eq(panelAssessments.orgId, orgId),
+        eq(panelAssessments.applicationId, applicationId),
+        eq(panelAssessments.outcome, "disagree"),
+        isNull(panelAssessments.reviewDecision),
+      ),
+    )
+    .limit(1);
+  if (review)
+    return `On hold: the L${review.level} panel agent's view of the call disagrees with the panel and the HR head's panel review comes first. Debrief only; the hiring decision is asked for once the HR head goes with the panel.`;
   if (recommendation === "select" && !p.finalComplete) {
     const done = p.rounds.filter((r) => r.complete).map((r) => `L${r.level}`);
     return `Too early for a select: the role has ${p.finalLevel} interview round(s) and the final one (L${p.finalLevel}) is not complete (complete: ${done.join(", ") || "none"}). Debrief this round only; ask for the hiring decision after L${p.finalLevel}.`;

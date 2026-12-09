@@ -146,6 +146,8 @@ beforeAll(async () => {
     version: 1,
     status: "approved",
     purpose: "Build the product end to end",
+    responsibilities: "- Ship features across the stack",
+    mustHave: ["React", "Node.js"],
     fullText: "Full stack JD text",
   } as never);
   for (const [i, name] of ["Asha", "Bala", "Chitra"].entries()) {
@@ -365,9 +367,23 @@ describe("choosing the role", () => {
     expect(runs[0]!.subjectId).toBe(existingReq);
   });
 
-  test("a new role is drafted as the person and handed to the Requisition agent", async () => {
+  test("a new role is drafted as the person; the Requisition agent waits for the confirmed hiring plan", async () => {
     const conv = await confirming();
     const { requisitionId } = await desk.createNewRole(conv, recruiter);
+    // Nothing goes for approval while the person is still editing the hiring plan.
+    expect(await runsOf(conv.id)).toHaveLength(0);
+    expect(await desk.startStage(await reload(conv.id), recruiter)).toBeNull();
+    expect(await runsOf(conv.id)).toHaveLength(0);
+    // Confirming saves the plan as the role's own, is audited, and starts the agent once.
+    await desk.confirmHiringPlan(await reload(conv.id), recruiter);
+    const [{ planFor }] = [await import("../apps/web/src/lib/interview-plan.server")];
+    expect((await planFor(orgId, requisitionId)).saved).toBe(true);
+    const [confirmed] = await db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, "desk.hiring_plan_confirmed")));
+    expect(confirmed?.entityId).toBe(requisitionId);
+    await desk.confirmHiringPlan(await reload(conv.id), recruiter);
     const [req] = await db.select().from(requisitions).where(eq(requisitions.id, requisitionId));
     expect(req).toMatchObject({
       status: "draft",
@@ -392,6 +408,7 @@ describe("choosing the role", () => {
       .set({ slots: { ...complete, budgetLpaMax: 85, bandLpaMin: 70, bandLpaMax: 105 } as never })
       .where(eq(hiringConversations.id, conv.id));
     const { requisitionId } = await desk.createNewRole(await reload(conv.id), recruiter);
+    await desk.confirmHiringPlan(await reload(conv.id), recruiter);
     const [req] = await db.select().from(requisitions).where(eq(requisitions.id, requisitionId));
     expect(Number(req!.budgetCtc)).toBe(8_500_000);
     expect(Number(req!.ctcBandMin)).toBe(7_000_000);
@@ -402,6 +419,47 @@ describe("choosing the role", () => {
     expect(runs[0]!.goal).toMatch(/chose to open this new requisition — complete it/);
   });
 
+  test("confirming an out-of-date view of the plan is refused; pressing again changes nothing", async () => {
+    const conv = await confirming();
+    const { requisitionId } = await desk.createNewRole(conv, recruiter);
+    const { planFor, savePlan } = await import("../apps/web/src/lib/interview-plan.server");
+    const seen = await planFor(orgId, requisitionId);
+    // Someone saves a one-round plan in another window after this card loaded.
+    await savePlan(orgId, requisitionId, { ...seen.plan, rounds: seen.plan.rounds.slice(0, 1) });
+    await expect(
+      desk.confirmHiringPlan(await reload(conv.id), recruiter, seen.rev),
+    ).rejects.toThrow(/changed since this card loaded/);
+    expect(await runsOf(conv.id)).toHaveLength(0);
+    const latest = await planFor(orgId, requisitionId);
+    expect(latest.rev).not.toBe(seen.rev);
+    await desk.confirmHiringPlan(await reload(conv.id), recruiter, latest.rev);
+    expect(await runsOf(conv.id)).toHaveLength(1);
+    // A second press (an older card) is a no-op and says so; the plan is untouched.
+    expect(await desk.confirmHiringPlan(await reload(conv.id), recruiter, seen.rev)).toMatchObject({
+      alreadyConfirmed: true,
+    });
+    expect((await planFor(orgId, requisitionId)).plan.rounds).toHaveLength(1);
+    expect(await runsOf(conv.id)).toHaveLength(1);
+  });
+
+  test("typing 'ask the hiring manager what this role needs' goes through the live agent check", async () => {
+    const conv = await confirming();
+    await desk.createNewRole(conv, recruiter);
+    // The model's reply claims it is off; the system checks and answers for itself.
+    deskScript.push({
+      command: { type: "interview_hiring_manager" },
+      reply: "The Role expert interview agent is switched off.",
+    });
+    await desk.handleUserMessage(
+      await reload(conv.id),
+      recruiter,
+      "Ask the hiring manager what this role needs",
+    );
+    const last = (await messages(conv.id)).at(-1)!.body;
+    // The system's own message (the agent is not on in this organisation), not the model's.
+    expect(last).toMatch(/Role expert interview agent is switched off, so I can't continue/);
+  });
+
   test("a switched-off agent is reported in the thread, not silently queued", async () => {
     await db
       .update(agentPolicies)
@@ -409,11 +467,12 @@ describe("choosing the role", () => {
       .where(and(eq(agentPolicies.orgId, orgId), eq(agentPolicies.agentType, "requisition")));
     const conv = await confirming();
     await desk.createNewRole(conv, recruiter);
+    await desk.confirmHiringPlan(await reload(conv.id), recruiter);
     expect(await runsOf(conv.id)).toHaveLength(0);
     expect((await messages(conv.id)).at(-1)!.body).toMatch(/switched off/);
   });
 
-  test("reusing an approved JD files it as approved when the new role is approved", async () => {
+  test("reusing an approved JD files it for the department head's review when the new role is approved", async () => {
     const conv = await confirming();
     const { requisitionId } = await desk.createNewRole(conv, recruiter, {
       reuseJdFrom: existingReq,
@@ -427,17 +486,18 @@ describe("choosing the role", () => {
       .select()
       .from(jobDescriptions)
       .where(eq(jobDescriptions.requisitionId, requisitionId));
-    expect(jd).toMatchObject({ status: "approved", purpose: "Build the product end to end" });
+    expect(jd).toMatchObject({ status: "pending_dh", purpose: "Build the product end to end" });
     const [audit] = await db
       .select()
       .from(auditLog)
       .where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, "jd.reused")));
     expect(audit?.actorUserId).toBe(recruiter);
-    const [ev] = await db
+    // Nobody approved it yet: no jd.approved for it.
+    const evs = await db
       .select()
       .from(agentEvents)
       .where(and(eq(agentEvents.orgId, orgId), eq(agentEvents.type, "jd.approved")));
-    expect(ev?.subjectId).toBe(jd!.id);
+    expect(evs.some((e) => e.subjectId === jd!.id)).toBe(false);
     // Idempotent.
     expect(await desk.reuseJdIfChosen(orgId, requisitionId)).toBe(true);
     expect(
@@ -496,6 +556,52 @@ describe("runs post to their thread", () => {
   });
 });
 
+/* ------------------------------------------------- busy agent: queue, never drop */
+
+describe("an agent busy on the role", () => {
+  test("a request behind a run waiting on a person is queued, said honestly, and starts when it ends", async () => {
+    const first = await confirming();
+    await desk.continueWithRole(first, recruiter, existingReq);
+    const [parked] = (await runsOf(first.id)).filter((r) => r.agentType === "intake");
+    expect(parked).toBeDefined();
+    // The run now waits on a person's decision.
+    await db
+      .update(agentRuns)
+      .set({ status: "awaiting_human" })
+      .where(eq(agentRuns.id, parked!.id));
+    await db
+      .insert(agentTasks)
+      .values({ orgId, runId: parked!.id, kind: "clarification", title: "Which weights?" });
+
+    const second = await confirming();
+    await desk.continueWithRole(second, recruiter, existingReq);
+    expect((await runsOf(second.id)).filter((r) => r.agentType === "intake")).toHaveLength(0);
+    const said = (await messages(second.id)).at(-1)!;
+    expect(said.body).toContain('waiting on you for "Which weights?"');
+    expect(said.body).toContain("queued");
+    expect(said.body).not.toMatch(/I've asked/);
+    expect(said.card).toMatchObject({ type: "queued_work", state: "waiting", agentType: "intake" });
+
+    // Asking again does not stack a second queued request.
+    await desk.continueWithRole(await reload(second.id), recruiter, existingReq);
+    const queued = (await messages(second.id)).filter(
+      (m) => (m.card as { type?: string } | null)?.type === "queued_work",
+    );
+    expect(queued).toHaveLength(1);
+
+    // Still busy: draining starts nothing.
+    expect(await desk.drainQueuedWork(orgId)).toBe(0);
+    // The person decides; the run ends — the queued request starts.
+    await db.update(agentRuns).set({ status: "done" }).where(eq(agentRuns.id, parked!.id));
+    expect(await desk.drainQueuedWork(orgId)).toBe(1);
+    expect((await runsOf(second.id)).filter((r) => r.agentType === "intake")).toHaveLength(1);
+    const after = await messages(second.id);
+    expect((after.find((m) => m.id === said.id)!.card as { state: string }).state).toBe("started");
+    expect(after.at(-1)!.body).toMatch(/Intake & matching agent/);
+    expect(await desk.drainQueuedWork(orgId)).toBe(0); // started once, not again
+  });
+});
+
 /* -------------------------------------------------------------- screening */
 
 describe("talk to the first N", () => {
@@ -506,12 +612,34 @@ describe("talk to the first N", () => {
     await runAgentTick({ orgId });
     deskScript.push({ command: { type: "screen", top: 2 } });
     await desk.handleUserMessage(await reload(conv.id), recruiter, "talk to the first 2");
-    const screening = (await runsOf(conv.id)).find((r) => r.agentType === "screening");
-    expect(screening).toBeDefined();
-    expect(screening!.goal).toContain(apps[1]!); // Bala, rank 1
-    expect(screening!.goal).toContain(apps[2]!); // Chitra, rank 2
-    expect(screening!.goal).not.toContain(apps[0]!);
+    // One run per picked candidate, each scoped to its application.
+    const screening = (await runsOf(conv.id)).filter((r) => r.agentType === "screening");
+    const goals = screening.map((r) => r.goal).join("\n");
+    expect(screening).toHaveLength(2);
+    expect(goals).toContain(apps[1]!); // Bala, rank 1
+    expect(goals).toContain(apps[2]!); // Chitra, rank 2
+    expect(goals).not.toContain(apps[0]!);
     expect((await messages(conv.id)).at(-1)!.body).toMatch(/Bala, Chitra/);
+  });
+
+  test("a later pick starts while an earlier Screening run is still active; a re-pick does not stack", async () => {
+    const conv = await confirming();
+    await desk.continueWithRole(conv, recruiter, existingReq);
+    agentScript.push(say("Ranked."));
+    await runAgentTick({ orgId });
+    deskScript.push({ command: { type: "screen", ranks: [1] } });
+    await desk.handleUserMessage(await reload(conv.id), recruiter, "screen 1");
+    // The first run is still active (not ticked) when the person picks again.
+    deskScript.push({ command: { type: "screen", ranks: [2] } });
+    await desk.handleUserMessage(await reload(conv.id), recruiter, "screen 2");
+    let screening = (await runsOf(conv.id)).filter((r) => r.agentType === "screening");
+    expect(screening).toHaveLength(2);
+    expect(screening.map((r) => r.goal).join("\n")).toContain(apps[2]!); // Chitra
+    expect((await messages(conv.id)).at(-1)!.body).not.toMatch(/already working/);
+    deskScript.push({ command: { type: "screen", ranks: [2] } });
+    await desk.handleUserMessage(await reload(conv.id), recruiter, "screen 2 again");
+    screening = (await runsOf(conv.id)).filter((r) => r.agentType === "screening");
+    expect(screening).toHaveLength(2);
   });
 
   test("candidates of another role are refused", async () => {
@@ -1022,6 +1150,36 @@ describe("delegating to the market, and showing the desk's thinking", () => {
       "hiring manager",
     ]);
     expect(card.next).toMatch(/experience/);
+  });
+
+  test("an estimate without live sources cites nothing; research shows no empty 'how I read that'", async () => {
+    // Reasoning text is stripped of links, bare URLs and markdown citations.
+    expect(
+      desk.withoutLinks(
+        "Openings ask for Java.\n\n* [Jobs - Cutshort](https://cutshort.io/x)\nSee https://x.y/z and [Naukri](https://naukri.com) data.",
+      ),
+    ).toBe("Openings ask for Java.\n\nSee and Naukri data.");
+    const conv = await newConversation();
+    await db
+      .update(hiringConversations)
+      .set({ slots: { roleTitle: "Backend Engineer", location: "Chennai" } as never })
+      .where(eq(hiringConversations.id, conv.id));
+    researchResult = {
+      ok: true,
+      data: {
+        ...proposal,
+        reasoning: "Market wants Java.\n* [Indeed](https://www.indeed.com/)",
+      },
+      grounded: false,
+      usage: null,
+    };
+    await desk.researchRole(await reload(conv.id), ["skills"]);
+    const card = (await messages(conv.id)).at(-1)!.card as Record<string, unknown>;
+    const p = card["proposal"] as typeof proposal;
+    expect(card["grounded"]).toBe(false);
+    expect(p.sources).toEqual([]);
+    expect(p.reasoning).toBe("Market wants Java.");
+    expect(card["why"]).toBeUndefined();
   });
 
   test("'as per market' researches; 'ok' applies the proposal and moves on", async () => {
