@@ -1,4 +1,4 @@
-# `services/_template` — the shared Python service scaffold
+# `services/analytics-ml` — Phase 9b analytics shadow (from the shared scaffold)
 
 Phase 9 of the refactor ([plan §9](../../docs/refactor/02-implementation-plan.md)) adds Python
 services **next to** the TypeScript app, not instead of it. TS keeps auth, tenancy
@@ -59,8 +59,8 @@ Dockerfile           uv base, non-root user, EXPOSE 8080, /healthz healthcheck
 (comma-separated list) with a constant-time compare and a generic 401. The env list is the
 per-service _bootstrap_; the durable store is the TS `encryptSecret` credential store, tokens
 are **rotated per service** there (through `writeAudit`), and the new list is pushed to the
-service at deploy. An empty `SERVICE_TOKENS` fails closed. The TS side uses the same env name
-(`apps/web/src/routes/api/internal/ai.ts`), so one token works in both directions of a pair.
+service at deploy. An empty `SERVICE_TOKENS` fails closed. A TS caller presents
+the `analytics-ml` row of `service_tokens` (`serviceTokenFor`), its own per-service credential.
 
 ## The AI callback
 

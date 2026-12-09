@@ -33,7 +33,7 @@ jobs:
       - name: Sync, lint, type-check and test each service
         run: |
           set -euo pipefail
-          for svc in _template parser matching-ml; do
+          for svc in _template parser matching-ml analytics-ml; do
             echo "::group::services/$svc"
             (cd "services/$svc" && uv sync --locked && uv run ruff check app tests \
               && uv run mypy app && uv run pytest -q)
