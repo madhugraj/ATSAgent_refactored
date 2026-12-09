@@ -5,7 +5,7 @@
  * or written through any client-facing surface — only this module and the
  * requireOrg-gated server functions in integrations.functions.ts reach it.
  */
-import { env } from "../server/env";
+import { env } from "@ats/config/server";
 
 // SHIM: remove in Phase 8 — the generic credential store moved to
 // @ats/org/server (Phase 4, map §4 L2); this re-export keeps the provider

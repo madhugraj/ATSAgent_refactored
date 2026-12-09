@@ -5,7 +5,7 @@
  * rejects. Decisions are recorded (audited, and as training feedback when the
  * organisation consented) — they never contact anyone. Org-scoped throughout.
  */
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -20,7 +20,7 @@ import {
   type MatchKnockout,
   type MatchRequirement,
 } from "@db/schema";
-import { db } from "@ats/db/server"; // specifier (not the shim file) so the client import-protection mock covers it
+import { db } from "../server/db";
 import { assertRole, requireOrg, type AppRole } from "./auth.middleware";
 import { requireCapability } from "./capabilities.server";
 import { evaluateRanking, type EvaluationResult } from "./shortlist-eval";
@@ -67,7 +67,7 @@ export const EMPTY_FUNNEL: MatchFunnel = {
   best: null,
 };
 
-export async function matchFunnels(
+export const matchFunnels = createServerOnlyFn(async function matchFunnels(
   orgId: string,
   requisitionIds: string[],
 ): Promise<Map<string, MatchFunnel>> {
@@ -103,7 +103,7 @@ export async function matchFunnels(
     )
     .groupBy(profileMatchScores.requisitionId);
   return new Map(rows.map(({ requisitionId, ...f }) => [requisitionId, f]));
-}
+});
 
 export type RankedRequisition = {
   id: string;
@@ -182,7 +182,7 @@ export type ShortlistRow = {
  * and the intake agent's read-only get_ranked_shortlist tool. The caller has
  * already checked the requisition belongs to the organisation.
  */
-export async function loadShortlist(
+export const loadShortlist = createServerOnlyFn(async function loadShortlist(
   orgId: string,
   requisitionId: string,
   filter: "all" | "shortlisted" | "rejected" | "open" = "all",
@@ -295,7 +295,7 @@ export async function loadShortlist(
       (await matchFunnels(orgId, [requisitionId])).get(requisitionId) ??
       ({ ...EMPTY_FUNNEL, scanned: run?.poolSize ?? 0 } satisfies MatchFunnel),
   };
-}
+});
 
 export const getShortlistFn = createServerFn({ method: "POST" })
   .middleware([requireOrg, requireCapability("matching.shortlist")])

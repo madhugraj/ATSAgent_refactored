@@ -6,7 +6,7 @@
  * mirror it. Absence of a profile row means `full_pipeline` — every existing
  * tenant keeps today's behaviour without a migration of its own.
  */
-import { createMiddleware, createServerFn } from "@tanstack/react-start";
+import { createMiddleware, createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { and, eq, isNull } from "drizzle-orm";
 
 import {
@@ -16,7 +16,7 @@ import {
   type WorkflowProfileSettings,
 } from "./capabilities";
 import { requireOrg } from "./auth.middleware";
-import { db } from "@ats/db/server"; // specifier (not the shim file) so the client import-protection mock covers it
+import { db } from "../server/db";
 import {
   agentWorkflowGrants,
   agentWorkflows,
@@ -58,7 +58,11 @@ export function allCapabilities(): Capability[] {
 }
 
 /** Resolve (and cache) the tenant's workflow profile and capability set. */
-export async function profileOf(orgId: string): Promise<ResolvedProfile> {
+// createServerOnlyFn: requireCapability puts this module in the client graph
+// (server-fn .middleware arrays), so the db read must be stripped there (sync #78 B1).
+export const profileOf = createServerOnlyFn(async function profileOf(
+  orgId: string,
+): Promise<ResolvedProfile> {
   const hit = cache.get(orgId);
   if (hit && Date.now() - hit.at < CAPABILITY_CACHE_MS) return hit.value;
   const [row] = await db
@@ -128,7 +132,7 @@ export async function profileOf(orgId: string): Promise<ResolvedProfile> {
   }
   cache.set(orgId, { at: Date.now(), value });
   return value;
-}
+});
 
 /**
  * Whether the organisation works through its granted workflows only: no free

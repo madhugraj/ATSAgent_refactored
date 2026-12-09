@@ -17,7 +17,7 @@ import { and, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "../server/db";
 import { candidates, emailOutbox, organizations } from "@db/schema";
 import { writeAudit } from "../server/audit";
-import { env } from "../server/env";
+import { env } from "@ats/config/server";
 
 export const OUTREACH = {
   /** At most one invitation or introduction per person in this many days, any role. */

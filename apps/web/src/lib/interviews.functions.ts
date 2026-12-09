@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-import { db } from "@ats/db/server"; // specifier (not the shim file) so the client import-protection mock covers it
+import { db } from "../server/db";
 import {
   aiInterviews,
   applications,
@@ -731,7 +731,7 @@ export const markInterviewOutcomeCore = createServerOnlyFn(async function markIn
  * side — the interviewer could not make it, or it was called off — the
  * candidate is told at once, with an apology, so nobody waits in an empty call.
  */
-export async function recordMissedRound(
+export const recordMissedRound = createServerOnlyFn(async function recordMissedRound(
   orgId: string,
   r: {
     id: string;
@@ -805,10 +805,10 @@ export async function recordMissedRound(
   } catch {
     /* the thread is a courtesy; the audit trail has the record */
   }
-}
+});
 
 /** The candidate is told the round is moving, with an apology; new times follow. */
-async function apologiseToCandidate(
+const apologiseToCandidate = createServerOnlyFn(async function apologiseToCandidate(
   orgId: string,
   r: { id: string; level: number; applicationId: string },
 ): Promise<void> {
@@ -851,7 +851,7 @@ async function apologiseToCandidate(
           : "We are sorry — your interviewer cannot make the booked time, so this interview will not go ahead as planned. Please do not wait in the meeting. We will send you new times shortly.",
     },
   });
-}
+});
 
 export const markInterviewOutcome = createServerFn({ method: "POST" })
   .middleware([requirePanel, requireCapability("recruiting.interviews")])

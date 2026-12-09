@@ -116,6 +116,13 @@ jobs:
         run: bun run agents:lock && git diff --exit-code scripts/agents.lock.json
       - name: Build (turbo)
         run: bunx turbo run build
+      # No server code in the browser bundle (sync #78 review B1): the env
+      # schema's top-level parse throws at chunk load in a browser.
+      - name: Client bundle has no server code
+        run: |
+          if grep -rlE "Invalid server environment|DATABASE_URL|SECRET_ENCRYPTION_KEY|node:crypto" apps/web/.output/public; then
+            echo "::error::server code in the client bundle (files above)"; exit 1
+          fi
 
       # The prod image copies only .output — no node_modules — so the worker
       # bundles must boot on their own (phase-2 review B1). Copy them into

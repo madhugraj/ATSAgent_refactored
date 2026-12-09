@@ -25,7 +25,7 @@ import {
   requisitions,
   sourceIntegrations,
 } from "@db/schema";
-import { env } from "../server/env";
+import { env } from "@ats/config/server";
 import { writeAudit } from "../server/audit";
 
 export const SLOT_OFFER = {
