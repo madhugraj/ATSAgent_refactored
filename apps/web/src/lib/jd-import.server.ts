@@ -548,13 +548,16 @@ export async function createFromProfile(
 /**
  * Seed a variant's pipeline from its twin, once, additively (§4.3). Candidates
  * whose portal terms limit them to their original role ('role_only'), merged
- * records and closed-out applications are never copied.
+ * records and closed-out applications are never copied. The insert goes
+ * through addApplicationsCore (stage-writers §11, N1): entry stage "sourced",
+ * org-verified requisition and candidates, duplicates skipped.
  */
 export async function seedFromTwin(
-  orgId: string,
+  actor: LifecycleActor,
   fromRequisitionId: string,
   toRequisitionId: string,
 ): Promise<number> {
+  const orgId = actor.orgId;
   await assertRequisitionInOrg(fromRequisitionId, orgId);
   await assertRequisitionInOrg(toRequisitionId, orgId);
   const rows = await db
@@ -572,20 +575,14 @@ export async function seedFromTwin(
       ),
     );
   if (!rows.length) return 0;
-  const inserted = await db
-    .insert(applications)
-    .values(
-      rows.map((r) => ({
-        orgId,
-        requisitionId: toRequisitionId,
-        candidateId: r.candidateId,
-        stage: "sourced" as const,
-        source: "seeded",
-      })),
-    )
-    .onConflictDoNothing()
-    .returning({ id: applications.id });
-  return inserted.length;
+  const { addApplicationsCore } = await import("./pipeline.server");
+  const { added } = await addApplicationsCore(actor, {
+    requisitionId: toRequisitionId,
+    candidateIds: rows.map((r) => r.candidateId),
+    source: "seeded",
+    entryStage: "sourced",
+  });
+  return added;
 }
 
 /* --------------------------------------------------------- import items */
@@ -745,7 +742,7 @@ export async function decideImportItemCore(
       const made = await createFromProfile(actor, item.profileId, text);
       const seeded =
         input.verdict === "variant"
-          ? await seedFromTwin(actor.orgId, item.matchRequisitionId, made.requisitionId)
+          ? await seedFromTwin(actor, item.matchRequisitionId, made.requisitionId)
           : undefined;
       await db
         .update(jdImportItems)
