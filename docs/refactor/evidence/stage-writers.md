@@ -75,7 +75,7 @@ regexes miss `values(<expression>)` inserts, so these are new and unguarded:
     `source: "seeded"`, `onConflictDoNothing`, no journal, no `assertReusable`. Replaces:
     `addApplicationsCore({ entryStage: "sourced" })`. Risk: the reuse guard starts applying to
     seeded candidates (decide `skipReusable`); the `{added, alreadyInPipeline}` shape replaces the
-    inserted-row count. One PR; if the sync lands first, list it with `TODO(phase5)`.
+    inserted-row count. One PR; if the sync lands first, list it with `TODO(phase5)`. **Re-pointed (#90):** `entryStage: "sourced"` (seeded → sourced, same pattern as createCandidate), never `skipReusable` (role_only is filtered before the core); `jd-import.server.ts` is on `pipeline-privilege-audit.test.ts`'s entryStage-only allowlist.
 12. **`shortlist.functions.ts`** (matching, profile-match "add to role") — `insert(applications)`
     with no stage (DB default `applied`), `source: "profile_match"`, **no `assertReusable`**.
     Replaces: `addApplicationsCore`. Risk: closes a retention gap (a role_only CV can be attached
