@@ -556,7 +556,6 @@ const MIN_STAGE_SCAN_FILES = 300;
 const KNOWN_STAGE_WRITERS = [
   "pipeline.server.ts",
   "stage-events.server.ts",
-  "matching.functions.ts",
   "interviews.functions.ts",
   "lifecycle.functions.ts",
   // TODO(phase5): N1 — JD re-import seeds candidates at "sourced" with a bulk
