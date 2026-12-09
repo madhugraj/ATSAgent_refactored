@@ -1,3 +1,4 @@
+import "../server/candidates/identity-effects.server"; // registers the intake identity port
 /**
  * Public job-application intake — createServerFn wrappers (map §11 ruling 2
  * precedent): the cores live in @ats/distribution/server

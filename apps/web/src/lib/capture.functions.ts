@@ -6,7 +6,7 @@ import { desc, eq } from "drizzle-orm";
 import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 
 import { db } from "../server/db";
-import { env } from "../server/env";
+import { env } from "@ats/config/server";
 import { captureEvents, organizations } from "@db/schema";
 import { requireOrg, requireRole } from "./auth.middleware";
 import { distributionTokenOf } from "./capture.server";

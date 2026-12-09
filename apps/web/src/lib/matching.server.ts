@@ -46,6 +46,12 @@ export type CandidateInputShape = {
   experienceYears: number;
   education?: string | null | undefined;
   resumeText?: string | null | undefined;
+  /**
+   * Work history already parsed from the CV and stored on the candidate. When
+   * present the scorer reuses it instead of asking the model to extract it
+   * again — the longest part of the model's answer (2026-12-04 RCA).
+   */
+  employmentHistory?: EmploymentRow[] | null | undefined;
   linkedinUrl?: string | null | undefined;
   githubUrl?: string | null | undefined;
   websiteUrl?: string | null | undefined;
@@ -162,6 +168,10 @@ export function harvestProfileLinks(resumeText: string | null | undefined) {
  * a hiring risk as one years below — they cost more than the band budgeted.
  */
 export function experienceScore(years: number, min: number, max: number) {
+  // "7+ years" is stored as min 7 with no maximum (null, or 0 below the
+  // minimum): open-ended, so any number of years at or above it is in band.
+  // A 0–0 band is a real band (a fresher role) and stays as it is.
+  if (!Number.isFinite(max) || max < min) max = Infinity;
   if (years >= min && years <= max) return 100;
   if (years < min) return clamp(100 - (min - years) * 22);
   return clamp(100 - (years - max) * 22);
@@ -309,6 +319,10 @@ export async function scoreCandidate(opts: {
   aiConfig?: AiConfig;
 }): Promise<MatchResult> {
   const { jd, candidate, weights } = opts;
+  const storedHistory = (candidate.employmentHistory ?? []).filter(
+    (r) => r && (r.company || r.title),
+  );
+  const reuseHistory = storedHistory.length > 0;
 
   // The employer's approved profile (O2): what the organisation actually does,
   // so domain experience is judged against the employer's real world, not a
@@ -335,9 +349,11 @@ export async function scoreCandidate(opts: {
         ? "organisation_context is approved fact about the employer — weigh domain experience against it (a project or stack that looks unusual elsewhere may be standard there) and cite the matching line in the rationale when it changes your judgement. It never replaces the stated requirements.\n"
         : "") +
       "ALSO extract, never invent:\n" +
-      "• employment_history: every role as {company, title, start, end, level_hint}. Use YYYY-MM (or YYYY) for " +
-      "start/end; use null for end when the role is current. Omit a role entirely only if neither company nor title " +
-      "is stated. Keep chronological order.\n" +
+      (reuseHistory
+        ? "• employment_history is already parsed and given as candidate.employmentHistory — use it, do not return it.\n"
+        : "• employment_history: every role as {company, title, start, end, level_hint}. Use YYYY-MM (or YYYY) for " +
+          "start/end; use null for end when the role is current. Omit a role entirely only if neither company nor title " +
+          "is stated. Keep chronological order.\n") +
       "• skill_recency_years: how many years ago the JD's core must-have skills were last used in a role " +
       "(0 if used in the current role, null if it cannot be told).\n" +
       "• impact_score (0-100): reward quantified outcomes (metrics, %, scale, revenue/cost/latency/users), " +
@@ -374,7 +390,8 @@ export async function scoreCandidate(opts: {
       "(1-2 sentences).\n" +
       "Return ONLY JSON with keys: skills_score, education_score, matched_skills, missing_skills, " +
       "transferable_skills, risk_flags (short strings), rationale (3-4 sentences, cite evidence), " +
-      "employment_history, skill_recency_years, impact_score, innovation_score, impact_highlights, " +
+      (reuseHistory ? "" : "employment_history, ") +
+      "skill_recency_years, impact_score, innovation_score, impact_highlights, " +
       "innovation_signals, impact_rationale (2-3 sentences), suspected_prompt_injection (boolean), " +
       "experience_fit, experience_fit_reason, direction_fit, direction_fit_reason" +
       (opts.customDimensions?.length ? ", additional_scores" : "") +
@@ -412,7 +429,9 @@ export async function scoreCandidate(opts: {
 
   let signals: SocialSignal[] = [];
   let cached = false;
-  if (opts.includeSocial) {
+  // Social profiling only when it counts: a Social weight of 0 fetches nothing.
+  const socialOn = opts.includeSocial && opts.weights.social > 0;
+  if (socialOn) {
     if (candidate.cachedSocial?.length) {
       signals = candidate.cachedSocial;
       cached = true;
@@ -442,7 +461,9 @@ export async function scoreCandidate(opts: {
   const social = blendSocial(signals);
 
   /* 3 — Career history: AI extracts the roles, TypeScript does the maths. */
-  const history = (ai.data.employment_history ?? []).filter((r) => r && (r.company || r.title));
+  const history = reuseHistory
+    ? storedHistory
+    : (ai.data.employment_history ?? []).filter((r) => r && (r.company || r.title));
   const careerMetrics = computeCareerMetrics(history, {
     skillRecencyYears: ai.data.skill_recency_years ?? null,
   });
@@ -535,7 +556,7 @@ export async function scoreCandidate(opts: {
   );
   for (const b of otherHolds)
     riskFlags.push(`${b} — held at ai_screened; a person decides before any advance`);
-  if (opts.includeSocial && !signals.some((s) => s.status === "ok"))
+  if (socialOn && !signals.some((s) => s.status === "ok"))
     riskFlags.push("No verifiable public profile signal — social score defaulted to 0");
 
   // Phase 9b shadow (refactor plan): the Python matching-ml service sees the

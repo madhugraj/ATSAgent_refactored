@@ -1,10 +1,18 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { CV_PARSE_TIMEOUT_MS } from "./ai-timeouts";
 import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { db } from "../server/db";
-import { applications, matchScores, socialProfiles, sourceIntegrations } from "@db/schema";
+import {
+  applications,
+  matchScores,
+  requisitions,
+  socialProfiles,
+  sourceIntegrations,
+} from "@db/schema";
 import { requireIdentity, requireOrg } from "./auth.middleware";
+import { requireCapability } from "./capabilities.server";
 import { aiJson, INJECTION_RULES, untrusted, type AiConfig } from "./ai-gateway.server";
 import { normaliseAdvice, type WeightAdvice } from "./weight-advice";
 import {
@@ -113,7 +121,7 @@ export const generateJdCore = createServerOnlyFn(async function generateJdCore(
 });
 
 export const generateJd = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("matching.pool")])
   .validator((data: unknown) => JdInput.parse(data))
   .handler(async ({ data, context }) => generateJdCore(context.orgId, data));
 
@@ -124,31 +132,69 @@ const JdImportInput = z.object({
   title: z.string().optional().nullable(),
 });
 
+const ImportedJdSchema = z.object({
+  // Missing verdict counts as "not a JD": the gate must fail closed.
+  is_job_description: z.boolean().catch(false),
+  not_job_description_reason: z.string().catch(""),
+  detected_title: z.string().catch(""),
+  purpose: z.string().catch(""),
+  responsibilities: z.string().catch(""),
+  must_have: z.array(z.string()).catch([]),
+  good_to_have: z.array(z.string()).catch([]),
+  qualifications: z.string().catch(""),
+  success_factors: z.string().catch(""),
+  reporting_to: z.string().catch(""),
+  experience_min: z.coerce.number().catch(0),
+  experience_max: z.coerce.number().catch(0),
+  full_text: z.string().catch(""),
+});
+
+export type ImportedJd = z.infer<typeof ImportedJdSchema>;
+
 /**
  * Structure a recruiter's existing JD (pasted or extracted from PDF/DOCX) into the
  * same shape as an AI-drafted JD so scoring, must-have coverage and audit stay identical.
+ * Shared by the requisition page's import and the JD agent's import_jd_version.
  */
-export const importJd = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
-  .validator((data: unknown) => JdImportInput.parse(data))
-  .handler(async ({ data, context }) => {
-    const result = await aiJson<
-      GeneratedJd & { experience_min: number; experience_max: number; detected_title: string }
-    >({
-      orgId: context.orgId,
-      feature: "jd_import",
-      system:
-        "You are parsing an EXISTING job description supplied by a recruiter. Extract, never invent. " +
-        "Keep the original wording where possible; only normalise structure. " +
-        "Return ONLY JSON with keys: detected_title, purpose, responsibilities (markdown bullets), " +
-        "must_have (string array of concrete skills), good_to_have (string array), qualifications, " +
-        "success_factors, reporting_to, experience_min (number, 0 if absent), experience_max (number, 0 if absent), " +
-        "full_text (the JD cleaned up as markdown).",
-      prompt: JSON.stringify(data),
-    });
-    if (!result.ok) throw new Error(result.message);
-    return result.data;
+export const importJdCore = createServerOnlyFn(async function importJdCore(
+  orgId: string,
+  data: z.infer<typeof JdImportInput>,
+): Promise<ImportedJd> {
+  const result = await aiJson<ImportedJd>({
+    orgId,
+    feature: "jd_import",
+    system:
+      `${INJECTION_RULES}\n\n` +
+      "You are parsing an EXISTING job description supplied by a recruiter. Extract, never invent. " +
+      "First decide whether the document really is a job description for one role (a role's purpose, " +
+      "duties and requirements). Proposals, tenders, expressions of interest, company brochures, CVs, " +
+      "contracts and reports are NOT job descriptions: set is_job_description false, give a one-sentence " +
+      "not_job_description_reason naming what the document is, and leave the other fields empty. " +
+      "Keep the original wording where possible; only normalise structure. " +
+      "Return ONLY JSON with keys: is_job_description (boolean), not_job_description_reason, detected_title, purpose, responsibilities (markdown bullets), " +
+      "must_have (string array of concrete skills), good_to_have (string array), qualifications, " +
+      "success_factors, reporting_to, experience_min (number, 0 if absent), experience_max (number, 0 if absent), " +
+      "full_text (the JD text as given).",
+    prompt: JSON.stringify({
+      title: data.title ?? null,
+      job_description: untrusted("existing_job_description", data.jdText),
+    }),
+    schema: ImportedJdSchema,
   });
+  if (!result.ok) throw new Error(result.message);
+  if (result.data.is_job_description !== true) {
+    const why = (result.data.not_job_description_reason ?? "").trim();
+    throw new Error(
+      `This doesn't look like a job description${why ? ` — ${why.replace(/\.$/, "")}` : ""}. Upload the role's JD instead.`,
+    );
+  }
+  return result.data;
+});
+
+export const importJd = createServerFn({ method: "POST" })
+  .middleware([requireOrg, requireCapability("matching.pool")])
+  .validator((data: unknown) => JdImportInput.parse(data))
+  .handler(async ({ data, context }) => importJdCore(context.orgId, data));
 
 /* ------------------------------------------- JD-aware weight intelligence */
 
@@ -356,7 +402,7 @@ export const suggestWeightsCore = createServerOnlyFn(async function suggestWeigh
 });
 
 export const suggestWeights = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("matching.pool")])
   .validator((data: unknown) => WeightAdviceInput.parse(data))
   .handler(async ({ data, context }): Promise<WeightAdvice> =>
     suggestWeightsCore(context.orgId, data),
@@ -420,7 +466,7 @@ export const draftLinkedinPostCore = createServerOnlyFn(async function draftLink
 });
 
 export const draftLinkedinPost = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("matching.pool")])
   .validator((data: unknown) => PostInput.parse(data))
   .handler(async ({ data, context }) => draftLinkedinPostCore(context.orgId, data));
 
@@ -477,10 +523,32 @@ const MatchInput = z.object({
     social: z.number(),
   }),
   includeSocial: z.boolean().default(true),
+  /** The requisition whose own dimensions join the score; their text is read server-side. */
+  requisitionId: z.string().uuid().optional().nullable(),
+  /** Per-run weights for those dimensions, by key — numbers only, never labels or hints. */
+  customWeights: z.record(z.string(), z.number().min(0).max(100)).optional().nullable(),
 });
 
+/** The requisition's custom dimensions (tenant-scoped), with any per-run weight overrides. */
+async function customDimensionsFor(
+  orgId: string,
+  requisitionId: string | null | undefined,
+  overrides: Record<string, number> | null | undefined,
+) {
+  if (!requisitionId) return [];
+  const [r] = await db
+    .select({ customWeights: requisitions.customWeights })
+    .from(requisitions)
+    .where(and(eq(requisitions.id, requisitionId), eq(requisitions.orgId, orgId)))
+    .limit(1);
+  return (r?.customWeights ?? []).map((d) => ({
+    ...d,
+    weight: overrides?.[d.key] ?? d.weight,
+  }));
+}
+
 export const matchJdToCv = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("matching.pool")])
   .validator((data: unknown) => MatchInput.parse(data))
   .handler(async ({ data, context }) => {
     const { model: _model, ...wire } = await scoreCandidate({
@@ -488,6 +556,11 @@ export const matchJdToCv = createServerFn({ method: "POST" })
       jd: data.jd,
       candidate: data.candidate as never,
       weights: data.weights,
+      customDimensions: await customDimensionsFor(
+        context.orgId,
+        data.requisitionId,
+        data.customWeights,
+      ),
       includeSocial: data.includeSocial,
     });
     return wire;
@@ -499,6 +572,8 @@ const PipelineInput = z.object({
   jd: MatchInput.shape.jd,
   weights: MatchInput.shape.weights,
   includeSocial: z.boolean().default(true),
+  requisitionId: MatchInput.shape.requisitionId,
+  customWeights: MatchInput.shape.customWeights,
   /** Hard ceiling on parallel AI + provider calls so we never trip rate limits. */
   concurrency: z.number().min(1).max(6).default(3),
   rows: z
@@ -522,16 +597,22 @@ export type PipelineRowResult =
  * resume never kills the whole run.
  */
 export const matchPipeline = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("matching.pool")])
   .validator((data: unknown) => PipelineInput.parse(data))
-  .handler(async ({ data, context }): Promise<PipelineRowResult[]> =>
-    mapWithConcurrency(data.rows, data.concurrency, async (row) => {
+  .handler(async ({ data, context }): Promise<PipelineRowResult[]> => {
+    const customDimensions = await customDimensionsFor(
+      context.orgId,
+      data.requisitionId,
+      data.customWeights,
+    );
+    return mapWithConcurrency(data.rows, data.concurrency, async (row) => {
       try {
         const { model: _model, ...wire } = await scoreCandidate({
           orgId: context.orgId,
           jd: data.jd,
           candidate: row.candidate as never,
           weights: data.weights,
+          customDimensions,
           includeSocial: data.includeSocial,
         });
         return { applicationId: row.applicationId, ok: true as const, result: wire };
@@ -542,15 +623,15 @@ export const matchPipeline = createServerFn({ method: "POST" })
           message: e instanceof Error ? e.message : "Scoring failed",
         };
       }
-    }),
-  );
+    });
+  });
 
 /* --------------------------------------------------- resume text parsing */
 
 const ParseInput = z.object({ resumeText: z.string().min(20) });
 
 export const parseResume = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("matching.pool")])
   .validator((data: unknown) => ParseInput.parse(data))
   .handler(async ({ data, context }) => {
     const result = await aiJson<{
@@ -567,10 +648,17 @@ export const parseResume = createServerFn({ method: "POST" })
     }>({
       orgId: context.orgId,
       feature: "resume_parse",
+      timeoutMs: CV_PARSE_TIMEOUT_MS,
       system:
         "Extract structured candidate data from a resume. Return ONLY JSON with keys: full_name, email, phone, " +
         "location, experience_years (number), education, skills (string array), linkedin_url, github_url, website_url. " +
-        "Use null when a field is genuinely absent. Never invent values.",
+        "education: every degree or diploma the resume states, each with degree, field, institution and year where " +
+        "given, joined into one string with '; '. Read the whole resume before answering — an EDUCATION section is " +
+        "usually near the end. Use null for education ONLY when the resume states no degree, diploma or certification " +
+        "at all. location: the city (with state or country) the candidate is based in, kept short — never a full " +
+        "street address. Prefer an explicit address or contact-city line; otherwise use the city of the newest " +
+        "employer or, failing that, of their most recent institution. Return null only when the resume names no city " +
+        "anywhere. Use null when a field is genuinely absent. Never invent values.",
       prompt: data.resumeText.slice(0, 20000),
     });
     if (!result.ok) throw new Error(result.message);
@@ -588,7 +676,7 @@ const AiInterviewInput = z.object({
 });
 
 export const runAiScreening = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("matching.pool")])
   .validator((data: unknown) => AiInterviewInput.parse(data))
   .handler(async ({ data, context }) => {
     const result = await aiJson<{
@@ -614,7 +702,7 @@ export const runAiScreening = createServerFn({ method: "POST" })
 
 /** Enabled naukri/indeed boards for the caller's org, for the import picker. */
 export const listEnabledJobBoards = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("matching.pool")])
   .handler(async ({ context }) => {
     return db
       .select({
@@ -683,7 +771,7 @@ const PersistInput = z.object({
  * shortlisted promotion. Single-score and bulk-pipeline runs share this.
  */
 export const persistMatchResult = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("matching.pool")])
   .validator((data: unknown) => PersistInput.parse(data))
   .handler(async ({ data, context }) => {
     const [application] = await db
@@ -794,7 +882,7 @@ export const persistMatchResult = createServerFn({ method: "POST" })
 
 /** Record the recruiter's verdict over the AI recommendation, with a reason. */
 export const saveRecruiterOverride = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("matching.pool")])
   .validator((data: unknown) =>
     z
       .object({

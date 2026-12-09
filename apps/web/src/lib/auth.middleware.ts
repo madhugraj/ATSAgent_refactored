@@ -14,7 +14,7 @@
  * server-fn compiler must introspect these `.middleware([...])` chains, so
  * the path and export surface must not change.
  */
-import { createMiddleware } from "@tanstack/react-start";
+import { createMiddleware, createServerOnlyFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { and, eq } from "drizzle-orm";
 
@@ -113,6 +113,24 @@ export const requireOrgOwner = createMiddleware({ type: "function" })
     if (!org.isOwner) throw new Error("Only an organisation owner can do this.");
     return next({ context: { ...context, ...org } });
   });
+
+/** Whether these verified claims belong to a platform super user (same rule as requirePlatformAdmin). */
+// createServerOnlyFn: this module is kept real in the client build (the
+// compiler reads its .middleware([...]) arrays), so a plain top-level db read
+// would drag @ats/db + the env schema into the browser bundle (sync #78 B1).
+export const isPlatformAdminClaims = createServerOnlyFn(async function isPlatformAdminClaims(
+  claims: unknown,
+): Promise<boolean> {
+  const c = (claims ?? {}) as Record<string, unknown>;
+  const email = typeof c["email"] === "string" ? c["email"].toLowerCase() : undefined;
+  if (!email || !emailVerified(c)) return false;
+  const [row] = await db
+    .select({ id: platformAdmins.id })
+    .from(platformAdmins)
+    .where(eq(platformAdmins.email, email))
+    .limit(1);
+  return !!row;
+});
 
 /** Authn + platform super-user allowlist (keyed by verified email, case-insensitive). */
 export const requirePlatformAdmin = createMiddleware({ type: "function" })

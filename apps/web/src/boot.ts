@@ -23,6 +23,7 @@ import { platformAdmins } from "@db/schema";
 import { registerDistributionDomainEvents } from "@ats/distribution/server";
 import { registerDeskThreadEffects } from "@ats/desk-core/server";
 import { registerAppAgentPort } from "./agent-port.server";
+import "./server/candidates/identity-effects.server";
 import { afterSubjectsDeleted, cancelRun } from "./server/agents/runtime.server";
 
 // Load-once assertion for the platform packages (map §5 rule 10): importing
@@ -35,7 +36,7 @@ import "@ats/observability/server";
 
 import { enqueueEmail, formatInOrgTZ, getOrgEmailSettings } from "@ats/comms/server";
 import { localInboxHandler } from "./lib/local-inbox.server";
-import { sendTemplateEmail } from "@ats/comms/server";
+import { emailTransportConfigured, sendTemplateEmail } from "@ats/comms/server";
 import { db } from "./server/db";
 import { kickAgents } from "./server/agents/orchestrator.server";
 
@@ -64,7 +65,7 @@ setAgentAlertMailer({ enqueueEmail, getOrgEmailSettings, formatInOrgTZ });
 // idempotency key; awaited, as before. The returned channels land in the
 // alert's audit row; a failed send logs and leaves the e-mail channel out.
 setSloNotifier(async (notice) => {
-  if (!process.env["SMTP_URL"]) return [];
+  if (!emailTransportConfigured()) return [];
   const admins = await db.select({ email: platformAdmins.email }).from(platformAdmins);
   let sent = 0;
   for (const a of admins) {
@@ -100,6 +101,8 @@ registerDeskThreadEffects({ cancelRun, afterSubjectsDeleted });
 // same order. apps/web/src/lib/org-profile.server.ts registers the same pair
 // at load so direct shim imports (tests, server-fn wrappers) are wired too.
 registerAppAgentPort();
+// Candidate intake's identity resolution + CV versions (live 60c03b7) still
+// live in the app; identity-effects.server (imported above) registers them.
 
 // Distribution's domain-event subscribers (map §5, runbook §2 distribution
 // item 1): advanceRequisitionCore's close branch emits requisition.closed

@@ -12,7 +12,7 @@
  * architecture (master data), which marks it established.
  */
 
-export type DomainKey = "tech" | "healthcare" | "manufacturing" | "bfsi";
+export type DomainKey = "tech" | "healthcare" | "manufacturing" | "bfsi" | "general";
 type FamilySeed = { name: string; color: string; match: RegExp };
 type RoleSeed = {
   id: string;
@@ -91,6 +91,63 @@ const CLIENT_DELIVERY: FamilySeed = {
 };
 
 const PACKS: Record<DomainKey, DomainPack> = {
+  general: {
+    // Staffing firms and other multi-industry hirers: no seed roles — every role
+    // is learned from the organisation's own requisitions.
+    key: "general",
+    name: "Multi-industry",
+    families: [
+      {
+        name: "AI & software",
+        color: "#c06cff",
+        match:
+          /\b(ai|machine learning|llm|genai|generative|software|python|java|cloud|kubernetes|devops|data scien|mlops|gpu)/,
+      },
+      {
+        name: "Networks & infrastructure",
+        color: "#6c8cff",
+        match:
+          /\b(network|noc|ip|mpls|bgp|ospf|routing|switching|cisco|juniper|firewall|telecom|infrastructure|data ?cent(er|re)|server|monitoring)/,
+      },
+      {
+        name: "Engineering & maintenance",
+        color: "#f6ad55",
+        match:
+          /\b(mechanical|electrical|civil|maintenance|o&m|hvac|plc|scada|autocad|commissioning|installation|troubleshoot|technician|field service)/,
+      },
+      {
+        name: "Agriculture & landscape",
+        color: "#68d391",
+        match:
+          /\b(agri|agronom|horticult|landscap|irrigation|soil|plant|turf|crop|forestry|botan|nursery|pest)/,
+      },
+      {
+        name: "Warehouse & logistics",
+        color: "#4fd1c5",
+        match:
+          /\b(warehouse|inventory|logistic|supply chain|wms|forklift|dispatch|procurement|stock|fulfil|shipping)/,
+      },
+      {
+        name: "Sales & growth",
+        color: "#f687b3",
+        match:
+          /\b(sales|business development|account management|seller|e-?commerce|crm|marketing|negotiat|lead generation|retail)/,
+      },
+      {
+        name: "Leadership & delivery",
+        color: "#fbd38d",
+        match:
+          /\b(leadership|stakeholder|programme|program management|project management|team lead|people management|budget|contract management|strategy)/,
+      },
+      {
+        name: "Languages",
+        color: "#90cdf4",
+        match:
+          /\b(english|german|french|arabic|spanish|italian|greek|polish|dutch|portuguese|mandarin|chinese|hindi|russian|turkish)\b/,
+      },
+    ],
+    roles: [],
+  },
   tech: {
     key: "tech",
     name: "Technology",
@@ -357,6 +414,9 @@ export function domainOf(industry: string | null | undefined): DomainKey {
   )
     return "manufacturing";
   if (/(bank|financ|insurance|bfsi|fintech|lending|nbfc)/.test(s)) return "bfsi";
+  // Staffing and recruitment firms hire for their clients across industries.
+  if (/(staffing|recruit|manpower|outsourc|executive search|placement|multi.?industry)/.test(s))
+    return "general";
   return "tech";
 }
 
@@ -378,6 +438,8 @@ export type OrgRole = {
   demand: number;
   supply: number;
   source: "seed" | "learned";
+  /** Skills are whole concept labels: link only to the same concept, never a substring. */
+  exact?: boolean;
 };
 export type EmergingRole = {
   id: string;
@@ -403,11 +465,51 @@ export type OrgOntology = {
   roles: OrgRole[];
   emerging: EmergingRole[];
   stats: { requisitions: number; candidates: number; skills: number };
+  /**
+   * Every skill the organisation asks for or has (concept mode), drawn or not:
+   * search reads it, and picking one the map does not draw brings it in.
+   */
+  index?: OntologySkill[];
 };
+export type OntologySkill = {
+  name: string;
+  family: string;
+  demand: number;
+  supply: number;
+  /** Other ways the concept is written (RAN for Radio Access Network). */
+  aliases: string[];
+};
+
+/**
+ * The organisation's skills as thesaurus concepts (src/server/ontology/):
+ * requisitions and candidates name concept labels, each concept already sits
+ * in a family grouped by meaning, so no word pattern decides anything.
+ */
+export type OntologyConcepts = {
+  families: { name: string; color: string }[];
+  /** Concept label (lower case) → family name. */
+  familyOf: Record<string, string>;
+  /** Concept label (lower case) → other labels. */
+  aliases: Record<string, string[]>;
+};
+/** Skills drawn per family in concept mode; the rest are found by search. */
+export const DRAWN_PER_FAMILY = 12;
 
 /* ------------------------------------------------------------------ helpers */
 
-const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+// Memoised: the ontology build normalises the same few thousand skill strings
+// hundreds of thousands of times (2026-12-04 RCA). Capped so a long-lived server
+// never grows it without bound.
+const normCache = new Map<string, string>();
+const norm = (s: string) => {
+  let n = normCache.get(s);
+  if (n === undefined) {
+    if (normCache.size > 50_000) normCache.clear();
+    n = s.toLowerCase().replace(/\s+/g, " ").trim();
+    normCache.set(s, n);
+  }
+  return n;
+};
 const hit = (skill: string, keyword: string) => norm(skill).includes(keyword);
 /** Share of a bundle's skills that a role's keywords cover. */
 function coverage(bundle: string[], role: { skills: string[] }) {
@@ -491,8 +593,16 @@ export function buildOrgOntology(input: {
   candidates: OntologyCandidate[];
   /** Role titles a person already confirmed into job architecture (master data). */
   confirmedTitles: string[];
+  /**
+   * Candidates the matching engine scored as strong fits, per requisition id.
+   * Used as a learned role's supply: requirement sentences rarely equal a CV
+   * skill word for word, so keyword coverage would read zero.
+   */
+  strongMatches?: Record<string, number>;
   now?: Date;
+  concepts?: OntologyConcepts | undefined;
 }): OrgOntology {
+  const cm = input.concepts;
   const pack = PACKS[domainOf(input.industry)];
   const now = input.now ?? new Date();
   const months: string[] = [];
@@ -504,15 +614,29 @@ export function buildOrgOntology(input: {
     return i === -1 ? (d < new Date(`${months[0]}-01T00:00:00Z`) ? 0 : months.length - 1) : i;
   };
   const confirmed = new Set(input.confirmedTitles.map(titleKey));
-  const familyOf = (skill: string) =>
-    pack.families.find((f) => f.match.test(norm(skill))) ?? GENERAL;
-  const covers = (cand: OntologyCandidate, bundle: string[]) =>
-    bundle.length > 0 &&
-    bundle.filter((s) =>
-      cand.skills.some((c) => norm(c) === norm(s) || hit(c, norm(s)) || hit(s, norm(c))),
-    ).length /
-      bundle.length >=
-      0.6;
+  const conceptFamily = new Map(cm?.families.map((f) => [f.name, f]) ?? []);
+  const familyOf = (skill: string): { name: string; color: string } =>
+    cm
+      ? (conceptFamily.get(cm.familyOf[norm(skill)] ?? "") ?? GENERAL)
+      : (pack.families.find((f) => f.match.test(norm(skill))) ?? GENERAL);
+  // Candidate skills normalised once (the supply pass runs every candidate
+  // against every role bundle; re-normalising per pair blocked the server).
+  const candNorm = new Map<OntologyCandidate, string[]>();
+  const normsOf = (cand: OntologyCandidate) => {
+    let n = candNorm.get(cand);
+    if (!n) candNorm.set(cand, (n = cand.skills.map(norm)));
+    return n;
+  };
+  const covers = (cand: OntologyCandidate, bundle: string[]) => {
+    if (!bundle.length) return false;
+    const have = normsOf(cand);
+    const need = bundle.map(norm);
+    return (
+      need.filter((s) => have.some((c) => c === s || c.includes(s) || s.includes(c))).length /
+        bundle.length >=
+      0.6
+    );
+  };
 
   // requisitions grouped by normalised title → the skill bundle the organisation asks for under it
   type Group = {
@@ -544,8 +668,26 @@ export function buildOrgOntology(input: {
     skills: string[];
     source: "seed" | "learned";
     demand: number;
+    reqIds?: string[];
   };
   const known: Known[] = pack.roles.map((r) => ({ ...r, source: "seed", demand: 0 }));
+  // No seed roles (multi-industry): each requisition title is a role of its own,
+  // learned from what the organisation actually asks for.
+  if (!pack.roles.length) {
+    for (const [key, g] of groups) {
+      const bundle = bundleOf(g);
+      if (!bundle.length) continue;
+      const title = [...g.titles.entries()].sort((x, y) => y[1] - x[1])[0]![0];
+      known.push({
+        id: `org-${key.replace(/[^a-z]+/g, "-")}`,
+        name: title,
+        skills: bundle.map(norm),
+        source: "learned",
+        demand: 0,
+        reqIds: g.reqs.map((r) => r.id),
+      });
+    }
+  }
   const emerging: EmergingRole[] = [];
   const pending: { key: string; g: Group; bundle: string[] }[] = [];
 
@@ -632,41 +774,67 @@ export function buildOrgOntology(input: {
   const byLower = new Map<string, string>();
   for (const s of [...skillDemand.keys(), ...skillSupply.keys()])
     if (!byLower.has(norm(s))) byLower.set(norm(s), s);
+  // Requirements are often sentences ("Experience troubleshooting outages"), so a
+  // requisition asks for a skill when the skill appears in it as a whole word.
+  const reqTexts = input.requisitions.map((r) => r.skills.join(" \n ").toLowerCase());
+  const demandOf = (s: string) => {
+    const exact = skillDemand.get(s) ?? 0;
+    if (cm) return exact;
+    const k = s.trim().toLowerCase();
+    if (k.length < 3) return exact;
+    const re = new RegExp(
+      `(^|[^a-z0-9+#])${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9+#])`,
+    );
+    return Math.max(exact, reqTexts.filter((t) => re.test(t)).length);
+  };
   const famMap = new Map<string, OrgFamily>();
-  for (const f of pack.families) famMap.set(f.name, { name: f.name, color: f.color, skills: [] });
+  for (const f of cm ? cm.families : pack.families)
+    famMap.set(f.name, { name: f.name, color: f.color, skills: [] });
   for (const [, s] of byLower) {
     const f = familyOf(s);
     const fam = famMap.get(f.name) ?? { name: f.name, color: f.color, skills: [] };
-    fam.skills.push({ name: s, demand: skillDemand.get(s) ?? 0, supply: skillSupply.get(s) ?? 0 });
+    fam.skills.push({ name: s, demand: demandOf(s), supply: skillSupply.get(s) ?? 0 });
     famMap.set(f.name, fam);
   }
+  const index: OntologySkill[] | undefined = cm
+    ? [...famMap.values()].flatMap((f) =>
+        f.skills.map((x) => ({ ...x, family: f.name, aliases: cm.aliases[norm(x.name)] ?? [] })),
+      )
+    : undefined;
   // seed role keywords keep an empty family visible with its typical skills
-  for (const r of pack.roles)
-    for (const k of r.skills) {
-      const f = familyOf(k);
-      const fam = famMap.get(f.name);
-      if (fam && fam.skills.length < 3 && !fam.skills.some((x) => norm(x.name).includes(k)))
-        fam.skills.push({ name: pretty(k), demand: 0, supply: 0 });
-    }
+  if (!cm)
+    for (const r of pack.roles)
+      for (const k of r.skills) {
+        const f = familyOf(k);
+        const fam = famMap.get(f.name);
+        if (fam && fam.skills.length < 3 && !fam.skills.some((x) => norm(x.name).includes(k)))
+          fam.skills.push({ name: pretty(k), demand: 0, supply: 0 });
+      }
   const ranked = [...famMap.values()]
     .map((f) => ({
       ...f,
-      skills: f.skills.sort((a, b) => b.demand + b.supply - (a.demand + a.supply)).slice(0, 8),
+      skills: f.skills
+        .sort((a, b) => b.demand * 20 + b.supply - (a.demand * 20 + a.supply))
+        .slice(0, cm ? DRAWN_PER_FAMILY : 8),
     }))
     .filter((f) => f.skills.length > 0);
   // families with real evidence first; seed-only families only fill a sparse map
   const real = ranked.filter((f) => f.skills.some((x) => x.demand + x.supply > 0));
   const families = (real.length >= 4 ? real : [...real, ...ranked.filter((f) => !real.includes(f))])
     .sort((a, b) => b.skills.length - a.skills.length)
-    .slice(0, 8);
+    .slice(0, cm ? cm.families.length + 1 : 8);
 
   const roles: OrgRole[] = known.map((r) => ({
     id: r.id,
     name: r.name,
     skills: r.skills,
     demand: r.demand,
-    supply: input.candidates.filter((c) => coverage(c.skills, r) >= 0.4).length,
+    supply:
+      r.reqIds && input.strongMatches
+        ? Math.max(0, ...r.reqIds.map((id) => input.strongMatches![id] ?? 0))
+        : input.candidates.filter((c) => coverage(c.skills, r) >= 0.4).length,
     source: r.source,
+    ...(cm ? { exact: true } : {}),
   }));
 
   return {
@@ -680,13 +848,26 @@ export function buildOrgOntology(input: {
       candidates: input.candidates.length,
       skills: byLower.size,
     },
+    ...(index ? { index } : {}),
   };
 }
 
 /** Skills shown as nodes for a role: the family skills its keywords match. */
-export function roleSkillNodes(role: { skills: string[] }, families: OrgFamily[]): string[] {
+export function roleSkillNodes(
+  role: { skills: string[]; exact?: boolean },
+  families: OrgFamily[],
+): string[] {
   const all = families.flatMap((f) => f.skills.map((s) => s.name));
+  if (role.exact) return all.filter((s) => roleHasSkill(role, s));
   return all.filter((s) => role.skills.some((k) => hit(s, norm(k)) || hit(k, norm(s))));
+}
+
+/** Whether a role asks for this skill (exact concept in concept mode). */
+export function roleHasSkill(role: { skills: string[]; exact?: boolean }, skill: string) {
+  const n = norm(skill);
+  return role.exact
+    ? role.skills.some((k) => norm(k) === n)
+    : role.skills.some((k) => hit(skill, norm(k)) || hit(k, n));
 }
 
 /* ------------------------------------------------------------------ role lookup */
@@ -713,6 +894,33 @@ export type RoleProfile = {
  * and starter roles, matched on title words and known titles. Null when
  * nothing in the ontology resembles it.
  */
+/** Title words that say a level or kind of job, not which job. */
+const GENERIC_TITLE_WORDS = new Set([
+  "specialist",
+  "engineer",
+  "manager",
+  "lead",
+  "senior",
+  "sr",
+  "junior",
+  "jr",
+  "head",
+  "executive",
+  "consultant",
+  "analyst",
+  "associate",
+  "officer",
+  "director",
+  "principal",
+  "staff",
+  "expert",
+  "developer",
+  "assistant",
+  "coordinator",
+  "intern",
+  "trainee",
+]);
+
 export function findRoleProfile(ont: OrgOntology, query: string): RoleProfile | null {
   const pack = PACKS[ont.domain.key];
   const words = new Set(
@@ -732,8 +940,11 @@ export function findRoleProfile(ont: OrgOntology, query: string): RoleProfile | 
           .split(" ")
           .filter((w) => w.length >= 2);
         if (!ws.length) return 0;
-        const hits = ws.filter((w) => stems.has(stem(w))).length;
-        return hits / ws.length;
+        // A shared generic word ("specialist", "engineer") alone is no match:
+        // "Gen AI specialist" must not find "Warehouse Specialist".
+        const hit = ws.filter((w) => stems.has(stem(w)));
+        if (!hit.some((w) => !GENERIC_TITLE_WORDS.has(w))) return 0;
+        return hit.length / ws.length;
       }),
     );
   const famsOf = (skills: string[]) => [

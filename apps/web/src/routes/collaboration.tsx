@@ -5,10 +5,11 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Building2, HandHeart, Inbox, Users } from "lucide-react";
 
+import { requireRouteCapability } from "@/lib/route-guard";
 import { useMe } from "@/hooks/useMe";
 import { useOrg } from "@/hooks/useOrg";
 import {
-  candidatesQuery,
+  candidateDirectoryQuery,
   referralsQuery,
   requisitionsQuery,
   talentRequestsQuery,
@@ -32,6 +33,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 
 export const Route = createFileRoute("/collaboration")({
+  beforeLoad: requireRouteCapability,
   head: () => ({
     meta: [
       { title: "Team & sharing — recruiter hand-offs and talent requests" },
@@ -69,7 +71,7 @@ function Collaboration() {
   const refs = useQuery(referralsQuery);
   const requests = useQuery(talentRequestsQuery);
   const suggestions = useQuery(talentSuggestionsQuery);
-  const cands = useQuery(candidatesQuery);
+  const cands = useQuery(candidateDirectoryQuery);
   const reqs = useQuery(requisitionsQuery);
 
   const answer = useServerFn(respondReferral);

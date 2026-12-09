@@ -8,6 +8,13 @@ import { aiUsageEvents, type AiUsageStatus } from "@ats/db/server";
  */
 export const AI_FEATURES = [
   "resume_parse",
+  "cv_claims_extract",
+  // Competencies a candidate's work shows, derived once per CV (search-meaning-study §3B).
+  "cv_competencies",
+  "cv_terms",
+  // Meaning search: embeddings of CV terms and concept names (search-meaning-study §8).
+  "term_embed",
+  "profile_match",
   "jd_parse",
   "jd_generate",
   "jd_import",
@@ -27,6 +34,11 @@ export const AI_FEATURES = [
   "market_benchmark",
   "salary_research",
   "template_import",
+  // CV templates: rewrite a candidate CV into the organisation's CV template.
+  "cv_format",
+  // Bulk JD import (docs/candidate-identification/track-b-design.md §3–4).
+  "jd_requirements",
+  "jd_duplicate_check",
   "jobcard_qa",
   "offer_letter",
   "offer_policy_check",
@@ -36,6 +48,14 @@ export const AI_FEATURES = [
   // Copilot: market signal for the demand outlook (src/lib/demand-outlook.ts).
   "demand_outlook",
   "model_test",
+  // Organisation thesaurus: link requirements to concepts, translate, learn from misses.
+  "thesaurus_link",
+  // Spoken-language CEFR levels read from CV excerpts and old JD level words (language-levels.server.ts).
+  "language_levels",
+  "thesaurus_translate",
+  "thesaurus_learn",
+  // Background check of low-confidence labels (web research on the terms only).
+  "thesaurus_verify",
   // Agent steps (docs/agentic-plan.md §4) — one slug per agent.
   "agent_copilot",
   "agent_requisition",
@@ -105,6 +125,21 @@ export const AI_FEATURES = [
   "panel_change_reason",
 ] as const;
 
+/**
+ * Live phone calls: one ledger row is a whole call session (minutes long), not a
+ * request and response. Counted for tokens and cost; left out of AI latency
+ * (observability, health) — calls have their own view (Agent observability →
+ * Voice agents).
+ */
+export const LIVE_VOICE_FEATURES = [
+  "screening_call",
+  "scheduling_call",
+  "negotiation_call",
+] as const;
+
+/** `('screening_call', …)` for `feature [not] in …` in SQL (the slugs are constants). */
+export const LIVE_VOICE_SQL_LIST = `(${LIVE_VOICE_FEATURES.map((f) => `'${f}'`).join(", ")})`;
+
 export type AiFeature = (typeof AI_FEATURES)[number];
 
 /**
@@ -127,6 +162,8 @@ export async function recordAiUsage(input: {
   errorMessage?: string | null;
   /** Call-site provenance (e.g. which Python service made an internal call). */
   metadata?: Record<string, unknown> | null;
+  /** Served by the organisation's secondary provider after the primary failed. */
+  servedByFallback?: boolean;
 }): Promise<void> {
   try {
     const clamp = (n: number | null | undefined) =>
@@ -144,6 +181,7 @@ export async function recordAiUsage(input: {
         promptTokens: clamp(input.promptTokens),
         completionTokens: clamp(input.completionTokens),
         totalTokens: clamp(input.totalTokens),
+        servedByFallback: input.servedByFallback ?? false,
         attempt: Math.max(1, Math.round(input.attempt ?? 1)),
         durationMs:
           input.durationMs == null || !Number.isFinite(input.durationMs)

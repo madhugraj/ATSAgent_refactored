@@ -7,7 +7,8 @@
  * snake_case column names, ISO date strings.
  */
 import { sharedFrom } from "@ats/candidates/server";
-import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { loadPoolCandidates } from "./pool-list.server";
+import { and, desc, eq, getTableColumns, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
@@ -162,65 +163,39 @@ export const listLatestJdStatuses = createServerFn({ method: "POST" })
     }));
   });
 
+/** Fields a page needs to name, find and group candidates (no CV, pay or links). */
+const DIRECTORY_FIELDS = [
+  "id",
+  "orgId",
+  "fullName",
+  "email",
+  "phone",
+  "location",
+  "experienceYears",
+  "currentEmployer",
+  "skills",
+  "source",
+  "ownerId",
+  "createdAt",
+  "isInternal",
+  "employeeId",
+] as const;
+
 export const listCandidates = createServerFn({ method: "POST" })
   .middleware([requireOrg])
-  .handler(async ({ context }) => {
-    // Own pool, plus pools shared with us under an active consortium agreement.
-    // The share's scope is ENFORCED here: a redacted share exposes only the
-    // professional summary — never resume text, phone, email or CTC.
-    const shares = await db
-      .select({ ownerOrg: orgPoolShares.ownerOrg, scope: orgPoolShares.scope })
-      .from(orgPoolShares)
-      .where(and(eq(orgPoolShares.partnerOrg, context.orgId), eq(orgPoolShares.status, "active")));
-
-    const isRedacted = (scope: string | null) => Boolean(scope && /redact/i.test(scope));
-    const fullOwners = shares.filter((s) => !isRedacted(s.scope)).map((s) => s.ownerOrg);
-    const redactedOwners = shares.filter((s) => isRedacted(s.scope)).map((s) => s.ownerOrg);
-
-    const ownRows = await db
-      .select()
-      .from(candidates)
-      .where(eq(candidates.orgId, context.orgId))
-      .orderBy(desc(candidates.createdAt));
-
-    const fullShared = fullOwners.length
-      ? await db
-          .select()
-          .from(candidates)
-          // CVs a portal limited to their role never leave the organisation (0045).
-          .where(sharedFrom(fullOwners))
-          .orderBy(desc(candidates.createdAt))
-      : [];
-
-    const redactedShared = redactedOwners.length
-      ? await db
-          .select({
-            id: candidates.id,
-            orgId: candidates.orgId,
-            fullName: candidates.fullName,
-            email: sql<string | null>`null`,
-            phone: sql<string | null>`null`,
-            location: candidates.location,
-            source: candidates.source,
-            experienceYears: candidates.experienceYears,
-            currentCtc: sql<string | null>`null`,
-            expectedCtc: sql<string | null>`null`,
-            noticePeriodDays: candidates.noticePeriodDays,
-            education: candidates.education,
-            skills: candidates.skills,
-            resumeText: sql<string | null>`null`,
-            linkedinUrl: candidates.linkedinUrl,
-            githubUrl: candidates.githubUrl,
-            websiteUrl: candidates.websiteUrl,
-            xUrl: candidates.xUrl,
-            createdAt: candidates.createdAt,
-          })
-          .from(candidates)
-          .where(sharedFrom(redactedOwners))
-          .orderBy(desc(candidates.createdAt))
-      : [];
-
-    return snakeRows([...ownRows, ...fullShared, ...redactedShared] as never);
+  .validator((d: unknown) =>
+    z.object({ view: z.enum(["list", "directory"]).default("list") }).parse(d ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    const rows = await loadPoolCandidates(context.orgId);
+    if (data.view === "list") return snakeRows(rows as never);
+    // Directory pages (home, interviews, offers, reports…) only name and group
+    // people; 2026-12-05 baseline: Interviews pulled ~900 KB of list rows.
+    return snakeRows(
+      rows.map((r) =>
+        Object.fromEntries(DIRECTORY_FIELDS.filter((k) => k in r).map((k) => [k, r[k]])),
+      ),
+    );
   });
 
 /* --------------------------------------------------- ⌘K global search */
@@ -370,12 +345,41 @@ export const listApplications = createServerFn({ method: "POST" })
 
 export const listMatchScores = createServerFn({ method: "POST" })
   .middleware([requireOrg])
-  .handler(async ({ context }) => {
+  .validator((d: unknown) => z.object({ slim: z.boolean().default(false) }).parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    // Every consumer reads the latest score per application (latestScores);
+    // re-scores kept every historical row on the wire.
+    // `slim` drops the long text and JSON (rationale, skills lists, weights,
+    // career metrics): pages that only rank or count need the numbers (~600 KB
+    // of the home page's ~1 MB on 2026-12-05). The model id never leaves the
+    // server (AGENTS.md).
+    const { model: _model, ...all } = getTableColumns(matchScores);
+    const columns = data.slim
+      ? {
+          id: matchScores.id,
+          applicationId: matchScores.applicationId,
+          orgId: matchScores.orgId,
+          skillsScore: matchScores.skillsScore,
+          experienceScore: matchScores.experienceScore,
+          careerScore: matchScores.careerScore,
+          impactScore: matchScores.impactScore,
+          innovationScore: matchScores.innovationScore,
+          educationScore: matchScores.educationScore,
+          socialScore: matchScores.socialScore,
+          overallScore: matchScores.overallScore,
+          recommendation: matchScores.recommendation,
+          recruiterOverride: matchScores.recruiterOverride,
+          // Short skill names; Home's "scarce skills" panel counts them.
+          missingSkills: matchScores.missingSkills,
+          computedAt: matchScores.computedAt,
+        }
+      : all;
     const rows = await db
-      .select()
+      .selectDistinctOn([matchScores.applicationId], columns)
       .from(matchScores)
       .where(eq(matchScores.orgId, context.orgId))
-      .orderBy(desc(matchScores.computedAt));
+      .orderBy(matchScores.applicationId, desc(matchScores.computedAt));
+    rows.sort((a, b) => +new Date(b.computedAt) - +new Date(a.computedAt));
     return snakeRows(rows);
   });
 
@@ -792,4 +796,63 @@ export const listCandidateAgentActivity = createServerFn({ method: "POST" })
       usageByFeature: [...usageByFeatureMap.values()].sort((x, y) => y.tokens - x.tokens),
     };
     return activity;
+  });
+
+/**
+ * One candidate's own records for the candidate page, instead of the org-wide
+ * tables filtered in the browser (2026-12-04 RCA). Every query is org-scoped.
+ */
+export const getCandidateRecords = createServerFn({ method: "POST" })
+  .middleware([requireOrg])
+  .validator((data: unknown) =>
+    z
+      .object({
+        id: z.string().uuid(),
+        kind: z.enum([
+          "applications",
+          "match_scores",
+          "social_profiles",
+          "evaluations",
+          "ai_interviews",
+        ]),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data, context }) => {
+    const orgId = context.orgId;
+    if (data.kind === "social_profiles") {
+      const rows = await db
+        .select()
+        .from(socialProfiles)
+        .where(and(eq(socialProfiles.orgId, orgId), eq(socialProfiles.candidateId, data.id)));
+      return snakeRows(rows);
+    }
+    const apps = await db
+      .select()
+      .from(applications)
+      .where(and(eq(applications.orgId, orgId), eq(applications.candidateId, data.id)));
+    if (data.kind === "applications") return snakeRows(apps);
+    const appIds = apps.map((a) => a.id);
+    if (!appIds.length) return [];
+    if (data.kind === "match_scores") {
+      const rows = await db
+        .select()
+        .from(matchScores)
+        .where(and(eq(matchScores.orgId, orgId), inArray(matchScores.applicationId, appIds)))
+        .orderBy(desc(matchScores.computedAt));
+      return snakeRows(rows);
+    }
+    if (data.kind === "evaluations") {
+      const rows = await db
+        .select()
+        .from(evaluations)
+        .where(and(eq(evaluations.orgId, orgId), inArray(evaluations.applicationId, appIds)))
+        .orderBy(desc(evaluations.createdAt));
+      return snakeRows(rows);
+    }
+    const rows = await db
+      .select()
+      .from(aiInterviews)
+      .where(and(eq(aiInterviews.orgId, orgId), inArray(aiInterviews.applicationId, appIds)));
+    return snakeRows(rows);
   });

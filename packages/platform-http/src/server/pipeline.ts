@@ -28,13 +28,15 @@ import {
   renderOpenMetrics,
   routeTemplate,
   serverFnId,
+  serverFnName,
   statusClass,
   type RequestContext,
   type RouteGroup,
 } from "@ats/observability/server";
 import { clientIp } from "@ats/security/server";
 
-import { allowRequest, AUTH_RATE_LIMIT, RATE_LIMIT } from "./rate-limit";
+import { compressResponse } from "./compress";
+import { allowInMemory, allowRequest, AUTH_RATE_LIMIT, RATE_LIMIT } from "./rate-limit";
 
 /** The framework's SSR entry — the app builds it (`@tanstack/react-start/server-entry`). */
 export type ServerFetchHandler = (
@@ -277,6 +279,13 @@ export async function applySecurityHeaders(
   response: Response,
   request: Request,
 ): Promise<Response> {
+  // Response.redirect() and fetch() responses have immutable headers; copy
+  // them first (an email-confirmation redirect 500'd here).
+  try {
+    response.headers.set("x-content-type-options", "nosniff");
+  } catch {
+    response = new Response(response.body, response);
+  }
   // HSTS on every response: once a browser has seen it over https, plain-http
   // requests to this host are upgraded before they leave the browser.
   response.headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");
@@ -352,6 +361,24 @@ async function stampNonces(response: Response, nonce: string, headers: Headers):
 
 /* ------------------------------------------------------------ dispatch steps */
 
+/**
+ * Liveness/readiness probe target. Answers from the process alone — no DB, no
+ * SSR, no auth — so a slow page or a busy database never gets a healthy pod
+ * restarted. A blocked event loop still fails it, which is what we want.
+ */
+export const HEALTHZ_PATH = "/healthz";
+/** Per pod per minute; kubelet probes are ~20/min, a scraper more. */
+const HEALTHZ_RATE_LIMIT = 600;
+/** Server-function calls slower than this log at WARNING (perf plan Phase 7). */
+const SLOW_SERVER_FN_MS = 3_000;
+
+function healthzResponse(): Response {
+  return new Response("ok", {
+    status: 200,
+    headers: { "content-type": "text/plain", "cache-control": "no-store" },
+  });
+}
+
 /** Return the request's trace on the response so callers can quote it. */
 export function withTraceHeaders(response: Response, ctx: RequestContext): Response {
   try {
@@ -386,6 +413,15 @@ export async function rateLimitedDispatch(
   ctx: unknown,
   app: PipelineApp,
 ): Promise<Response> {
+  if (url.pathname === HEALTHZ_PATH) {
+    // Probes from every pod share one caller key ("unknown"), so the shared
+    // 60/min budget would start failing them during a rollout; and the
+    // shared limiter writes to Postgres, which a probe must never need.
+    // Its own in-memory, per-pod budget keeps it limited without either.
+    return allowInMemory(`${clientIp(request)}:${HEALTHZ_PATH}`, Date.now(), HEALTHZ_RATE_LIMIT)
+      ? healthzResponse()
+      : tooManyRequests();
+  }
   if (request.method !== "OPTIONS" && isAgentApiPath(url.pathname)) {
     return (await allowRequest(`${clientIp(request)}:${url.pathname}`))
       ? app.handleAgentApi(request, url)
@@ -435,6 +471,7 @@ export async function handleAppRequest(
   app: PipelineApp,
 ): Promise<Response> {
   try {
+    if (url.pathname === HEALTHZ_PATH) return healthzResponse();
     if (url.pathname === "/metrics") return metricsResponse(request);
 
     const handler = await app.loadServerEntry();
@@ -474,6 +511,7 @@ export function finishRequest(
       http_route: routeTemplate(url.pathname),
       route_group: group,
       server_fn: serverFnId(url.pathname),
+      server_fn_name: serverFnName(url.pathname),
       http_status: status,
       status_class: statusClass(status),
       duration_ms: durationMs,
@@ -483,8 +521,11 @@ export function finishRequest(
       client_aborted: aborted ? true : undefined,
     };
     if (status >= 500) log.error("http.request", fields);
-    else if (durationMs > 10_000) log.warn("http.request", fields);
+    // A server function over 3 s is a WARNING naming the function, which the
+    // Cloud Monitoring log alert in DEPLOYMENT-GCP.md counts (perf plan Phase 7).
+    else if (durationMs > (group === "server_fn" ? SLOW_SERVER_FN_MS : 10_000))
+      log.warn("http.request", fields);
     else log.info("http.request", fields);
   }
-  return withTraceHeaders(response, trace);
+  return withTraceHeaders(compressResponse(request, response), trace);
 }

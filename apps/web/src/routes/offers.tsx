@@ -1,12 +1,19 @@
+import { useOrg } from "@/hooks/useOrg";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { applicationsQuery, candidatesQuery, offersQuery, requisitionsQuery } from "@/lib/data";
+import { requireRouteCapability } from "@/lib/route-guard";
+import {
+  applicationsQuery,
+  candidateDirectoryQuery,
+  offersQuery,
+  requisitionsQuery,
+} from "@/lib/data";
 import { advanceOffer, createOffer, sendBackOffer } from "@/lib/offers.functions";
 import { withStepUp } from "@/lib/step-up-client";
-import { EmptyState, PageHeader, StatusBadge, inr } from "@/components/ats";
+import { EmptyState, PageHeader, StatusBadge, money } from "@/components/ats";
 import { OfferLetterDialog } from "@/components/OfferLetterDialog";
 import { PreOnboardingDialog } from "@/components/PreOnboardingDialog";
 import { listOnboardingReadiness } from "@/lib/onboarding.functions";
@@ -22,6 +29,7 @@ import {
 } from "@/components/ui/select";
 
 export const Route = createFileRoute("/offers")({
+  beforeLoad: requireRouteCapability,
   head: () => ({
     meta: [
       { title: "Offers & Approvals — ATS" },
@@ -60,7 +68,7 @@ function Offers() {
   const qc = useQueryClient();
   const offers = useQuery(offersQuery);
   const apps = useQuery(applicationsQuery);
-  const cands = useQuery(candidatesQuery);
+  const cands = useQuery(candidateDirectoryQuery);
   const reqs = useQuery(requisitionsQuery);
 
   const [appId, setAppId] = useState("");
@@ -73,6 +81,12 @@ function Offers() {
     queryFn: () => listOnboardingReadiness(),
   });
   const letterOffer = (offers.data ?? []).find((o) => o.id === letterOfferId);
+
+  const pickedApp = (apps.data ?? []).find((a) => a.id === appId);
+  const pickedReq = (reqs.data ?? []).find((r) => r.id === pickedApp?.requisition_id);
+  const orgCurrency = useOrg().currency;
+  const offerCurrency =
+    (pickedReq as { pay_currency?: string } | undefined)?.pay_currency ?? orgCurrency;
 
   const raisedFor = new Set((offers.data ?? []).map((o) => o.application_id));
   const offerStage = (apps.data ?? []).filter(
@@ -201,7 +215,7 @@ function Offers() {
                       )}
                       <div className="text-xs text-muted-foreground">{r?.title}</div>
                       <div className="num mt-1 text-sm">
-                        {inr(Number(o.offered_ctc))}
+                        {money(Number(o.offered_ctc), (o as { currency?: string }).currency)}
                         {overBudget ? (
                           <span className="ml-2 text-xs text-destructive">
                             above requisition budget
@@ -291,7 +305,9 @@ function Offers() {
               ) : null}
             </div>
             <div>
-              <Label className="mb-1.5 block text-xs text-muted-foreground">Offered CTC (₹)</Label>
+              <Label className="mb-1.5 block text-xs text-muted-foreground">
+                Offered CTC ({offerCurrency})
+              </Label>
               <Input type="number" value={ctc} onChange={(e) => setCtc(e.target.value)} />
             </div>
             <div>

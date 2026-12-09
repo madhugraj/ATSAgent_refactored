@@ -5,7 +5,7 @@
  * or written through any client-facing surface — only this module and the
  * requireOrg-gated server functions in integrations.functions.ts reach it.
  */
-import { env } from "../server/env";
+import { env } from "@ats/config/server";
 
 // SHIM: remove in Phase 8 — the generic credential store moved to
 // @ats/org/server (Phase 4, map §4 L2); this re-export keeps the provider
@@ -207,7 +207,7 @@ export async function importFromProvider(opts: {
   return (payload.candidates ?? []).map((raw) => {
     const c = raw as Record<string, unknown>;
     return {
-      external_id: String(c["id"] ?? c["candidate_id"] ?? crypto.randomUUID()),
+      external_id: String(c["id"] ?? c["candidate_id"] ?? c["uuid"] ?? crypto.randomUUID()),
       full_name: String(c["name"] ?? c["full_name"] ?? "Unknown"),
       email: String(c["email"] ?? ""),
       phone: (c["phone"] as string | null) ?? null,

@@ -6,6 +6,7 @@ import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { assertRole, requireOrg } from "./auth.middleware";
+import { requireCapability } from "./capabilities.server";
 
 /** What an AI pay call may explain (validated again in the request core). */
 const CallBriefInput = z.object({
@@ -40,44 +41,76 @@ export const answerNegotiationPage = createServerFn({ method: "POST" })
     return answerNegotiation(data.token, parsed.data);
   });
 
+/** The wire shape of one discussion with its brief (null when none). */
+const negotiationView = createServerOnlyFn(async function negotiationView(
+  orgId: string,
+  applicationId: string,
+) {
+  const { latestNegotiation, negotiationCurrency } = await import("./negotiation.server");
+  const n = await latestNegotiation(orgId, applicationId);
+  if (!n) return null;
+  return {
+    id: n.id,
+    // The role's pay currency: every figure of the discussion is in it.
+    currency: await negotiationCurrency(orgId, applicationId),
+    status: n.status,
+    expectedCtc: n.expectedCtc == null ? null : Number(n.expectedCtc),
+    ceiling: Number(n.ceiling),
+    ceilingApprovedBy: n.ceilingApprovedBy,
+    proposedCtc: Number(n.proposedCtc),
+    levers: n.levers,
+    talkTrack: n.talkTrack,
+    message: n.message,
+    answer: n.answer,
+    outcome: n.outcome,
+    dueAt: n.dueAt?.toISOString() ?? null,
+    // The AI pay call (docs/negotiator-voice-agent.md): its one improved figure,
+    // what it heard (pre-fills the confirm), its latest call and whether one may be arranged.
+    callStepCtc: n.callStepCtc == null ? null : Number(n.callStepCtc),
+    callBrief: n.callBrief ?? null,
+    callOutcome: n.callOutcome ?? null,
+    ...(await aiCallState(orgId, n.id)),
+  };
+});
+
+const assertPayRole = createServerOnlyFn(async function assertPayRole(
+  userId: string,
+  orgId: string,
+) {
+  const { PAY_ROLES } = await import("./compensation.server");
+  await assertRole(
+    userId,
+    orgId,
+    [...PAY_ROLES],
+    "Only TA, the HR head or the CBO can see a pay discussion.",
+  );
+});
+
 /** One discussion with its brief, for TA / HR / CBO / owners only. */
 export const getNegotiation = createServerFn({ method: "GET" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("recruiting.offers")])
   .validator((d: unknown) => z.object({ applicationId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    const { PAY_ROLES } = await import("./compensation.server");
-    await assertRole(
-      context.userId,
-      context.orgId,
-      [...PAY_ROLES],
-      "Only TA, the HR head or the CBO can see a pay discussion.",
-    );
-    const { latestNegotiation } = await import("./negotiation.server");
-    const n = await latestNegotiation(context.orgId, data.applicationId);
-    if (!n) return null;
-    return {
-      id: n.id,
-      status: n.status,
-      expectedCtc: n.expectedCtc == null ? null : Number(n.expectedCtc),
-      ceiling: Number(n.ceiling),
-      ceilingApprovedBy: n.ceilingApprovedBy,
-      proposedCtc: Number(n.proposedCtc),
-      levers: n.levers,
-      talkTrack: n.talkTrack,
-      message: n.message,
-      answer: n.answer,
-      outcome: n.outcome,
-      dueAt: n.dueAt?.toISOString() ?? null,
-      // The AI pay call (docs/negotiator-voice-agent.md): its one improved figure,
-      // what it heard (pre-fills the confirm), its latest call and whether one may be arranged.
-      callStepCtc: n.callStepCtc == null ? null : Number(n.callStepCtc),
-      callBrief: n.callBrief ?? null,
-      callOutcome: n.callOutcome ?? null,
-      ...(await aiCallState(context.orgId, n.id)),
-    };
+    await assertPayRole(context.userId, context.orgId);
+    return negotiationView(context.orgId, data.applicationId);
   });
 
-/** The latest AI pay call for a discussion, and why another cannot be arranged (or null). */
+/**
+ * Several applications' discussions in one round trip (the candidate page has
+ * one section per application). Same checks as getNegotiation.
+ */
+export const getNegotiations = createServerFn({ method: "POST" })
+  .middleware([requireOrg, requireCapability("recruiting.offers")])
+  .validator((d: unknown) =>
+    z.object({ applicationIds: z.array(z.string().uuid()).min(1).max(50) }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await assertPayRole(context.userId, context.orgId);
+    const ids = [...new Set(data.applicationIds)];
+    const views = await Promise.all(ids.map((id) => negotiationView(context.orgId, id)));
+    return Object.fromEntries(ids.map((id, i) => [id, views[i] ?? null]));
+  });
+
 const aiCallState = createServerOnlyFn(async function aiCallState(
   orgId: string,
   negotiationId: string,
@@ -113,7 +146,7 @@ const aiCallState = createServerOnlyFn(async function aiCallState(
 
 /** TA / HR arrange an AI pay call, with at most one improved figure (≤ the ceiling). */
 export const arrangeNegotiationCall = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("recruiting.offers")])
   .validator((d: unknown) =>
     z
       .object({
@@ -146,7 +179,7 @@ export const arrangeNegotiationCall = createServerFn({ method: "POST" })
   });
 
 export const recordNegotiationCall = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("recruiting.offers")])
   .validator((d: unknown) =>
     z.object({ negotiationId: z.string().uuid(), outcome: z.unknown() }).parse(d),
   )
@@ -154,7 +187,7 @@ export const recordNegotiationCall = createServerFn({ method: "POST" })
     const { recordNegotiationOutcome, OutcomeInput } = await import("./negotiation.server");
     const parsed = OutcomeInput.safeParse(data.outcome);
     if (!parsed.success)
-      throw new Error("Enter the agreed figure (rupees), or say why no figure was agreed.");
+      throw new Error("Enter the agreed figure, or say why no figure was agreed.");
     return recordNegotiationOutcome(
       { orgId: context.orgId, userId: context.userId, memberEmail: context.memberEmail },
       data.negotiationId,

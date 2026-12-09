@@ -15,13 +15,14 @@ import {
   type ScreeningBucket,
   type ScreeningQueueRow,
 } from "@/lib/data";
+import { requireRouteCapability } from "@/lib/route-guard";
 import { listScreeningQueue } from "@/lib/screening-queue.functions";
 import { canonical, type Stage } from "@/lib/lifecycle";
 import { ScreeningPanel } from "@/components/ScreeningPanel";
 import { StageMover } from "@/components/StageMover";
 import { EmptyState, PageHeader, ScoreChip, SkillPills, StageBadge } from "@/components/ats";
 import { getResumeDownloadUrl } from "@/lib/resume.functions";
-import { downloadResume } from "@ats/candidates/shared";
+import { fetchAndDownloadResume } from "@ats/candidates/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -35,6 +36,7 @@ import {
 } from "@/components/ui/select";
 
 export const Route = createFileRoute("/screening")({
+  beforeLoad: requireRouteCapability,
   head: () => ({
     meta: [
       { title: "Screening call support — questions, answers & second-level score" },
@@ -508,9 +510,10 @@ function ScreeningTriagePane({
   async function downloadCv() {
     setDownloading(true);
     try {
-      const out = await getResumeUrl({ data: { candidateId } });
-      if (out.ok) downloadResume(out);
-      else toast.error(out.error);
+      await fetchAndDownloadResume(
+        () => getResumeUrl({ data: { candidateId } }),
+        (message) => toast.error(message),
+      );
     } finally {
       setDownloading(false);
     }

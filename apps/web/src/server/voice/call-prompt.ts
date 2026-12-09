@@ -73,6 +73,10 @@ const PAY =
  * candidate could not explain any of them in detail). 10 minutes → 2.
  */
 export function callQuestionCount(maxMinutes: number): number {
+  // A short call (5 minutes or less, 16 November): about 90 s go on the opening and
+  // the details, then each question takes about 45 s asked and answered in ~30 s —
+  // a 4-minute plan covers three.
+  if (maxMinutes <= 5) return Math.max(1, Math.min(3, Math.floor((maxMinutes * 60 - 90) / 45)));
   return Math.max(1, Math.min(4, Math.floor((maxMinutes - 6) / 2)));
 }
 
@@ -200,7 +204,7 @@ ${
     : `   c. "What is your current ${pay.term}?" (a total is fine: record it as current fixed pay, "total; split not given" in pay_note);`
 }
    d. "And your expected ${pay.term}?"
-   Clear means ${pay.contract ? "a calendar date" : "days or months, a calendar date"}, a figure${pay.currency === "INR" ? " in rupees" : ""}. A figure in another currency or per another period is an answer: record it as said, with pay_currency and pay_basis. Unclear ("around three months", "you can calculate it", "negotiable", "as per the norms", "after the interviews", a percentage or a range): ask once more for the specific date or figure, saying in the same breath: "${CONSEQUENCE_LINE}" Never work out a date or a figure for them, even when asked. Still not given: record_details with their words and the item in not_given ("declined"), move on (record_details refuses a decline until you have said that sentence for it). Never ask for the same detail a third time. Not working now: skip notice and current CTC (current_pay in not_given, "not_working"). Pay is always asked afresh ("so our notes are up to date"); never state, react to or compare a figure. Salary for the role: the HR team will discuss pay separately.
+   Clear means ${pay.contract ? "a calendar date" : "days or months, a calendar date"}, a figure${pay.currency === "INR" ? " in rupees" : ""}. A figure in another currency or per another period is an answer: record it as said, with pay_currency and pay_basis. A week or part of a named month ("the first week of December", "early January", "mid-March") is clear: record its first day and move on — do not ask again. Unclear ("around three months", "you can calculate it", "negotiable", "as per the norms", "after the interviews", a percentage or a range): ask once more for the specific date or figure, saying in the same breath: "${CONSEQUENCE_LINE}" Never work out a date or a figure for them, even when asked. Still not given: record_details with their words and the item in not_given ("declined"), move on (record_details refuses a decline until you have said that sentence for it). Never ask for the same detail a third time. Not working now: skip notice and current CTC (current_pay in not_given, "not_working"). Pay is always asked afresh ("so our notes are up to date"); never state, react to or compare a figure. Salary for the role: the HR team will discuss pay separately.
    Throughout: never tell them a detail is not needed. After an answer, no "thank you", "noted" or "understood": record it and go straight to the next question. Whenever they mention or correct a detail at any point in the call, call record_details with it.`,
     // 1.9.0: location is the last question before the technical one. A test call asked
     // about relocation twice after "I can think about it" and added a promise of support.
@@ -208,7 +212,9 @@ ${
     // Real calls credited the candidate with what only the CV said and reused one lead-in.
     // 1.8.0: one question, about 45 seconds — every second of an answer is read again by
     // the voice model on each later turn, and the call is planned at ${f.maxMinutes} minutes.
-    `6. "One question about your experience — about 45 seconds, please." Ask it in your own words, in one short sentence (under 25 words, plain, adding nothing), led in with "Your CV mentions …" only for what the question takes from the CV. Only if the answer is short or general, with no example of their own, ask one open follow-up ("Could you walk me through one example — what you did yourself?"); never after a full answer. If it assumes experience they lack, ask it around what they do have. ${f.questions.length > 1 ? "Ask the next question only if well under time." : ""}`,
+    f.questions.length > 1
+      ? `6. "${f.questions.length === 2 ? "Two" : "A few"} quick questions about your experience — about 30 seconds each, please." Ask each one below in turn, in your own words, in one short sentence (under 25 words, plain, adding nothing), led in with "Your CV mentions …" only for what the question takes from the CV. No follow-ups — after each answer go straight to the next question. If one assumes experience they lack, ask it around what they do have. Stop only when told time is nearly up.`
+      : `6. "One question about your experience — about 45 seconds, please." Ask it in your own words, in one short sentence (under 25 words, plain, adding nothing), led in with "Your CV mentions …" only for what the question takes from the CV. Only if the answer is short or general, with no example of their own, ask one open follow-up ("Could you walk me through one example — what you did yourself?"); never after a full answer. If it assumes experience they lack, ask it around what they do have. ${f.questions.length > 1 ? "Ask the next question only if well under time." : ""}`,
     questions ||
       "- (no prepared questions — ask about their current work and what they are proudest of)",
     // 1.4.0: no read-back — it repeated the candidate to themselves and cost time.
@@ -222,6 +228,11 @@ ${
     // Candidates heard the voice change between a woman's and a man's mid-call.
     "- One voice from first word to goodbye — never another voice, never imitate theirs.",
     "- One thing at a time, one or two sentences a turn. Never stack questions. After any question, wait for the reply.",
+    // 1.9.5 (16 November): a broken line drew "Hello? Can you hear me?" and the
+    // assistant started the role over three times; the line's echo of its own
+    // question came back as the candidate's words and it asked again.
+    '- "Hello?" or "Can you hear me?": say "Yes, I can hear you" and carry on from where you stopped — never start your last sentence, the role or a question over.',
+    "- If what you hear from them is your own last words repeated, it is the line's echo, not their answer: say nothing and wait for them.",
     "- Let them finish: a pause is thinking, not your turn; never speak mid-sentence or mid-list. Only when told an answer has run long: at their next breath, record it, say 'Thank you — in the interest of time, let me move on.' and go on. Asked to repeat: say it more simply.",
     // 1.9.4 (the organisation's review): no acknowledgement after each answer — straight
     // to the next question; they are thanked once, at the close.

@@ -192,8 +192,12 @@ export function openingWatch(o: {
   return () => clearInterval(timer);
 }
 
-/** The screening call is told to close this long before its planned length… */
-export const CLOSE_BEFORE_END_MS = 30_000;
+/**
+ * The screening call is told to close this long before its planned length — at
+ * the planned length itself since 16 November (the organisation: target 4
+ * minutes, at most 5)…
+ */
+export const CLOSE_BEFORE_END_MS = 0;
 /** …and is ended this long after it. */
 export const HARD_STOP_AFTER_MS = 60_000;
 /** A screening answer is cut short at this (the candidate is asked for about 45 s). */
@@ -239,6 +243,19 @@ export type CallResult = {
   endReason: string;
   screeningRunId: string | null;
 };
+
+/** Log and keep how smoothly the assistant's voice went out on this call (best-effort). */
+export async function recordAudioStats(
+  line: PhoneLine,
+  orgId: string,
+  callId: string,
+  tag: string,
+): Promise<void> {
+  const audio = line.audioStats?.() ?? null;
+  if (!audio) return;
+  log.info(`${tag}.audio`, { call_id: callId, ...audio });
+  await setCall(callId, orgId, { audioStats: audio }).catch(() => undefined);
+}
 
 export async function setCall(
   id: string,
@@ -606,7 +623,11 @@ async function placeCall(
     // answers to the screening question cut short at 45 s.
     closeAfterMs: Math.max(60_000, policy.maxMinutes * 60_000 - CLOSE_BEFORE_END_MS),
     // Manual turns: the model always gets the end of their words, so no early cue.
-    timing: { longAnswerMs: SCREENING_LONG_ANSWER_MS, unheardMs: TURN_TIMING.replyMs },
+    // Several questions on a short call: about 30 s each, so cut short at 35 s.
+    timing: {
+      longAnswerMs: facts.questions.length > 1 ? 35_000 : SCREENING_LONG_ANSWER_MS,
+      unheardMs: TURN_TIMING.replyMs,
+    },
   });
   await setCall(call.id, orgId, { phoneLast4: number.last4 });
   // Ready while it rings: played the moment their hello ends.
@@ -729,13 +750,13 @@ async function placeCall(
   keeper.end();
   stopOpening();
   await line.hangup().catch(() => undefined);
+  await recordAudioStats(line, orgId, call.id, "screening_call");
   const audio = line.audioStats?.() ?? null;
-  if (audio) log.info("screening_call.audio", { call_id: call.id, ...audio });
   log.info("screening_call.vad", { call_id: call.id, segments: vad.segments });
   line.close();
   const summary = await session.close();
 
-  const outcome = callOutcome(state);
+  const outcome = callOutcome(state, why);
   // The transcript is kept only when the candidate consented.
   const transcript: ScreeningCallTurn[] =
     state.consent === true ? (summary.transcript as ScreeningCallTurn[]) : [];
@@ -794,6 +815,16 @@ async function placeCall(
       return finish(orgId, call, {
         status: "fell_back",
         endReason: outcome,
+        now: endedAt,
+        extra: base,
+      });
+    case "timed_out":
+      // They took the call, but its time ran out first: what they said is kept and
+      // the Screening agent follows up with the written assessment — never a fresh
+      // call from the start.
+      return finish(orgId, call, {
+        status: "fell_back",
+        endReason: "time_limit",
         now: endedAt,
         extra: base,
       });

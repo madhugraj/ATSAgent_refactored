@@ -1,5 +1,6 @@
 import type * as React from "react";
 import { cn } from "@/lib/utils";
+import { money as formatMoney } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 
 export function PageHeader({
@@ -128,6 +129,8 @@ export function ScoreBar({
   weight?: number;
   weighted?: number;
 }) {
+  // A dimension weighted 0 is switched off: it does not count, so it is not shown.
+  if (weight === 0) return null;
   const tone = scoreTone(score);
   const barClass = {
     success: "bg-success",
@@ -136,9 +139,9 @@ export function ScoreBar({
   }[tone];
   return (
     <div className="min-w-0 space-y-1.5">
-      <div className="flex min-w-0 items-baseline justify-between gap-2">
+      <div className="flex min-w-0 items-baseline gap-2">
         <span className="truncate text-xs font-medium">{label}</span>
-        <span className="num shrink-0 text-sm font-semibold">{score}</span>
+        <span className="num ml-auto shrink-0 text-sm font-semibold">{score}</span>
       </div>
       {weight !== undefined || weighted !== undefined ? (
         <div className="num truncate text-[0.6875rem] text-muted-foreground">
@@ -146,7 +149,7 @@ export function ScoreBar({
           {weighted !== undefined ? `${weight !== undefined ? " · " : ""}+${weighted} pts` : null}
         </div>
       ) : null}
-      <div className="h-2 overflow-hidden rounded-full bg-muted">
+      <div className="h-2 overflow-hidden rounded-full bg-foreground/10">
         <div
           className={cn("h-full rounded-full transition-all", barClass)}
           style={{ width: `${score}%` }}
@@ -315,13 +318,25 @@ export function EmptyState({ title, hint }: { title: string; hint?: string }) {
   );
 }
 
-export const inr = (value: number | null | undefined) =>
-  value == null
-    ? "—"
-    : new Intl.NumberFormat("en-IN", {
-        style: "currency",
-        currency: "INR",
-        // Compact crores keep two decimals: ₹1.1 Cr must not read as ₹1 Cr.
-        maximumFractionDigits: value >= 10_000_000 ? 2 : 0,
-        notation: value >= 10_000_000 ? "compact" : "standard",
-      }).format(value);
+/** A failed load, with a way out — never an endless spinner or a false "not found". */
+export function LoadError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="panel flex flex-col items-center gap-3 p-10 text-center">
+      <p className="font-medium">This page couldn't load.</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+      >
+        Retry
+      </button>
+    </div>
+  );
+}
+
+/** A figure in its own currency — the one client formatter (see src/lib/money.ts). */
+export const money = (value: number | null | undefined, currency: string | null | undefined) =>
+  formatMoney(value, currency, null, { compact: true });
+
+/** Rupee-only shorthand; prefer `money(value, currency)` wherever the currency is known. */
+export const inr = (value: number | null | undefined) => money(value, "INR");

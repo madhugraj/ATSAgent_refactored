@@ -380,4 +380,178 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
       },
     ],
   },
+  {
+    id: "candidate-identification",
+    name: "Candidate identification: JD → ranked shortlist",
+    description:
+      "For organisations that only need the right candidates found. JDs come in through bulk JD import; each approved role is ranked against the whole talent pool automatically (evidence pass + requirement review). Start it for a role: the JD agent checks the imported JD for gaps, then the Intake & matching agent summarises the ranked shortlist and the evidence still missing for the recruiter. No interviews, offers or calls; nobody is contacted, moved or rejected.",
+    graph: {
+      nodes: [
+        n("trigger", "trigger", 300, 0, { label: "Role imported", event: "manual" }),
+        n("jd", "agent", 280, 110, {
+          label: "Check the imported JD",
+          agentType: "jd",
+          goal: "Requisition {{payload.requisitionId}} came from bulk JD import. Check its JD against the organisation's JD template and list anything missing or unclear (requirements, location, pay). Never change approved text.",
+        }),
+        n("jdOk", "condition", 300, 210, {
+          label: "Checked?",
+          field: "last.status",
+          op: "eq",
+          value: "done",
+        }),
+        n("intake", "agent", 280, 310, {
+          label: "Summarise the shortlist",
+          agentType: "intake",
+          goal: "Requisition {{payload.requisitionId}} has been ranked against the talent pool. For the recruiter, summarise the strongest candidates and the evidence each is still missing. Never contact, move or reject anyone; the recruiter decides on the shortlist page.",
+        }),
+        n("report", "report", 300, 420, { label: "Run report" }),
+        n("end", "end", 320, 520, { label: "Done" }),
+      ],
+      edges: [
+        { id: "e1", source: "trigger", target: "jd" },
+        { id: "e2", source: "jd", target: "jdOk" },
+        { id: "e2y", source: "jdOk", target: "intake", branch: "yes" },
+        { id: "e2n", source: "jdOk", target: "report", branch: "no" },
+        { id: "e3", source: "intake", target: "report" },
+        { id: "e4", source: "report", target: "end" },
+      ],
+    },
+    tests: [
+      {
+        name: "JD checked → shortlist summarised",
+        subjectType: "requisition",
+        payload: { requisitionId: "REQ-1" },
+        outcomes: {
+          jd: { status: "done", result: "No gaps" },
+          intake: { status: "done", result: "Top 5 summarised" },
+        },
+        expectEnd: "end",
+      },
+      {
+        name: "JD check fails → straight to the report",
+        subjectType: "requisition",
+        payload: { requisitionId: "REQ-1" },
+        outcomes: { jd: { status: "failed", result: "" } },
+        expectEnd: "end",
+      },
+    ],
+  },
+  {
+    id: "need-to-cv-matching-one-approval",
+    name: "Hiring need → requisition → JD → CV matching (one approval)",
+    description:
+      "Start it with a hiring need. The Requisition agent drafts the role and the department head's approval is the only one; the JD agent writes the JD, which is approved with the role; the Intake & matching agent then scores the CVs. Ends with a run report.",
+    graph: {
+      nodes: [
+        n("trigger", "trigger", 300, 0, {
+          label: "Hiring need",
+          event: "manual",
+          approvalLevels: 1,
+        }),
+        n("req", "agent", 280, 110, {
+          label: "Draft the requisition",
+          agentType: "requisition",
+          goal: "Hiring need: {{payload.need}}\nTurn it into a requisition — role, skills and weights, pay band backed by evidence — and submit it to the department head for approval.",
+        }),
+        n("reqOk", "condition", 300, 200, {
+          label: "Drafted?",
+          field: "last.status",
+          op: "eq",
+          value: "done",
+        }),
+        n("waitReq", "wait", 300, 290, {
+          label: "Department head approved",
+          event: "requisition.status_changed",
+          field: "payload.to",
+          op: "eq",
+          value: "approved",
+          timeoutHours: 168,
+        }),
+        n("okReq", "condition", 300, 350, {
+          label: "Approved in time?",
+          field: "wait.status",
+          op: "eq",
+          value: "happened",
+        }),
+        n("jd", "agent", 120, 470, {
+          label: "Write or use the JD",
+          agentType: "jd",
+          goal: "The requisition for this hiring need is approved. Use the uploaded JD if there is one, otherwise build it from the organisation's templates and profile. Hiring need: {{payload.need}}",
+        }),
+        n("jdOk", "condition", 140, 560, {
+          label: "JD ready?",
+          field: "last.status",
+          op: "eq",
+          value: "done",
+        }),
+        n("waitJd", "wait", 140, 640, {
+          label: "JD approved",
+          event: "jd.approved",
+          timeoutHours: 24,
+        }),
+        n("okJd", "condition", 140, 710, {
+          label: "JD approved?",
+          field: "wait.status",
+          op: "eq",
+          value: "happened",
+        }),
+        n("match", "agent", -40, 830, {
+          label: "Match CVs",
+          agentType: "intake",
+          goal: "The job description for this role is approved. Score the candidates' CVs against it, search the talent pool for strong matches and summarise the top candidates with reasons.",
+        }),
+        n("report", "report", 300, 950, { label: "Run report" }),
+        n("end", "end", 320, 1060, { label: "Done" }),
+      ],
+      edges: [
+        { id: "e1", source: "trigger", target: "req" },
+        { id: "e2", source: "req", target: "reqOk" },
+        { id: "e2y", source: "reqOk", target: "waitReq", branch: "yes" },
+        { id: "e2n", source: "reqOk", target: "report", branch: "no" },
+        { id: "e3", source: "waitReq", target: "okReq" },
+        { id: "e4", source: "okReq", target: "jd", branch: "yes" },
+        { id: "e5", source: "okReq", target: "report", branch: "no" },
+        { id: "e6", source: "jd", target: "jdOk" },
+        { id: "e6y", source: "jdOk", target: "waitJd", branch: "yes" },
+        { id: "e6n", source: "jdOk", target: "report", branch: "no" },
+        { id: "e7", source: "waitJd", target: "okJd" },
+        { id: "e8", source: "okJd", target: "match", branch: "yes" },
+        { id: "e9", source: "okJd", target: "report", branch: "no" },
+        { id: "e10", source: "match", target: "report" },
+        { id: "e11", source: "report", target: "end" },
+      ],
+    },
+    tests: [
+      {
+        name: "Everything happens",
+        subjectType: "requisition",
+        payload: { need: "Two data engineers in Chennai" },
+        outcomes: {
+          req: { status: "done", result: "REQ drafted and submitted" },
+          waitReq: { status: "done", result: "" },
+          jd: { status: "done", result: "JD v1 approved with the role" },
+          waitJd: { status: "done", result: "" },
+          match: { status: "done", result: "Top 5 summarised" },
+        },
+        expectEnd: "end",
+      },
+      {
+        name: "Requisition agent fails → straight to the report",
+        subjectType: "requisition",
+        payload: { need: "One data analyst" },
+        outcomes: { req: { status: "failed", result: "" } },
+        expectEnd: "end",
+      },
+      {
+        name: "Requisition never approved → report",
+        subjectType: "requisition",
+        payload: { need: "One data analyst" },
+        outcomes: {
+          req: { status: "done", result: "Submitted" },
+          waitReq: { status: "failed", result: "" },
+        },
+        expectEnd: "end",
+      },
+    ],
+  },
 ];

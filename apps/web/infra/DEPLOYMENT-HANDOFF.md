@@ -1,20 +1,20 @@
 # ATSIQ — GCP deployment handoff for DevOps
 
-> For the new production at www.scouts.yavar.ai use [docs/deployment-scouts-gcp.md](../docs/deployment-scouts-gcp.md).
+> **Legacy.** This describes the older Cloud Run deployment of ATSIQ (atsiq.yavar.ai). Scouts production (www.scouts.yavar.ai) runs on GKE: see [docs/deployment-scouts-gcp.md](../docs/deployment-scouts-gcp.md) §L for how it runs today.
 
 **Goal:** deploy ATSIQ (the ATS web app) to Google Cloud Run under **https://atsiq.yavar.ai**, backed by Cloud SQL PostgreSQL. The application is fully portable — a plain Node server + ordinary PostgreSQL + S3-compatible storage + SMTP. It has **no runtime dependency on Lovable or Supabase** (verified: the production build boots with only `DATABASE_URL` and `SESSION_SECRET` set).
 
-|                                                          |                                                                                                                                                                                                                                                               |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Source repo                                              | https://github.com/madhu-yavar/yavar-ats — branch `main` (deploy latest commit)                                                                                                                                                                               |
-| App type                                                 | TanStack Start (React 19 SSR on Nitro) → plain **Node server** (`.output/server/index.mjs`)                                                                                                                                                                   |
-| Container                                                | `Dockerfile` at repo root — multi-stage, final image `node:22-slim`, listens on **port 3000**, `HOST=0.0.0.0`                                                                                                                                                 |
-| Database                                                 | Ordinary **PostgreSQL 14+** (drizzle ORM). Schema source of truth: `packages/db/drizzle/pg-migrations/` applied by `packages/db/scripts/migrate-pg.mjs` (idempotent). **Do NOT use `drizzle-kit migrate`** — the runner is the only supported migration path. |
-| Auth                                                     | First-party: scrypt password hashes in the `users` table, httpOnly `atsiq_session` cookie, DB-backed `sessions` table. No external identity provider.                                                                                                         |
-| Object storage (CV vault, template sources, brand logos) | Any S3-compatible store. Recommended: **GCS bucket with HMAC keys**.                                                                                                                                                                                          |
-| Email                                                    | Any SMTP relay (`SMTP_URL`). Used for: registration confirmation, invitations, password reset, org approval notices, and the queued candidate emails (acknowledgment, stage update, interview invitation, offer) drained by the `process-email-outbox` cron.  |
-| Health probe                                             | **`GET /`** (HTTP 200). There is no `/health` endpoint.                                                                                                                                                                                                       |
-| Environment variables                                    | **Copy-ready template: `infra/env.production.example`** — the annotated production `.env`. Only `DATABASE_URL` + `SESSION_SECRET` are required to boot; `SMTP_URL` is required for email delivery.                                                            |
+|                                                          |                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Source repo                                              | https://github.com/madhu-yavar/yavar-ats — branch `main` (deploy latest commit)                                                                                                                                                                                                                                                                                                                                             |
+| App type                                                 | TanStack Start (React 19 SSR on Nitro) → plain **Node server** (`.output/server/index.mjs`)                                                                                                                                                                                                                                                                                                                                 |
+| Container                                                | `Dockerfile` at repo root — multi-stage, final image `node:22-slim`, listens on **port 3000**, `HOST=0.0.0.0`                                                                                                                                                                                                                                                                                                               |
+| Database                                                 | Ordinary **PostgreSQL 14+** (drizzle ORM). Schema source of truth: `packages/db/drizzle/pg-migrations/` applied by `packages/db/scripts/migrate-pg.mjs` (idempotent). **Do NOT use `drizzle-kit migrate`** — the runner is the only supported migration path.                                                                                                                                                               |
+| Auth                                                     | First-party: scrypt password hashes in the `users` table, httpOnly `atsiq_session` cookie, DB-backed `sessions` table. No external identity provider.                                                                                                                                                                                                                                                                       |
+| Object storage (CV vault, template sources, brand logos) | Any S3-compatible store. Recommended: **GCS bucket with HMAC keys**.                                                                                                                                                                                                                                                                                                                                                        |
+| Email                                                    | Any SMTP relay (`SMTP_URL`), or Microsoft Graph client-credentials mail as the `EMAIL_FROM` mailbox (`MICROSOFT_OAUTH_TENANT_ID`/`_CLIENT_ID`/`_CLIENT_SECRET`) when no relay is available. Used for: registration confirmation, invitations, password reset, org approval notices, and the queued candidate emails (acknowledgment, stage update, interview invitation, offer) drained by the `process-email-outbox` cron. |
+| Health probe                                             | **`GET /healthz`** (HTTP 200, no DB). Never probe `/`.                                                                                                                                                                                                                                                                                                                                                                      |
+| Environment variables                                    | **Copy-ready template: `infra/env.production.example`** — the annotated production `.env`. Only `DATABASE_URL` + `SESSION_SECRET` are required to boot; email needs `SMTP_URL` or the Graph credentials.                                                                                                                                                                                                                    |
 
 ---
 
@@ -199,15 +199,16 @@ On the Cloud Run URL:
 
 Cloud Scheduler (all call the app with `Authorization: Bearer <value of atsiq-cron-secret>`):
 
-| Schedule       | Target                                                                                                                                                             |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| every 5–15 min | `https://atsiq.yavar.ai/api/public/inbox-sync` (scores candidates that arrived through the careers-inbox webhook)                                                  |
-| hourly         | `https://atsiq.yavar.ai/api/public/sync-candidates`                                                                                                                |
-| every 5 min    | `https://atsiq.yavar.ai/api/public/process-email-outbox` (drains the candidate email queue)                                                                        |
-| every 15 min   | `https://atsiq.yavar.ai/api/public/sync-hrms` (refreshes the HRMS employee caches)                                                                                 |
-| every 15 min   | `https://atsiq.yavar.ai/api/public/board-sync` (job-board application poll/backfill + webhook-event retention)                                                     |
-| every 5 min    | `https://atsiq.yavar.ai/api/public/screening-prep` (prepares screening kits for shortlisted candidates in the background; retries ≤3)                              |
-| every 1 min    | `https://atsiq.yavar.ai/api/public/agent-tick` (drives the agent runtime: claims queued runs, resumes runs after a human decision; no-op until agents are enabled) |
+| Schedule       | Target                                                                                                                                                                                                                                                                                                         |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| every 5–15 min | `https://atsiq.yavar.ai/api/public/inbox-sync` (scores candidates that arrived through the careers-inbox webhook)                                                                                                                                                                                              |
+| hourly         | `https://atsiq.yavar.ai/api/public/sync-candidates`                                                                                                                                                                                                                                                            |
+| every 5 min    | `https://atsiq.yavar.ai/api/public/process-email-outbox` (drains the candidate email queue)                                                                                                                                                                                                                    |
+| every 15 min   | `https://atsiq.yavar.ai/api/public/sync-hrms` (refreshes the HRMS employee caches)                                                                                                                                                                                                                             |
+| every 15 min   | `https://atsiq.yavar.ai/api/public/board-sync` (job-board application poll/backfill + webhook-event retention)                                                                                                                                                                                                 |
+| every 5 min    | `https://atsiq.yavar.ai/api/public/screening-prep` (prepares screening kits for shortlisted candidates in the background; retries ≤3)                                                                                                                                                                          |
+| every 2 min    | `https://atsiq.yavar.ai/api/public/cv-processing` (extracts evidence claims from new CV versions; from A3 also drains archive imports; retries ≤3, defers at the AI spend cap; stages run in parallel with `CV_PROCESSING_CONCURRENCY` (default 8) AI calls each; ranking waits for an org's import to finish) |
+| every 1 min    | `https://atsiq.yavar.ai/api/public/agent-tick` (drives the agent runtime: claims queued runs, resumes runs after a human decision; no-op until agents are enabled)                                                                                                                                             |
 
 Registering these in Cloud Scheduler is a **devops step** — the app only serves the
 routes. Until `screening-prep` is registered, screening kits are still built when a
@@ -231,6 +232,22 @@ see the SLOs on **Platform → Service health**. Support can find any request fr
 `x-request-id` response header: `jsonPayload.trace_id="<id>"` in Logs Explorer.
 
 ## 8. Notes & gotchas
+
+- Third AI try (migration 0123): set `VERTEX_PROJECT=atsiq-508808`, `VERTEX_LOCATION=global` and
+  `VERTEX_FALLBACK_MODEL=gemini-4-hydrogen` on the app (tested 2026-12-06; models are reachable only in the
+  global region; the Vertex AI API was enabled 2026-12-06) and grant the
+  pod's workload-identity service account `roles/aiplatform.user`; then switch it on per
+  organisation in the platform console (Manning Global is already on in the local copies).
+  The same switch (or an organisation's own stored Vertex account) makes Vertex AI the main route
+  for all its Gemini calls and embeddings. Embeddings are regional: they run at `us-central1`
+  when `VERTEX_LOCATION=global` (`VERTEX_EMBED_LOCATION` overrides); `gemini-embedding-2-preview`
+  is served there and matches the stored vectors.
+- **Insight window vs. the night scaler.** Insight building runs only in
+  `INSIGHT_WINDOW` (default 21:00–07:00 IST plus weekends). If the CNPG
+  namespace scaler stops the database at night and at weekends, nothing is
+  built: set `INSIGHT_WINDOW` to a slot when the database is up and
+  `INSIGHT_WEEKENDS=off`, or keep the database up for the window. Migration
+  0122 adds `org_insight_builds`.
 
 - **Do not run `drizzle-kit migrate` against this database.** The schema path is
   `packages/db/drizzle/pg-migrations/` + `packages/db/scripts/migrate-pg.mjs` only. Future schema

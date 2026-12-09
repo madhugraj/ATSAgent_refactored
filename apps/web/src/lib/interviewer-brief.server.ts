@@ -19,7 +19,7 @@ import {
   requisitions,
   screeningRuns,
 } from "@db/schema";
-import { env } from "../server/env";
+import { env } from "@ats/config/server";
 import { buildIcs } from "@ats/comms/shared";
 
 /** The first sentence — a brief never ends mid-word on "…". */

@@ -32,6 +32,8 @@ import {
   type AiConfig,
 } from "@/lib/ai-gateway.server";
 import { assertRole, type AppRole } from "@/lib/auth.middleware";
+import { CAPABILITY_MESSAGE, type Capability } from "@/lib/capabilities";
+import { capabilitiesOf } from "@/lib/capabilities.server";
 import { db } from "../db";
 import { writeAudit } from "../audit";
 import { log } from "../log";
@@ -61,7 +63,7 @@ import {
 import { ensureDefinition, manifestHash, RUNTIME_RULES } from "./manifest.server";
 import { looksLikeInjection } from "./injection";
 import { decideToolCall, loadPolicy } from "./policy";
-import { getTool, type ToolContext } from "./registry";
+import { AGENT_CAPABILITY_MESSAGE, agentGatedOff, getTool, type ToolContext } from "./registry";
 import { LIVE_RUN_STATUSES, runSubjectGone, staleReasonSql } from "./task-liveness";
 
 /**
@@ -100,8 +102,11 @@ export const HARNESS_LIMITS = {
   maxAttempts: MAX_ATTEMPTS,
   turnsPerTick: TURNS_PER_TICK,
   concurrency: CONCURRENCY,
-  /** agent_runs.max_tokens default (per run). */
-  maxTokensPerRun: 200_000,
+  /**
+   * Default token allowance per stretch of work. Successful runs use up to
+   * ~570k (requisition) and ~300k (intake); 200k stopped real work mid-way.
+   */
+  maxTokensPerRun: 600_000,
   /** Budget-paused runs are re-checked after this many minutes. */
   budgetRecheckMinutes: 60,
 } as const;
@@ -212,6 +217,11 @@ type RejectionSubject = {
   type: "rejection";
   items: { applicationId: string; reason: string; expects?: string }[];
 };
+/** The final shortlist, in rank order: ticked go forward, nobody is rejected. */
+type ShortlistSubject = {
+  type: "shortlist";
+  items: { applicationId: string; reason: string; expects?: string }[];
+};
 type HiringDecisionSubject = {
   type: "hiring_decision";
   applicationId: string;
@@ -240,6 +250,7 @@ type PayConventionsSubject = { type: "pay_conventions"; draftId: string; expects
 type PolicyFindingSubject = { type: "policy_finding"; findingId: string; expects?: string };
 type PolicyBriefingSubject = { type: "policy_briefing"; briefingId: string; expects?: string };
 type GateSubject =
+  | import("./round-gate.server").RoundAdditionSubject
   | ExpertBriefSubject
   | import("../panel/review.server").PanelReviewSubject
   | OrgProfileSubject
@@ -251,6 +262,7 @@ type GateSubject =
   | NewPanelistSubject
   | RecordSubject
   | RejectionSubject
+  | ShortlistSubject
   | HiringDecisionSubject
   | ScreeningDecisionSubject
   | OfferReleaseSubject
@@ -456,6 +468,10 @@ async function gateFor(orgId: string, subject: GateSubject): Promise<GateInfo | 
     };
   }
   if (subject.type === "panel_approval") return panelGateFor(orgId, subject);
+  if (subject.type === "round_addition") {
+    const { roundGateFor } = await import("./round-gate.server");
+    return roundGateFor(orgId, subject);
+  }
   if (subject.type === "expert_brief") return expertBriefGateFor(orgId, subject);
   if (subject.type === "panel_substitute") return substituteGateFor(orgId, subject);
   if (subject.type === "new_panelist") return newPanelistGateFor(orgId, subject);
@@ -707,6 +723,7 @@ async function gateFor(orgId: string, subject: GateSubject): Promise<GateInfo | 
       subject: { ...subject, expects: row.stage },
     };
   }
+  if (subject.type === "shortlist") return shortlistGate(orgId, subject);
   if (subject.type === "rejection") {
     const ids = subject.items.map((i) => i.applicationId);
     const rows = await db
@@ -764,6 +781,47 @@ async function gateFor(orgId: string, subject: GateSubject): Promise<GateInfo | 
     return { error: `The job description is ${jd.status}, not waiting for review.` };
   }
   return { role: "department_head", status: jd.status };
+}
+
+/** Stages a shortlist may draw from: still being screened, never past it. */
+export const SHORTLIST_FROM = new Set(["applied", "ai_screened", "shortlisted", "reserve"]);
+
+async function shortlistGate(
+  orgId: string,
+  subject: ShortlistSubject,
+): Promise<GateInfo | { error: string }> {
+  const ids = [...new Set(subject.items.map((i) => i.applicationId))];
+  if (ids.length !== subject.items.length) return { error: "A candidate is listed twice." };
+  const rows = await db
+    .select({
+      id: applications.id,
+      stage: applications.stage,
+      requisitionId: applications.requisitionId,
+      name: candidates.fullName,
+    })
+    .from(applications)
+    .innerJoin(candidates, eq(candidates.id, applications.candidateId))
+    .where(and(inArray(applications.id, ids), eq(applications.orgId, orgId)));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const missing = ids.filter((id) => !byId.has(id));
+  if (missing.length) return { error: `Applications not found: ${missing.join(", ")}` };
+  if (new Set(rows.map((r) => r.requisitionId)).size > 1)
+    return { error: "A shortlist is for one requisition; propose one per role." };
+  const past = rows.filter((r) => !SHORTLIST_FROM.has(r.stage));
+  if (past.length)
+    return {
+      error: `Leave out candidates already past screening or closed (${past.length}); list only applied, scored, shortlisted or kept-for-later candidates.`,
+    };
+  const items = subject.items.map((i) => ({ ...i, expects: byId.get(i.applicationId)!.stage }));
+  return {
+    role: null,
+    status: "batch",
+    toPrincipal: true,
+    detail: `Shortlist (${items.length}):\n${items
+      .map((i, n) => `${n + 1}. ${byId.get(i.applicationId)!.name} — ${i.reason}`)
+      .join("\n")}`,
+    subject: { type: "shortlist", items },
+  };
 }
 
 /**
@@ -850,6 +908,10 @@ async function performGate(
     return;
   }
   if (subject.type === "panel_approval") return performPanelGate(orgId, userId, subject, decision);
+  if (subject.type === "round_addition") {
+    const { performRoundGate } = await import("./round-gate.server");
+    return performRoundGate(orgId, actor, subject, decision);
+  }
   if (subject.type === "expert_brief")
     return performExpertBriefGate(orgId, userId, subject, decision);
   if (subject.type === "panel_review") {
@@ -1005,10 +1067,45 @@ async function performGate(
     });
     return;
   }
+  if (subject.type === "shortlist") {
+    if (decision.status !== "approved") return; // declining moves nobody
+    const { moveStageCore } = await import("@/lib/pipeline.server");
+    const out = new Set(decision.leaveOut ?? []);
+    const ids = subject.items.map((i) => i.applicationId);
+    const now = await db
+      .select({ id: applications.id, stage: applications.stage })
+      .from(applications)
+      .where(and(inArray(applications.id, ids), eq(applications.orgId, orgId)));
+    const stageOf = new Map(now.map((a) => [a.id, a.stage]));
+    for (const item of subject.items) {
+      const stage = stageOf.get(item.applicationId);
+      // Skip anyone who moved since the shortlist was proposed.
+      if (!stage || (item.expects && stage !== item.expects)) continue;
+      if (out.has(item.applicationId)) {
+        // Left off by the reviewer: kept for later, never rejected.
+        if (stage === "shortlisted")
+          await moveStageCore(actor, {
+            applicationId: item.applicationId,
+            toStage: "reserve",
+            reason: "Left off the final shortlist",
+          });
+        continue;
+      }
+      if (stage === "shortlisted") continue;
+      await moveStageCore(actor, {
+        applicationId: item.applicationId,
+        toStage: "shortlisted",
+        reason: item.reason,
+      });
+    }
+    return;
+  }
   if (subject.type === "rejection") {
     if (decision.status !== "approved") return; // declining rejects nobody
     const { moveStageCore } = await import("@/lib/pipeline.server");
+    const keep = new Set(decision.keep ?? []);
     for (const item of subject.items) {
+      if (keep.has(item.applicationId)) continue; // the reviewer kept them
       const [app] = await db
         .select({ stage: applications.stage })
         .from(applications)
@@ -1205,7 +1302,7 @@ export async function startRun(input: {
   maxSteps?: number;
   /** Hiring-desk thread; defaults to the thread of the subject's requisition. */
   conversationId?: string | null;
-}): Promise<{ runId: string }> {
+}): Promise<{ runId: string; deduped?: true }> {
   // Studio agents (`studio:<slug>`) resolve to their published version, and
   // only in an organisation the super admin granted them to.
   const resolved = await runDefinition(input.orgId, input.agentType);
@@ -1216,6 +1313,16 @@ export async function startRun(input: {
         : `Unknown agent: ${input.agentType}`,
     );
   const def = resolved.def;
+  // Tenant workflow profile (§1.2): a stock agent whose every capability is
+  // gated off never starts. Studio agents (`studio:<slug>`) are not skipped
+  // here — their tools are gated per call instead.
+  if (!isStudioType(input.agentType)) {
+    const caps = await capabilitiesOf(input.orgId);
+    if (agentGatedOff(caps, input.agentType)) throw new Error(AGENT_CAPABILITY_MESSAGE);
+    // Locked agents (not granted to the organisation by the platform) never start.
+    const { assertAgentGranted } = await import("./grants.server");
+    await assertAgentGranted(input.orgId, input.agentType);
+  }
   const definition = await ensureDefinition(def);
   let conversationId = input.conversationId ?? null;
   if (!conversationId && input.subjectId) {
@@ -1259,14 +1366,10 @@ export async function startRun(input: {
         ...(resolved.blueprintId
           ? { blueprintId: resolved.blueprintId, blueprintVersion: resolved.blueprintVersion }
           : {}),
-        ...(startPolicy.maxTokensPerLeg || def.maxTokens
-          ? {
-              maxTokens: Math.min(
-                startPolicy.maxTokensPerLeg ?? def.maxTokens!,
-                RUN_LIMITS.maxTokensPerLeg,
-              ),
-            }
-          : {}),
+        maxTokens: Math.min(
+          startPolicy.maxTokensPerLeg ?? def.maxTokens ?? HARNESS_LIMITS.maxTokensPerRun,
+          RUN_LIMITS.maxTokensPerLeg,
+        ),
         conversationId,
         transcript: [{ role: "user", content: input.goal } satisfies AgentMessage],
         // Started from an HTTP request: join its trace, so the request ID finds the run.
@@ -1297,7 +1400,8 @@ export async function startRun(input: {
       agent: input.agentType,
       run_id: existing.id,
     });
-    return { runId: existing.id };
+    // Callers must not announce this as new work: the goal went nowhere.
+    return { runId: existing.id, deduped: true as const };
   }
   await writeAudit({
     actor: `agent:${input.agentType}:${run!.id}`,
@@ -1389,6 +1493,10 @@ export type TaskDecision =
       comment?: string | undefined;
       /** A screening decision decided the other way (proceed instead of hold, or the reverse). */
       outcome?: "proceed" | "hold" | undefined;
+      /** A rejection batch approved in part: these applications are kept. */
+      keep?: string[] | undefined;
+      /** A shortlist approved in part: these applications are left off it. */
+      leaveOut?: string[] | undefined;
     }
   | {
       status: "rejected";
@@ -1737,6 +1845,17 @@ export async function runAgentTick(
         eq(agentPolicies.enabled, true),
       ),
     );
+  // Aditi (copilot) is on by default: queued runs go unless a row switches it off.
+  const switchedOff = db
+    .select({ one: sql`1` })
+    .from(agentPolicies)
+    .where(
+      and(
+        eq(agentPolicies.orgId, agentRuns.orgId),
+        sql`${agentPolicies.agentType} = ${agentRuns.agentType}`,
+        eq(agentPolicies.enabled, false),
+      ),
+    );
   const dueIds = db
     .select({ id: agentRuns.id })
     .from(agentRuns)
@@ -1748,7 +1867,7 @@ export async function runAgentTick(
         sql`not exists (${paused})`,
         // A dry-run replay changes nothing, so it does not need the agent switched on.
         // The Voice Guard is on whenever an AI phone agent is (mandatory review).
-        sql`(${agentRuns.mode} = 'replay' or exists (${switchedOn}) or (${agentRuns.agentType} = 'voice_guard' and exists (select 1 from agent_policies vp where vp.org_id = ${agentRuns.orgId} and vp.agent_type in ('screening_call', 'scheduling_call', 'negotiation_call', 'confirmation_call', 'panel_check_call') and vp.enabled)))`,
+        sql`(${agentRuns.mode} = 'replay' or exists (${switchedOn}) or (${agentRuns.agentType} = 'copilot' and not exists (${switchedOff})) or (${agentRuns.agentType} = 'voice_guard' and exists (select 1 from agent_policies vp where vp.org_id = ${agentRuns.orgId} and vp.agent_type in ('screening_call', 'scheduling_call', 'negotiation_call', 'confirmation_call', 'panel_check_call') and vp.enabled)))`,
         opts.orgId ? eq(agentRuns.orgId, opts.orgId) : undefined,
         opts.onlyRunId ? eq(agentRuns.id, opts.onlyRunId) : undefined,
       ),
@@ -1780,6 +1899,8 @@ export async function runAgentTick(
         agent: run.agentType,
       });
       const scoped = run;
+      hookShutdown();
+      driving.add(scoped.id);
       // Every log line inside the run (gateway, tools) carries the run's trace,
       // not that of whichever request or tick happens to drive it.
       const outcome = await withRequestContext(runTraceContext(scoped.traceId), () =>
@@ -1792,6 +1913,7 @@ export async function runAgentTick(
         await finish(run!, "failed", null, e instanceof Error ? e.message : String(e));
         return "failed" as const;
       });
+      driving.delete(scoped.id);
       runLog.info("agent.run.turn", { outcome, duration_ms: Date.now() - started });
       counts[outcome]++;
     }
@@ -1833,6 +1955,50 @@ export async function runAgentTick(
 
 /* -------------------------------------------------------------- internals */
 
+/* ------------------------------------------------- release on shutdown */
+
+/** Runs this process is driving right now. */
+const driving = new Set<string>();
+let shutdownHooked = false;
+
+/**
+ * Put the runs this process is driving straight back in the queue, so another
+ * replica picks them up on its next tick instead of after the lease expires.
+ * A deploy is not the run's fault: no attempt is counted. Exported for tests.
+ */
+export async function releaseDrivenRuns(): Promise<number> {
+  if (!driving.size) return 0;
+  const released = await db
+    .update(agentRuns)
+    .set({ status: "queued", leaseUntil: null, updatedAt: new Date() })
+    .where(and(inArray(agentRuns.id, [...driving]), eq(agentRuns.status, "running")))
+    .returning({ id: agentRuns.id });
+  driving.clear();
+  return released.length;
+}
+
+/** Test hook: mark a run as driven by this process. */
+export function markDrivingForTest(id: string) {
+  driving.add(id);
+}
+
+function hookShutdown() {
+  if (shutdownHooked || typeof process === "undefined" || !process.on) return;
+  shutdownHooked = true;
+  const stop = (signal: string) => {
+    void releaseDrivenRuns()
+      .then((n) => {
+        if (n) log.info("agent.runs.released_on_shutdown", { signal, runs: n });
+      })
+      .catch((e: unknown) =>
+        log.error("agent.runs.release_failed", { error: e instanceof Error ? e : String(e) }),
+      )
+      .finally(() => process.exit(0));
+  };
+  process.once("SIGTERM", () => stop("SIGTERM"));
+  process.once("SIGINT", () => stop("SIGINT"));
+}
+
 /** Extend this worker's lease on a running run; false when the run is no longer ours. */
 async function renewLease(run: AgentRun): Promise<boolean> {
   const held = await db
@@ -1850,6 +2016,13 @@ async function driveRun(run: AgentRun): Promise<"done" | "awaiting" | "yielded" 
     await finish(run, "failed", null, `Unknown agent: ${run.agentType}`);
     return "failed";
   }
+  // A grant revoked while the run was queued or waiting: it stops here.
+  const { agentGranted, NOT_GRANTED_MESSAGE } = await import("./grants.server");
+  // (A dry-run replay acts on nothing real, so it may rehearse a locked agent.)
+  if (run.mode !== "replay" && !(await agentGranted(run.orgId, run.agentType))) {
+    await finish(run, "failed", null, NOT_GRANTED_MESSAGE);
+    return "failed";
+  }
   // Blueprints rename tools: the model sees the alias, the runtime runs the
   // real tool. Identity for stock agents.
   const toReal = aliasToReal(def);
@@ -1859,6 +2032,9 @@ async function driveRun(run: AgentRun): Promise<"done" | "awaiting" | "yielded" 
       ? { ...m, name: aliasOf(m.name) }
       : m;
   const policy = await loadPolicy(run.orgId, run.agentType);
+  // The tenant's capability set for this leg (§1.2): gated tools are not
+  // offered to the model and a call to one is refused before any side effect.
+  const caps = await capabilitiesOf(run.orgId);
   const ctx: ToolContext = {
     orgId: run.orgId,
     principalUserId: run.principalUserId,
@@ -1875,7 +2051,7 @@ async function driveRun(run: AgentRun): Promise<"done" | "awaiting" | "yielded" 
   if (run.pending) {
     for (const p of run.pending as PendingCall[]) {
       const [task] = await db.select().from(agentTasks).where(eq(agentTasks.id, p.taskId)).limit(1);
-      const message = await applyDecision(ctx, task, p.call, seq++);
+      const message = await applyDecision(ctx, task, p.call, seq++, caps);
       transcript.push(shownAs(message));
     }
     // A person decided: the next stretch of work gets a fresh allowance.
@@ -1891,19 +2067,25 @@ async function driveRun(run: AgentRun): Promise<"done" | "awaiting" | "yielded" 
 
   const allowed = new Set(def.tools);
   const specs: AgentToolSpec[] = [
-    ...def.tools.flatMap((name) => {
-      const t = getTool(name);
-      const shown = def.toolAliases?.[name];
-      return t
-        ? [
-            {
-              name: shown?.name ?? name,
-              description: shown?.description ?? t.description,
-              parameters: toolParameters(t.input),
-            },
-          ]
-        : [];
-    }),
+    ...def.tools
+      // Tools the organisation's profile gates off are not offered at all.
+      .filter((name) => {
+        const t = getTool(name);
+        return !t?.capability || caps.includes(t.capability);
+      })
+      .flatMap((name) => {
+        const t = getTool(name);
+        const shown = def.toolAliases?.[name];
+        return t
+          ? [
+              {
+                name: shown?.name ?? name,
+                description: shown?.description ?? t.description,
+                parameters: toolParameters(t.input),
+              },
+            ]
+          : [];
+      }),
     ...(Object.keys(HITL_TOOLS) as HitlName[]).map((name) => ({
       name,
       description: HITL_TOOLS[name].description,
@@ -1974,19 +2156,26 @@ async function driveRun(run: AgentRun): Promise<"done" | "awaiting" | "yielded" 
       tokensUsed,
       legStepStart: run.legStepStart,
       legTokenStart: run.legTokenStart,
-      // The organisation's raised limits apply to runs already under way.
+      // The organisation's raised limits apply to runs already under way, and
+      // runs started under the old 200k default get today's allowance.
       maxSteps: policy.maxStepsPerLeg ?? run.maxSteps,
-      maxTokens: policy.maxTokensPerLeg ?? run.maxTokens,
+      maxTokens: policy.maxTokensPerLeg ?? Math.max(run.maxTokens, HARNESS_LIMITS.maxTokensPerRun),
     });
-    if (reached) {
+    if (reached === "ceiling") {
       await save(run, transcript, null, stepCount, tokensUsed);
-      await finish(
-        run,
-        "failed",
-        null,
-        reached === "ceiling" ? CEILING_MESSAGE : LEG_LIMIT_MESSAGE,
-      );
+      await finish(run, "failed", null, CEILING_MESSAGE);
       return "failed";
+    }
+    if (reached === "leg") {
+      // A stretch used its allowance: carry on with a fresh one rather than
+      // stopping work part-done. The ceiling (legCeiling stretches) and the
+      // organisation's monthly budget still stop a run that goes round in circles.
+      run.legStepStart = stepCount;
+      run.legTokenStart = tokensUsed;
+      await db
+        .update(agentRuns)
+        .set({ legStepStart: stepCount, legTokenStart: tokensUsed })
+        .where(eq(agentRuns.id, run.id));
     }
 
     const started = Date.now();
@@ -1996,6 +2185,7 @@ async function driveRun(run: AgentRun): Promise<"done" | "awaiting" | "yielded" 
       tools: specs,
       orgId: run.orgId,
       feature: def.feature,
+      ...(def.thinking ? { thinking: def.thinking } : {}),
       ...(modelOverride ? { config: modelOverride } : {}),
     });
     stepCount++;
@@ -2060,9 +2250,30 @@ async function driveRun(run: AgentRun): Promise<"done" | "awaiting" | "yielded" 
     }
 
     const pending: PendingCall[] = [];
-    for (const shownCall of res.toolCalls) {
-      const call = { ...shownCall, name: toReal.get(shownCall.name) ?? shownCall.name };
-      const outcome = await handleCall(run, ctx, policy, allowed, call, seq++);
+    // Consecutive read-only lookups in one turn run together (a requisition
+    // turn of four lookups no longer waits on each in turn — 2026-12-04 RCA).
+    // Writes, proposals and person-in-the-loop calls still run one at a time,
+    // in the model's order; outcomes are applied in that order either way.
+    const calls = res.toolCalls.map((shownCall) => ({
+      call: { ...shownCall, name: toReal.get(shownCall.name) ?? shownCall.name },
+      seq: seq++,
+    }));
+    // A run of reads starts together only once every earlier call in the turn
+    // has finished, so a read never overtakes a write the model put before it.
+    const outcomes = new Map<number, Promise<CallOutcome>>();
+    for (let i = 0; i < calls.length; i++) {
+      const { call, seq: callSeq } = calls[i]!;
+      if (!outcomes.has(callSeq) && isParallelRead(call.name, allowed)) {
+        let j = i;
+        while (j < calls.length && isParallelRead(calls[j]!.call.name, allowed)) j++;
+        await mapWithLimit(calls.slice(i, j), PARALLEL_READS, async (c) => {
+          const p = handleCall(run, ctx, policy, allowed, caps, c.call, c.seq);
+          outcomes.set(c.seq, p);
+          await p.catch(() => undefined);
+        });
+      }
+      const outcome = await (outcomes.get(callSeq) ??
+        handleCall(run, ctx, policy, allowed, caps, call, callSeq));
       if (outcome.kind === "message") transcript.push(shownAs(outcome.message));
       else if (outcome.kind === "pending") pending.push({ taskId: outcome.taskId, call });
       else {
@@ -2103,11 +2314,30 @@ type CallOutcome =
   | { kind: "pending"; taskId: string }
   | { kind: "handoff"; reason: string };
 
+/** How many read-only tool calls from one turn may run at once. */
+const PARALLEL_READS = 4;
+
+/** A registered read-risk tool that needs no person and proposes nothing. */
+function isParallelRead(name: string, allowed: Set<string>): boolean {
+  if (isHitl(name) || !allowed.has(name)) return false;
+  const tool = getTool(name);
+  return Boolean(tool && tool.risk === "read" && !tool.proposes);
+}
+
+async function mapWithLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) await fn(items[next++]!);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
 async function handleCall(
   run: AgentRun,
   ctx: ToolContext,
   policy: Awaited<ReturnType<typeof loadPolicy>>,
   allowed: Set<string>,
+  caps: Capability[],
   call: AgentToolCall,
   seq: number,
 ): Promise<CallOutcome> {
@@ -2179,6 +2409,10 @@ async function handleCall(
 
   const tool = allowed.has(call.name) ? getTool(call.name) : undefined;
   if (!tool) return toolError(`Unknown tool: ${call.name}`);
+  // The profile may have changed since the leg's specs were built (or the model
+  // may have guessed a hidden tool): refuse before anything runs or opens.
+  if (tool.capability && !caps.includes(tool.capability))
+    return toolError(CAPABILITY_MESSAGE, true);
   const parsed = tool.input.safeParse(call.args);
   if (!parsed.success) return toolError(`Invalid arguments: ${parsed.error.message}`);
 
@@ -2244,7 +2478,7 @@ async function handleCall(
   const notify = tool.risk !== "read" && policy.autonomy === "act_and_notify";
   return {
     kind: "message",
-    message: await execute(run, ctx, tool.name, call, parsed.data, seq, notify),
+    message: await execute(run, ctx, tool.name, call, parsed.data, seq, notify, caps),
   };
 }
 
@@ -2425,8 +2659,22 @@ async function execute(
   args: unknown,
   seq: number,
   notify = false,
+  caps: Capability[] = [],
 ): Promise<AgentMessage> {
   const tool = getTool(name)!;
+  // Last guard before any side effect: the capability may have been gated off
+  // while this call waited for a person's approval.
+  if (tool.capability && !caps.includes(tool.capability)) {
+    await recordStep(run, seq, {
+      kind: "tool",
+      toolName: name,
+      toolCallId: call.id,
+      status: "error",
+      input: redactArgs(args),
+      output: { error: CAPABILITY_MESSAGE, refused: true },
+    });
+    return { role: "tool", toolCallId: call.id, name, content: CAPABILITY_MESSAGE, isError: true };
+  }
   const started = Date.now();
   try {
     // A tool working on one candidate / role: its AI calls count towards them.
@@ -2513,6 +2761,7 @@ async function applyDecision(
   task: typeof agentTasks.$inferSelect | undefined,
   call: AgentToolCall,
   seq: number,
+  caps: Capability[] = [],
 ): Promise<AgentMessage> {
   const reply = (content: string, isError = false): AgentMessage => ({
     role: "tool",
@@ -2549,6 +2798,28 @@ async function applyDecision(
       true,
     );
   }
+  if (
+    task.status === "rejected" &&
+    (task.proposedAction as { args?: { subject?: { type?: string } } } | null)?.args?.subject
+      ?.type === "rejection"
+  ) {
+    // "Keep everyone" on a rejection batch: nobody is rejected. Say so plainly,
+    // or the agent asks the person why they declined.
+    const reason = response["reason"] ? ` Their note: ${String(response["reason"])}` : "";
+    return told(
+      `The person chose to keep every candidate in this batch — nobody is rejected and they stay where they are.${reason} ` +
+        "This is the decision, not a question: do not ask why, and do not propose rejecting these candidates again in this run. Carry on with the rest of your work.",
+    );
+  }
+  const subjectType = (task.proposedAction as { args?: { subject?: { type?: string } } } | null)
+    ?.args?.subject?.type;
+  if (task.status === "rejected" && subjectType === "shortlist") {
+    const reason = response["reason"] ? ` Their note: ${String(response["reason"])}` : "";
+    return told(
+      `The person did not approve this shortlist — nobody was moved.${reason} ` +
+        "Do not propose it again in this run and do not ask why. Finish with your summary.",
+    );
+  }
   if (task.status === "rejected") {
     const reason = response["reason"] ? ` Reason: ${String(response["reason"])}` : "";
     return told(`A person declined this request.${reason}`, true);
@@ -2570,11 +2841,18 @@ async function applyDecision(
       return told(`${await approvedPanelWords(task.orgId, subject)}${comment}`);
     if (subject?.type === "new_panelist")
       return told(`${await newPanelistWords(task.orgId, task.id)}${comment}`);
+    if (subject?.type === "round_addition") {
+      const { roundAddedWords } = await import("./round-gate.server");
+      return told(`${await roundAddedWords(task.orgId, subject)}${comment}`);
+    }
     return told(`Approved.${comment}`);
   }
   // An approved tool call runs with the (possibly edited) arguments, re-validated.
   const tool = getTool(call.name);
   if (!tool || !run) return reply(`Unknown tool: ${call.name}`, true);
+  // The capability may have been gated off while the person was deciding:
+  // nothing runs, and the trail shows why.
+  if (tool.capability && !caps.includes(tool.capability)) return told(CAPABILITY_MESSAGE, true);
   const edited = response["args"] !== undefined ? response["args"] : call.args;
   const parsed = tool.input.safeParse(edited);
   if (!parsed.success)
@@ -2583,7 +2861,7 @@ async function applyDecision(
   // (their own permissions apply and the audit names them).
   const asApprover =
     tool.approverRole && task.decidedBy ? { ...ctx, principalUserId: task.decidedBy } : ctx;
-  return execute(run, asApprover, tool.name, call, parsed.data, seq);
+  return execute(run, asApprover, tool.name, call, parsed.data, seq, false, caps);
 }
 
 async function openTask(
@@ -2744,6 +3022,23 @@ async function finish(
       error: error ? error.slice(0, 300) : null,
     },
   });
+  // Publishing done: the Distribution agent advertises the role next (in that order,
+  // so the thread reads publish, then advertise).
+  if (status === "done" && run.agentType === "publishing" && run.subjectId && run.mode === "live") {
+    try {
+      const { emitAgentEvent } = await import("./events");
+      await emitAgentEvent({
+        orgId: run.orgId,
+        type: "role.published",
+        subjectType: "requisition",
+        subjectId: run.subjectId,
+        actorUserId: run.principalUserId,
+        payload: { runId: run.id },
+      });
+    } catch (e) {
+      log.warn("agent.role_published_event_failed", { run_id: run.id, error: e as Error });
+    }
+  }
   // An agent workflow waiting on this run moves to its next step.
   await moveWorkflowsOn({ id: run.id, orgId: run.orgId, status, result });
   if (run.conversationId) {
@@ -2906,6 +3201,30 @@ export async function cancelStaleRequests(
     )
     .returning({ id: agentTasks.id, runId: agentTasks.runId });
   closed.push(...decisions);
+  // A stand-in proposed for the round the candidate has just left: that round is over.
+  const standIns = await db
+    .update(agentTasks)
+    .set({
+      status: "cancelled",
+      response: {
+        status: "cancelled",
+        reason: `the candidate moved from ${fromStage} to ${toStage}, so a stand-in for that round no longer applies.`,
+      } as never,
+      decidedAt: now,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(agentTasks.orgId, orgId),
+        eq(agentTasks.status, "open"),
+        eq(agentTasks.kind, "gate"),
+        sql`${agentTasks.proposedAction} -> 'args' -> 'subject' ->> 'type' = 'panel_substitute'`,
+        sql`${agentTasks.proposedAction} -> 'args' -> 'subject' ->> 'applicationId' = ${applicationId}`,
+        sql`'l' || (${agentTasks.proposedAction} -> 'args' -> 'subject' ->> 'level') = ${fromStage}`,
+      ),
+    )
+    .returning({ id: agentTasks.id, runId: agentTasks.runId });
+  closed.push(...standIns);
   for (const t of closed) {
     await writeAudit({
       actor: "system:stage-change",
@@ -2918,6 +3237,35 @@ export async function cancelStaleRequests(
     await requeueIfUnblocked(t.runId);
   }
   return closed.length;
+}
+
+/**
+ * A round that will not happen (called off, missed): its open stand-in
+ * requests no longer apply — closed, so the Interview coordinator can offer
+ * new times instead of waiting on them.
+ */
+export async function closeRoundRequests(
+  orgId: string,
+  applicationId: string,
+  level: number,
+): Promise<number> {
+  const open = await db
+    .select({ id: agentTasks.id, runId: agentTasks.runId, orgId: agentTasks.orgId })
+    .from(agentTasks)
+    .where(
+      and(
+        eq(agentTasks.orgId, orgId),
+        eq(agentTasks.status, "open"),
+        sql`${agentTasks.proposedAction} -> 'args' -> 'subject' ->> 'type' = 'panel_substitute'`,
+        sql`${agentTasks.proposedAction} -> 'args' -> 'subject' ->> 'applicationId' = ${applicationId}`,
+        sql`(${agentTasks.proposedAction} -> 'args' -> 'subject' ->> 'level')::int = ${level}`,
+      ),
+    );
+  return closeTasks(
+    open as TaskRef[],
+    `The L${level} interview will not go ahead as booked; new times are being offered.`,
+    "system:round-missed",
+  );
 }
 
 /* ------------------------------------- requests that outlived their work */

@@ -9,6 +9,7 @@ export {
   TEMPLATE_EXTRACTION_HINT,
   LinkedinPostTemplateConfig,
   JdTemplateConfig,
+  CvTemplateConfig,
   JobCardZone,
   JobCardTemplateConfig,
   OfferLetterTemplateConfig,

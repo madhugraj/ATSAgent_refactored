@@ -43,7 +43,7 @@ gcloud builds submit \
   --tag REGION-docker.pkg.dev/PROJECT/REGISTRY/atsiq:TAG
 ```
 
-Container: port **3000**, `HOST=0.0.0.0`. No `/health` endpoint exists — use `GET /` (HTTP 200) as readiness/liveness probe. One DB migration **Job per release** (below) must complete before rolling the Deployment.
+Container: port **3000**, `HOST=0.0.0.0`. Probe `GET /healthz` (HTTP 200, `ok`; no DB, SSR or auth) for startup, readiness and liveness. Never probe `/`: it renders the dashboard against the database and a busy pod gets restarted mid-request. Do not deploy during demos. One DB migration **Job per release** (below) must complete before rolling the Deployment.
 
 **Optional — browser for website reads** (Organisation context agent): the reader renders client-built websites when Chrome or a Playwright Chromium is present in the image (`playwright` is already a dependency; add `bunx playwright install chromium --with-deps` to the image build, or bake Chrome). Without a browser the feature still works — client-rendered sites just yield only their meta lines, and static sites read fully.
 
@@ -59,12 +59,18 @@ Recent additions to note per release: `0015_ai_usage_events.sql` (AI usage ledge
 
 ### Required — app will not boot without these
 
-| Variable                | Value / how to generate                                                                |
-| ----------------------- | -------------------------------------------------------------------------------------- |
-| `DATABASE_URL`          | `postgresql://…` Cloud SQL private IP                                                  |
-| `SESSION_SECRET`        | `openssl rand -hex 32` (must be ≥ 32 chars)                                            |
-| `PUBLIC_SITE_URL`       | `https://z-atsiq.yavar.ai` (used in capture links, OAuth redirects, emails)            |
-| `SECRET_ENCRYPTION_KEY` | Random 32-byte key used to encrypt organisation AI and integration credentials at rest |
+| Variable                 | Value / how to generate                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`           | `postgresql://…` Cloud SQL private IP                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `SESSION_SECRET`         | `openssl rand -hex 32` (must be ≥ 32 chars)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `PUBLIC_SITE_URL`        | `https://z-atsiq.yavar.ai` (used in capture links, OAuth redirects, emails)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `PASSWORD_LOCKED_EMAILS` | Optional, comma-separated: shared pilot logins whose password only the platform team sets                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `VERTEX_PROJECT`         | Optional: Google Cloud project through which organisations a super user switched on in the platform console (and that stored no Vertex account of their own) reach Gemini on Vertex AI — the main route for all their Gemini calls and embeddings, and their third AI try. The pod's workload identity needs `roles/aiplatform.user` there. `VERTEX_LOCATION` (default `us-central1`), `VERTEX_FALLBACK_MODEL` (third-try model, default the Gemini default), `VERTEX_EMBED_MODEL` (default `gemini-embedding-2-preview`, the model the stored vectors were made with), `VERTEX_EMBED_LOCATION` (default `VERTEX_LOCATION`, or `us-central1` when that is `global`), `VERTEX_FALLBACK=off` turns the platform route off |
+| `CONCEPT_INDEX`          | Optional, default on: search, the Talent pool, Aditi, matching and the organisation map read words + the concept index together. `off` falls back to words only. Needs migrations 0120–0124 (0121 needs the `vector` extension)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `INSIGHT_WINDOW`         | Optional, default `21:00-07:00`: when insight building (thesaurus, CV terms, competencies, meaning links, the organisation ontology) runs, local time in `INSIGHT_TZ`; `always` / `never`. Intake runs at once regardless. The database must be up in this window — if the CNPG namespace scaler stops it at night, set a daytime slot (e.g. `19:00-21:00`)                                                                                                                                                                                                                                                                                                                                                             |
+| `INSIGHT_TZ`             | Optional, default `Asia/Kolkata`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `INSIGHT_WEEKENDS`       | Optional: `off` keeps weekends out of the insight window (default: weekends are in it)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `SECRET_ENCRYPTION_KEY`  | Random 32-byte key used to encrypt organisation AI and integration credentials at rest                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ### Object storage (required for CV upload / templates / brand assets)
 
@@ -89,11 +95,11 @@ Recent additions to note per release: `0015_ai_usage_events.sql` (AI usage ledge
 | Careers-inbox email webhook                                                                        | `INBOUND_EMAIL_SECRET` (random 32+), `INBOUND_EMAIL_DOMAIN`                                                                                                                                                                                                                                                                                                                                |
 | Google for Jobs — tell Google when roles open/close (Indexing API)                                 | `GOOGLE_INDEXING_CREDENTIALS` (service-account JSON key, raw or base64; the account must be an **owner** of the `PUBLIC_SITE_URL` property in Search Console), optional `GOOGLE_INDEXING_DAILY_LIMIT` (default 180; Google's default quota is 200/day, shared by all organisations). Unset: roles are still listed from their apply page's structured data and found on Google's own crawl |
 | Scheduler/cron routes                                                                              | `CRON_SECRET` (random 32+; optional `CRON_SECRET_PREVIOUS` for rotation)                                                                                                                                                                                                                                                                                                                   |
-| Transactional email                                                                                | `SMTP_URL` (e.g. `smtps://user:pass@smtp.example.com:465`), `EMAIL_FROM`                                                                                                                                                                                                                                                                                                                   |
+| Transactional email                                                                                | `SMTP_URL` (e.g. `smtps://user:pass@smtp.example.com:465`), `EMAIL_FROM` — or, when no relay is available, `MICROSOFT_OAUTH_TENANT_ID`/`MICROSOFT_OAUTH_CLIENT_ID`/`MICROSOFT_OAUTH_CLIENT_SECRET` (Graph sendMail as the `EMAIL_FROM` mailbox)                                                                                                                                            |
 | Agent parallelism (optional)                                                                       | `AGENT_CONCURRENCY` — runs one scheduler tick drives at the same time (default 6, 1–20); independent hiring needs each need their own. `AGENT_INLINE_KICK=0` turns off the instant start after a person acts (the scheduler alone drives runs)                                                                                                                                             |
 | Phone screening (the PBX extension the voice worker dials out from; docs/voice-screening-agent.md) | `SIP_SERVER`, `SIP_USER`, `SIP_PASSWORD` (all three, or none), optional `SIP_PORT` (5060), `SIP_AUTH_USER`, `SIP_DOMAIN`, `SIP_CALLER_NAME`, `SIP_PUBLIC_IP` (only for one-way audio behind NAT), `VOICE_MAX_CONCURRENT` (calls at once, default 2). The AI voice itself is each organisation's own credential (Integrations → AI model), never a deployment key                           |
 | `/metrics` OpenMetrics scrape (§9)                                                                 | `METRICS_TOKEN` (random 32+; the scraper sends `Authorization: Bearer …`). Unset: `/metrics` answers 404                                                                                                                                                                                                                                                                                   |
-| Platform SLO alert webhook (§9)                                                                    | `PLATFORM_ALERT_WEBHOOK_URL`, `PLATFORM_ALERT_WEBHOOK_SECRET` (HMAC-SHA256 signing key; `X-ATSAgent-Signature: sha256=<hex>`, as agent alerts). Platform admins are e-mailed when `SMTP_URL` is set                                                                                                                                                                                        |
+| Platform SLO alert webhook (§9)                                                                    | `PLATFORM_ALERT_WEBHOOK_URL`, `PLATFORM_ALERT_WEBHOOK_SECRET` (HMAC-SHA256 signing key; `X-ATSAgent-Signature: sha256=<hex>`, as agent alerts). Platform admins are e-mailed when a mail transport is configured (`SMTP_URL` or the Graph credentials)                                                                                                                                     |
 | Cloud Logging ↔ trace grouping                                                                     | `GOOGLE_CLOUD_PROJECT` (project id; adds `logging.googleapis.com/trace` to every log line that has a trace)                                                                                                                                                                                                                                                                                |
 
 **Secrets to generate:** `SESSION_SECRET`, `SECRET_ENCRYPTION_KEY` (AES-256 key for credentials at rest; `openssl rand -base64 32`), `OAUTH_STATE_SECRET`, `LINKEDIN_STATE_SECRET`, `INBOUND_EMAIL_SECRET`, `CRON_SECRET`, `METRICS_TOKEN`, `PLATFORM_ALERT_WEBHOOK_SECRET` — stored in Secret Manager. `SECRET_ENCRYPTION_KEY` is mandatory before saving OAuth or AI credentials. Rotating it requires re-encrypting stored values.
@@ -177,15 +183,18 @@ All under the new domain:
 
 All endpoints expect `Authorization: Bearer $CRON_SECRET`:
 
-| Job                        | Target                                                     | Typical cadence |
-| -------------------------- | ---------------------------------------------------------- | --------------- |
-| Agent runtime tick         | `https://z-atsiq.yavar.ai/api/public/agent-tick`           | every 1 min     |
-| Careers-inbox scoring      | `https://z-atsiq.yavar.ai/api/public/inbox-sync`           | every 5–15 min  |
-| Candidate re-sync/scoring  | `https://z-atsiq.yavar.ai/api/public/sync-candidates`      | hourly          |
-| Candidate email outbox     | `https://z-atsiq.yavar.ai/api/public/process-email-outbox` | every 5 min     |
-| HRMS employee sync         | `https://z-atsiq.yavar.ai/api/public/sync-hrms`            | every 15 min    |
-| Job-board application sync | `https://z-atsiq.yavar.ai/api/public/board-sync`           | every 15 min    |
-| Screening-kit preparation  | `https://z-atsiq.yavar.ai/api/public/screening-prep`       | every 5 min     |
+| Job                                    | Target                                                     | Typical cadence |
+| -------------------------------------- | ---------------------------------------------------------- | --------------- |
+| Agent runtime tick                     | `https://z-atsiq.yavar.ai/api/public/agent-tick`           | every 1 min     |
+| Careers-inbox scoring                  | `https://z-atsiq.yavar.ai/api/public/inbox-sync`           | every 5–15 min  |
+| Candidate re-sync/scoring              | `https://z-atsiq.yavar.ai/api/public/sync-candidates`      | hourly          |
+| Candidate email outbox                 | `https://z-atsiq.yavar.ai/api/public/process-email-outbox` | every 5 min     |
+| HRMS employee sync                     | `https://z-atsiq.yavar.ai/api/public/sync-hrms`            | every 15 min    |
+| Job-board application sync             | `https://z-atsiq.yavar.ai/api/public/board-sync`           | every 15 min    |
+| Screening-kit preparation              | `https://z-atsiq.yavar.ai/api/public/screening-prep`       | every 5 min     |
+| CV processing (claims, archive import) | `https://z-atsiq.yavar.ai/api/public/cv-processing`        | every 2 min     |
+
+Each CV-processing tick drains archive import, evidence extraction and ranking side by side, with up to `CV_PROCESSING_CONCURRENCY` (default 8, max 16) parallel AI calls per stage. Ranking for an organisation waits until its archive import and evidence queue are empty.
 
 ## 7. Example Kubernetes objects (sketch)
 
@@ -207,12 +216,18 @@ spec:
           ports: [{ containerPort: 3000 }]
           envFrom:
             - secretRef: { name: atsiq-env } # all vars from §4
+          startupProbe:
+            httpGet: { path: /healthz, port: 3000 }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 24
           readinessProbe:
-            httpGet: { path: /, port: 3000 }
-            initialDelaySeconds: 5
+            httpGet: { path: /healthz, port: 3000 }
+            timeoutSeconds: 3
           livenessProbe:
-            httpGet: { path: /, port: 3000 }
-            initialDelaySeconds: 15
+            httpGet: { path: /healthz, port: 3000 }
+            timeoutSeconds: 5
+            failureThreshold: 6
           resources:
             requests: { cpu: "500m", memory: "512Mi" }
 ```
@@ -266,6 +281,31 @@ log line.
 4. Trigger one cron route manually with the bearer token → HTTP 200.
 5. Smoke: `/`, `/candidates`, `/requisitions`, `/privacy` → HTTP 200.
 
+### Release gate: thesaurus recall
+
+Before promoting a build that touches search, matching or the thesaurus, run the
+recall gate against each live tenant (read-only, no AI calls):
+
+```bash
+ORG_NAME="<organisation>" bun run thesaurus:recall
+```
+
+It fails (exit 1) when a fixed search finds fewer CVs, the copilot/Talent pool
+lookup and the matching keyword pass disagree, a term and its other form stop
+finding the same CVs, matching sends a smaller share of AI-rated good CVs for
+review, reviews per good CV rise more than 10%, or a screened-out name
+(employer, university) is still searchable. Baselines hold terms and counts only
+and live outside the repository (`RECALL_BASELINE_DIR`, default
+`~/.ats-recall/`). Accept a deliberate change with `--update`. The one-time build
+(`scripts/thesaurus-build.ts`) runs the gate when it finishes.
+
+**Platform starter packs** (`src/lib/thesaurus-packs.ts`) seed themselves on
+the first thesaurus sweep after a deploy (once per pod per `PACKS_VERSION`), or
+on demand with `bun scripts/thesaurus-packs.ts`. Apply migration 0128
+(`lang_level` facts) before the new image serves. Existing CVs pick up pack
+concepts and language levels on the next concept-index rebuild — on a small
+database primary, raise its memory before a full rebuild.
+
 ## 9. Monitoring, SLOs and alerting
 
 The app writes one JSON log line per request (`msg: "http.request"`: method, route template with ids replaced by `:id`, `route_group`, status, `status_class`, `duration_ms`, `trace_id`) and returns `x-request-id` / `traceparent` on every response. Searching Logs Explorer for `jsonPayload.trace_id="<x-request-id>"` returns every line of that request, including the agent runs it started.
@@ -273,5 +313,13 @@ The app writes one JSON log line per request (`msg: "http.request"`: method, rou
 Service level objectives are defined in `src/server/slo.ts`: server-function availability 99 % (no 5xx), server-function latency 95 % within 2.5 s, agent run success 95 % — each over 30 days. Platform super admins see SLI vs objective, error budget left and burn rates on **Platform → Service health** (`/platform-health`). The app's own multi-window burn-rate evaluator runs with the agent scheduler tick and alerts platform admins by e-mail, the optional signed `PLATFORM_ALERT_WEBHOOK_URL`, an ERROR log line `slo.burn_alert` and `audit_log`.
 
 Cloud Monitoring dashboard and alert policies are kept as code in `infra/monitoring/` (log-based metrics, dashboard JSON, burn-rate / latency / scheduler-stalled / app-burn-alert policies, optional Managed Prometheus `PodMonitoring` for `/metrics`). Apply them with the steps in `infra/monitoring/README.md` after the first deploy, and register the notification channel for on-call. Metric labels are fixed and low-cardinality (`route_group`, `method`, `status_class`); never add route, id, org or user labels.
+
+Server-function calls slower than 3 s log `http.request` at WARNING, and every server-function line carries `server_fn_name` (for example `queries.listCandidates`), so Logs Explorer can group slow calls by function. `alert-policies/slow-server-fn.json` alerts on those lines and `alert-policies/probe-failures.json` on `Unhealthy` probe events.
+
+### Performance baseline and demo windows
+
+`node scripts/perf-baseline.ts` (with `PERF_BASE_URL`, `PERF_EMAIL`, `PERF_PASSWORD`) signs in, opens Home, Talent pool, Requisitions, Desk and Interviews in Chrome, and prints load time, server-function calls, kilobytes and the slowest functions per page. Run it before and after a performance change and keep the numbers in `docs/perf-fix-plan.md`.
+
+**No deploys during demo windows.** A rollout replaces pods one at a time, and the PodDisruptionBudget keeps one pod serving, but caches start cold and in-flight agent turns retry. Deploy at least an hour before a demo or after it.
 
 Each replica writes its per-minute request counts to `service_request_minutes` (migration `0053_service_slo.sql`, kept 35 days), so the SLO panel covers all replicas.

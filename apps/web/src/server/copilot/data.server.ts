@@ -714,3 +714,97 @@ export async function governanceSummary(ctx: CopilotCtx) {
     aiUsageThisMonth: { ...usage[0], topFeatures: byFeature },
   };
 }
+
+/**
+ * How the organisation's agents are doing (Agent observability), so "why is X
+ * slow / failing" is answered from the same numbers the page shows: AI latency
+ * by feature (live phone calls left out — a call is not a request), live calls
+ * by voice agent, and open health issues. No vendor or model names.
+ */
+export async function agentHealthSummary(ctx: CopilotCtx) {
+  const { LIVE_VOICE_SQL_LIST } = await import("../ai-usage");
+  const orgId = ctx.orgId;
+  const q = async (s: ReturnType<typeof sql>) =>
+    (await db.execute(s)) as unknown as Record<string, unknown>[];
+  const [latency, calls, issues] = await Promise.all([
+    q(sql`
+      select u.feature, (u.created_at at time zone 'utc')::date::text as day, count(*)::int requests,
+        round((percentile_cont(0.95) within group (order by u.duration_ms) / 1000)::numeric) p95_s
+      from ai_usage_events u join agent_runs r on r.id = u.agent_run_id
+      where r.org_id = ${orgId} and u.created_at >= now() - interval '7 days'
+        and u.duration_ms is not null and u.feature not in ${sql.raw(LIVE_VOICE_SQL_LIST)}
+      group by 1, 2 order by p95_s desc limit 20`),
+    q(sql`
+      select purpose, (created_at at time zone 'utc')::date::text as day, count(*)::int calls,
+        count(*) filter (where started_at is not null)::int answered,
+        round(avg(duration_s) filter (where duration_s > 0) / 60.0, 1) avg_minutes,
+        round(avg((audio_stats ->> 'gaps')::numeric / greatest(duration_s, 1) * 60)
+          filter (where audio_stats is not null and duration_s > 0), 1) gaps_per_minute
+      from screening_calls
+      where org_id = ${orgId} and created_at >= now() - interval '14 days'
+      group by 1, 2 order by 2 desc limit 30`),
+    q(sql`
+      select agent_type, rule, severity, title
+      from agent_issues where org_id = ${orgId} and status = 'open'
+      order by case severity when 'critical' then 0 when 'serious' then 1 else 2 end
+      limit 12`),
+  ]);
+  return {
+    note: "AI latency on Agent observability is the 95th percentile of AI requests inside agent runs, live phone calls excluded (a call session lasts minutes and is not a slow request). Health threshold: 60 s. Live calls are shown under Voice agents.",
+    aiLatencyByFeatureAndDay7d: latency,
+    liveCallsByDay14d: calls,
+    openHealthIssues: issues,
+  };
+}
+
+/**
+ * A role's ranked shortlist from talent-pool matching (Shortlists page): top
+ * candidates with score, per-requirement verdicts and one cited CV passage each.
+ * Read-only; the requisition must be one this person can see.
+ */
+export async function rankedShortlist(
+  ctx: CopilotCtx,
+  input: { code: string; limit?: number; decision?: "all" | "shortlisted" | "rejected" | "open" },
+) {
+  const [r] = await db
+    .select({ id: requisitions.id, code: requisitions.code, title: requisitions.title })
+    .from(requisitions)
+    .where(and(reqScope(ctx), sql`lower(${requisitions.code}) = lower(${input.code.trim()})`))
+    .limit(1);
+  if (!r) return { found: false, note: "No requisition with that code that this person can see." };
+  const { loadShortlist } = await import("@/lib/shortlist.functions");
+  const out = await loadShortlist(ctx.orgId, r.id, input.decision ?? "all", input.limit ?? 10);
+  if (!out.run)
+    return {
+      found: true,
+      code: r.code,
+      title: r.title,
+      ranked: false,
+      note: "This role has not been ranked against the talent pool yet (Shortlists → Re-rank).",
+    };
+  return {
+    found: true,
+    code: r.code,
+    title: r.title,
+    ranked: true,
+    poolSize: out.run.pool,
+    lastRankedAt: out.run.lastRunAt,
+    candidates: out.rows.map((c) => ({
+      rank: c.rank,
+      name: c.name,
+      score: c.score,
+      evidenceReviewed: c.reviewed,
+      decision: c.decision,
+      location: c.location,
+      experienceYears: c.experienceYears,
+      knockouts: c.knockouts.map((k) => k.detail),
+      rationale: c.rationale?.slice(0, 300) ?? null,
+      requirements: c.requirements.slice(0, 8).map((q) => ({
+        requirement: q.requirement,
+        kind: q.kind,
+        verdict: q.verdict,
+        evidence: q.evidence[0]?.passage.slice(0, 160) ?? null,
+      })),
+    })),
+  };
+}

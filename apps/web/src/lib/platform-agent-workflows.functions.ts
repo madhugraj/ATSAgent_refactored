@@ -242,6 +242,7 @@ const Node = z.object({
     label: z.string().max(80).optional(),
     event: z.string().max(60).optional(),
     timeoutHours: z.number().int().min(1).max(720).optional(),
+    approvalLevels: z.union([z.literal(1), z.literal(3)]).optional(),
     agentType: z.string().max(80).optional(),
     goal: z.string().max(2000).optional(),
     field: z.string().max(120).optional(),
@@ -471,6 +472,7 @@ export const grantWorkflow = createServerFn({ method: "POST" })
     await db
       .insert(agentWorkflowGrants)
       .values({ workflowId: w.id, orgId: data.orgId, grantedBy: context.userId });
+    (await import("../server/agents/grants.server")).invalidateAgentGrants(data.orgId);
     await audit(context.userId, "granted", w.id, { version: w.publishedVersion }, data.orgId);
     return { ok: true };
   });
@@ -490,6 +492,7 @@ export const revokeWorkflow = createServerFn({ method: "POST" })
           isNull(agentWorkflowGrants.revokedAt),
         ),
       );
+    (await import("../server/agents/grants.server")).invalidateAgentGrants(data.orgId);
     const cancelled = await (await wf()).cancelWorkflowRuns(data.id, data.orgId);
     await audit(context.userId, "revoked", data.id, { cancelled }, data.orgId);
     return { ok: true };
@@ -513,6 +516,59 @@ export const archiveWorkflow = createServerFn({ method: "POST" })
     const cancelled = await (await wf()).cancelWorkflowRuns(data.id);
     await audit(context.userId, "archived", data.id, { cancelled });
     return { ok: true };
+  });
+
+/**
+ * Delete a workflow. One that never ran and was never published is removed for
+ * good (its versions, tests and grants cascade); one with history is archived
+ * instead, so its runs and reports stay. Refused while an organisation's
+ * workflow profile runs it — change that profile first.
+ */
+export const deleteWorkflow = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAdmin])
+  .validator((d: unknown) => IdInput.parse(d))
+  .handler(async ({ data, context }): Promise<{ deleted: boolean; archived: boolean }> => {
+    const { orgWorkflowProfiles, organizations, workflowRuns } = await import("@db/schema");
+    const [w] = await db
+      .select({ id: agentWorkflows.id, publishedVersion: agentWorkflows.publishedVersion })
+      .from(agentWorkflows)
+      .where(eq(agentWorkflows.id, data.id))
+      .limit(1);
+    if (!w) throw new Error("Workflow not found.");
+    const [used] = await db
+      .select({ name: organizations.name })
+      .from(orgWorkflowProfiles)
+      .innerJoin(organizations, eq(organizations.id, orgWorkflowProfiles.orgId))
+      .where(eq(orgWorkflowProfiles.workflowId, data.id))
+      .limit(1);
+    if (used)
+      throw new Error(
+        `${used.name} runs this workflow. Change that organisation's workflow first.`,
+      );
+    const [ran] = await db
+      .select({ id: workflowRuns.id })
+      .from(workflowRuns)
+      .where(eq(workflowRuns.workflowId, data.id))
+      .limit(1);
+    const now = new Date();
+    if (ran || w.publishedVersion != null) {
+      await db
+        .update(agentWorkflows)
+        .set({ status: "archived", updatedAt: now })
+        .where(eq(agentWorkflows.id, data.id));
+      await db
+        .update(agentWorkflowGrants)
+        .set({ revokedAt: now })
+        .where(
+          and(eq(agentWorkflowGrants.workflowId, data.id), isNull(agentWorkflowGrants.revokedAt)),
+        );
+      const cancelled = await (await wf()).cancelWorkflowRuns(data.id);
+      await audit(context.userId, "archived", data.id, { cancelled, requested: "delete" });
+      return { deleted: false, archived: true };
+    }
+    await db.delete(agentWorkflows).where(eq(agentWorkflows.id, data.id));
+    await audit(context.userId, "deleted", data.id, {});
+    return { deleted: true, archived: false };
   });
 
 const TemplateInput = z.object({ templateId: z.string().max(80) });

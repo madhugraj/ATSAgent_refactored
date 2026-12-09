@@ -42,7 +42,8 @@ const {
 } = await import("../apps/web/drizzle/schema");
 await import("../apps/web/src/server/agents");
 const comp = await import("../apps/web/src/lib/compensation.server");
-const { lakhsToRupees } = await import("../apps/web/src/lib/money");
+const { toAmount } = await import("../apps/web/src/lib/money");
+const lakhsToRupees = (v: string) => toAmount(v, "INR");
 const { expectationLine } = await import("../apps/web/src/server/agents/runtime.server");
 const { offerReadiness } = await import("../apps/web/src/server/agents/tools-phase4");
 const { getTool } = await import("../apps/web/src/server/agents/registry");
@@ -313,6 +314,8 @@ describe("pure", () => {
     expect(lakhsToRupees("")).toBeNull();
     expect(lakhsToRupees("abc")).toBeNaN();
     expect(lakhsToRupees("-3")).toBeNaN();
+    // Other currencies are typed in whole units.
+    expect(toAmount("52,000", "EUR")).toBe(52_000);
   });
 
   test("the approval card states the expectation and the gap", () => {

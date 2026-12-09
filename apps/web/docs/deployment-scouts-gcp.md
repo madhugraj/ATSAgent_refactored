@@ -8,6 +8,81 @@ run as written once the placeholders in §1 are filled in.
 > ATSIQ). Public address: **https://www.scouts.yavar.ai**, with `scouts.yavar.ai`
 > answering too.
 
+> **Two things in this file.** §L below is how production **runs today**
+> (checked 2026-12-07). §0–§12 are the target runbook for a fresh install
+> (Cloud SQL, GCS, Cloud Scheduler, CI/CD from GitHub), which production has
+> not moved to yet. When the two differ, §L is what is live.
+
+---
+
+## L. Live production as it runs today (2026-12-07)
+
+```
+                         Internet
+                            │  HTTPS (Gateway HTTPRoute + certificate)
+                 ┌──────────▼───────────┐
+                 │ www.scouts.yavar.ai  │
+                 └──────────┬───────────┘
+   CronJobs (in-cluster) ─► │
+                 ┌──────────▼───────────┐        ┌──────────────────────┐
+                 │ ats-agent-app (2–6)  │──────► │ ats-agent-parser (2) │
+                 └───┬──────────┬───────┘        │ no egress            │
+                     │          │                └──────────────────────┘
+     ┌───────────────▼──┐   ┌───▼──────────────────┐
+     │ ats-agent-db     │   │ ats-agent-minio      │
+     │ CNPG Postgres,   │   │ S3 API, 20Gi PVC     │
+     │ 2 instances,     │   │ (CVs, templates)     │
+     │ pgvector         │   └──────────────────────┘
+     └───────▲──────────┘
+             │
+     ┌───────┴──────────────────┐  SIP via fixed egress IP  ┌──────────────┐
+     │ ats-agent-voice-worker(1)│──────────────────────────►│ Org's PBX    │
+     └──────────────────────────┘                           └──────────────┘
+```
+
+| Item                | Live value                                                                                                                                                                                                                                                                 |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cluster             | `yavar-studio-cluster` (GKE Autopilot, asia-south1), GCP project `yavar-studio`; images in `asia-south1-docker.pkg.dev/yavar-studio/yavar-platform/ats-agent`                                                                                                              |
+| Namespace / release | `ats-agent-prod` / Helm release `ats-agent`, chart `infra/helm/ats-agent`                                                                                                                                                                                                  |
+| Overrides           | `infra/helm/ats-agent/values-prod.yaml`. Keep it equal to `helm -n ats-agent-prod get values ats-agent`                                                                                                                                                                    |
+| Deployed code       | `dev/combined`, the one line. Every branch is kept equal to it: a release branch is cut from it and any release fix goes straight back the same day; `main` is moved to match after each release. On 2026-12-07 the live image is `4dc3d2f`.                               |
+| Database            | CloudNativePG cluster `ats-agent-db`, 2 instances, database `scouts`, pgvector. Memory 2Gi (live since 2026-12-07); 512Mi crashed the primary during an insight rebuild on 2026-12-07.                                                                                     |
+| Files               | In-cluster MinIO `ats-agent-minio` (20Gi PVC), not in the chart; `S3_*` keys in secret `ats-agent-env`                                                                                                                                                                     |
+| Email               | Resend SMTP (`SMTP_URL`), sender "Scouts"; Microsoft Graph mail is the fallback when `SMTP_URL` is empty                                                                                                                                                                   |
+| Scheduled work      | Kubernetes CronJobs, not in the chart: `ats-agent-agent-tick` (1 min), `ats-agent-process-email-outbox` (5 min), `ats-agent-cv-processing` (2 min). The cv-processing curl gives up after 170 s; long rankings still finish on the server.                                 |
+| AI                  | Through the gateway only. Google models go through Vertex AI: an organisation's own saved Vertex service account first; organisations a super user switched on use the platform project `VERTEX_PROJECT`. Insight building runs in `INSIGHT_WINDOW` (default 21:00–07:00). |
+| Voice               | Secret `ats-agent-voice` (SIP). `SIP_PUBLIC_IP` must be the cluster's fixed egress IP or audio is unclear; the worker needs 1 CPU.                                                                                                                                         |
+| Secrets             | `ats-agent-env`, `ats-agent-voice`. `SECRET_ENCRYPTION_KEY` and `SESSION_SECRET` must never change without re-encrypting stored credentials.                                                                                                                               |
+
+### L.1 Ship a release
+
+No Docker on the developer Mac and Cloud Build is off, so images are built inside the cluster.
+
+1. Push the commit to `dev/combined` (or the release branch).
+2. Build two images with a Kaniko Job from
+   `git://github.com/madhugraj/ATSAgent.git#refs/heads/<branch>#<sha>`: the app image `<short sha>` and the migrate image `<short sha>-migrate` (`--target=migrate`). Push with a short-lived docker-config secret made from `gcloud auth print-access-token`, and delete it afterwards. Autopilot caps ephemeral storage at 10Gi; annotate the pod `safe-to-evict=false`.
+3. Upgrade:
+   ```bash
+   helm upgrade ats-agent infra/helm/ats-agent -n ats-agent-prod \
+     -f infra/helm/ats-agent/values-prod.yaml --set image.tag=<short sha>
+   ```
+4. **Migrations do not run on upgrade** (`migrate.enabled: false`). If the release adds files under `drizzle/pg-migrations/`, run the migrate Job once:
+   ```bash
+   helm template ats-agent infra/helm/ats-agent -n ats-agent-prod \
+     -f infra/helm/ats-agent/values-prod.yaml --set image.tag=<short sha> \
+     --set migrate.enabled=true -s templates/migrate-job.yaml | kubectl apply -f -
+   ```
+   then check the newest row of `pg_migrations`.
+5. Run the go-live check and record it (see `docs/testing-guide.md` → Release test record).
+
+### L.2 Operating notes
+
+- The CNPG operator namespace (`cnpg-system`) is scaled to zero 9 PM–8 AM IST and at weekends. Helm upgrades that touch the database fail then; do not scale it up without the owner agreeing.
+- gcloud sessions expire about hourly (organisation policy): `gcloud auth login` again.
+- The laptop setup (port 9000, quick tunnel, local agent tick) is retired. Never run a local agent tick against live data; it double-sends mail and calls.
+- Before a manual Talent Brain "Rebuild now", check the database has its 2Gi.
+- Code backups: `git bundle --all` to `gs://atsiq/backups` (GCP project `atsiq-508808`, separate from the cluster's project).
+
 ---
 
 ## 0. What you are deploying
@@ -62,16 +137,16 @@ own AI provider key in the app (Integrations → AI model), encrypted with
 
 ## 1. Inputs to collect before starting
 
-| Item                              | Example / who provides it                                                                                                                                                               |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GCP project                       | `yavar-scouts-prod` (new project recommended)                                                                                                                                           |
-| Region                            | `asia-south1` (Mumbai)                                                                                                                                                                  |
-| Repository                        | `https://github.com/madhugraj/ATSAgent` — deploy branch `main`                                                                                                                          |
-| DNS zone for `yavar.ai`           | Who manages it (Cloud DNS or external registrar)                                                                                                                                        |
-| SMTP for transactional mail       | `smtps://user:pass@smtp.provider.com:465` + a verified `EMAIL_FROM` (e.g. `Scouts <no-reply@scouts.yavar.ai>`)                                                                          |
-| SIP trunk / PBX (phone screening) | `SIP_SERVER`, `SIP_PORT`, `SIP_USER`, `SIP_PASSWORD`, `SIP_AUTH_USER`, `SIP_DOMAIN`, `SIP_CALLER_NAME` — from the telephony provider; they must allow-list our **static NAT IP** (§3.3) |
-| OAuth apps (optional features)    | Google sign-in, Google Calendar, Microsoft, Zoom, LinkedIn — client id/secret each (§8)                                                                                                 |
-| First platform admin              | Owner e-mail for `bootstrap-org.ts` (§7)                                                                                                                                                |
+| Item                              | Example / who provides it                                                                                                                                                                                                                                                                                                       |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GCP project                       | `yavar-scouts-prod` (new project recommended)                                                                                                                                                                                                                                                                                   |
+| Region                            | `asia-south1` (Mumbai)                                                                                                                                                                                                                                                                                                          |
+| Repository                        | `https://github.com/madhugraj/ATSAgent` — deploy branch `main`                                                                                                                                                                                                                                                                  |
+| DNS zone for `yavar.ai`           | Who manages it (Cloud DNS or external registrar)                                                                                                                                                                                                                                                                                |
+| SMTP for transactional mail       | `smtps://user:pass@smtp.provider.com:465` + a verified `EMAIL_FROM` (e.g. `Scouts <no-reply@scouts.yavar.ai>`). Tenants that block SMTP basic auth: leave `SMTP_URL` empty and set `MICROSOFT_OAUTH_TENANT_ID`/`MICROSOFT_OAUTH_CLIENT_ID`/`MICROSOFT_OAUTH_CLIENT_SECRET` (Entra app with admin-consented `Mail.Send`) instead |
+| SIP trunk / PBX (phone screening) | `SIP_SERVER`, `SIP_PORT`, `SIP_USER`, `SIP_PASSWORD`, `SIP_AUTH_USER`, `SIP_DOMAIN`, `SIP_CALLER_NAME` — from the telephony provider; they must allow-list our **static NAT IP** (§3.3)                                                                                                                                         |
+| OAuth apps (optional features)    | Google sign-in, Google Calendar, Microsoft, Zoom, LinkedIn — client id/secret each (§8)                                                                                                                                                                                                                                         |
+| First platform admin              | Owner e-mail for `bootstrap-org.ts` (§7)                                                                                                                                                                                                                                                                                        |
 
 Placeholders used below — export them in your shell:
 
@@ -311,6 +386,11 @@ S3_SECRET_ACCESS_KEY=<hmac secret>
 # --- e-mail (sign-up confirmation, password reset, candidate mail)
 SMTP_URL=smtps://user:pass@smtp.example.com:465
 EMAIL_FROM=Scouts <no-reply@scouts.yavar.ai>
+# If the tenant blocks SMTP basic auth, leave SMTP_URL empty and use Graph
+# client-credentials mail as the EMAIL_FROM mailbox instead:
+# MICROSOFT_OAUTH_TENANT_ID=<directory (tenant) id>
+# MICROSOFT_OAUTH_CLIENT_ID=<existing app registration id>
+# MICROSOFT_OAUTH_CLIENT_SECRET=<its secret; Mail.Send admin-consented>
 
 # --- scheduler (Cloud Scheduler sends Authorization: Bearer <CRON_SECRET>)
 CRON_SECRET=<openssl rand -hex 32>
@@ -370,6 +450,11 @@ the worker holds no AI key. Without `SIP_*` the worker exits with a clear log li
 
 ## 6. First deployment by hand (do this once before turning on CI/CD)
 
+> The `ats-agent-prod` namespace runs from the Helm chart in
+> `infra/helm/ats-agent/` instead of the raw manifests below — its deploy
+> runbook (namespace, secrets, first-install two-phase, listener cert patch)
+> is the comment header of `infra/helm/ats-agent/values.yaml`.
+
 ```bash
 TAG=$(git rev-parse --short HEAD)
 IMG=$REGION-docker.pkg.dev/$PROJECT/$REPO/scouts
@@ -377,6 +462,10 @@ gcloud auth configure-docker $REGION-docker.pkg.dev --quiet
 scripts/build-extension-zip.sh   # from the repo root
 docker build -t $IMG:$TAG . && docker push $IMG:$TAG
 docker build --target migrate -t $IMG-migrate:$TAG . && docker push $IMG-migrate:$TAG
+# The runtime build fails with "Bundle imports packages that are not in the
+# image" if .output imports a package it did not ship (it once shipped without
+# undici, so every server-side fetch returned 500). Build from a clean clone with
+# this Dockerfile (bun install --frozen-lockfile); never push an image that skipped it.
 
 kubectl apply -f infra/gke/00-namespace.yaml
 # Secrets from Secret Manager
@@ -419,18 +508,23 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST https://www.scouts.yavar.ai/api
 ## 7. First organisation and platform admin
 
 Run the bootstrap once, from a pod that can reach the database (the migrate
-image has Bun, the scripts and node_modules):
+image has Bun, the scripts and node_modules). The script refuses a non-local
+database unless `BOOTSTRAP_ALLOW_REMOTE=yes` is set, so the command sets it:
 
 ```bash
 kubectl -n scouts run bootstrap --rm -it --restart=Never \
   --image $IMG-migrate:$TAG \
-  --env ORG_NAME="Yavar" --env OWNER_EMAIL="owner@yavar.ai" \
-  --overrides '{"spec":{"containers":[{"name":"bootstrap","image":"'$IMG-migrate:$TAG'","command":["bun","scripts/bootstrap-org.ts"],"envFrom":[{"secretRef":{"name":"scouts-env"}}],"env":[{"name":"ORG_NAME","value":"Yavar"},{"name":"OWNER_EMAIL","value":"owner@yavar.ai"}]}]}}'
+  --overrides '{"spec":{"containers":[{"name":"bootstrap","image":"'$IMG-migrate:$TAG'","command":["bun","scripts/bootstrap-org.ts"],"envFrom":[{"secretRef":{"name":"scouts-env"}}],"env":[{"name":"ORG_NAME","value":"Yavar"},{"name":"OWNER_EMAIL","value":"owner@yavar.ai"},{"name":"BOOTSTRAP_ALLOW_REMOTE","value":"yes"}]}]}}'
 ```
 
 It creates the organisation, makes the owner the platform super admin, and
-e-mails a one-time link (60 minutes) to set the password — `SMTP_URL` must work.
-No password is ever set or seen by the operator. Idempotent.
+e-mails a one-time link (60 minutes) to set the password — the configured
+transport (`SMTP_URL`, or the Graph credentials when `SMTP_URL` is empty) must
+work.
+No password is ever set or seen by the operator. Idempotent. Check the output:
+it ends with `Sent the set-password link to …`; anything else (an error, or
+`Email is not configured`) means no email was sent. If the owner already has a
+password, use "Forgot password" on the sign-in page.
 
 **Moving existing data** (from the current `atsiq` database): run the migrations
 first (§6), then `pg_restore --data-only --no-owner -d "$DATABASE_URL" atsiq.dump`
