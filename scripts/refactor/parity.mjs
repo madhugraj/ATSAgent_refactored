@@ -30,6 +30,7 @@ const mapPath = (p) => {
   if (p === ".github/dependabot.yml" || p === ".github/workflows/ci.yml") return p;
   if (p.startsWith("scripts/")) return p; // root scripts
   if (p === ".githooks/pre-commit") return p; // root hooks
+  if (p.startsWith("infra/helm/")) return p; // Phase 8: charts at the repo root (#87)
   return `apps/web/${p}`;
 };
 
