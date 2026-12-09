@@ -7,6 +7,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "b
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { AgentStepResult, AgentToolCall } from "../apps/web/src/lib/ai-gateway.server";
+// Wire @ats/pipeline's kernel ports (boot.ts does this in the app).
+await import("../apps/web/src/pipeline-ports.server");
 
 const script: AgentStepResult[] = [];
 const usage = { promptTokens: 10, completionTokens: 5, totalTokens: 15 };

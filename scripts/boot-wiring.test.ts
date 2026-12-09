@@ -179,4 +179,29 @@ test("the voice worker entry (no boot.ts) registers both pipeline/intake ports",
   ).text();
   expect(src).toContain('import "../../lib/desk-roles.server";');
   expect(src).toContain('import "../candidates/identity-effects.server";');
+  expect(src).toContain('import "../../pipeline-ports.server";');
+});
+
+test("boot registers @ats/pipeline's ports; an unregistered port fails safe", async () => {
+  await import(BOOT_MODULE);
+  const { agentPort, screeningKitPort } = await import("../packages/kernel/src/server/ports");
+  // Registered after boot: stage moves cancel stale agent requests, and the
+  // assessment timeline refreshes the screening kit.
+  expect(typeof agentPort()?.cancelStale).toBe("function");
+  expect(typeof screeningKitPort()).toBe("function");
+  // Unregistered (a process without boot.ts or pipeline-ports.server): each
+  // call site throws inside its own try/catch and logs, so the stage move or
+  // timeline write still completes. Source check — the ports cannot be
+  // unregistered in-process once boot has run.
+  const pkg = joinPath(import.meta.dir, "../packages/pipeline/src/server");
+  for (const [file, msg] of [
+    ["stage-events.server.ts", "agent port not registered"],
+    ["assessment-timeline.server.ts", "screening kit port not registered"],
+  ] as const) {
+    const src = await Bun.file(joinPath(pkg, file)).text();
+    const at = src.indexOf(msg);
+    expect(at).toBeGreaterThan(0);
+    const before = src.slice(0, at);
+    expect(before.lastIndexOf("try {")).toBeGreaterThan(before.lastIndexOf("} catch"));
+  }
 });

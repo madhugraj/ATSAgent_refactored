@@ -22,6 +22,8 @@ import { basename, join } from "node:path";
 import { FLOW, SIDE, canMove } from "../apps/web/src/lib/lifecycle";
 import type { Stage } from "../apps/web/src/lib/lifecycle";
 import type { LifecycleActor } from "@ats/auth/server";
+// Wire @ats/pipeline's kernel ports (boot.ts does this in the app).
+await import("../apps/web/src/pipeline-ports.server");
 
 const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -606,8 +608,10 @@ describe("no rogue applications.stage writers", () => {
     const knownMatches = new Map<string, number>();
     for (const path of files) {
       const base = basename(path);
-      knownMatches.set(base, (knownMatches.get(base) ?? 0) + 1);
       const text = readFileSync(path, "utf8");
+      // A move leaves a `// SHIM` re-export at the old path with the same
+      // basename; only the real file counts (the guard follows the move).
+      if (!/^\/\/ SHIM/.test(text)) knownMatches.set(base, (knownMatches.get(base) ?? 0) + 1);
       const hits = [
         SET_STAGE.test(text) && "set({ stage",
         INSERT_APPLICATIONS_WITH_STAGE.test(text) && "insert(applications).values({ stage",

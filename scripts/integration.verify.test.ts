@@ -26,6 +26,8 @@ import { storeResumeFile } from "@ats/candidates/server";
 // Intake reaches the app's identity resolution through @ats/candidates' port; boot.ts
 // wires it in the app, this test imports the package directly.
 await import("../apps/web/src/server/candidates/identity-effects.server");
+// Wire @ats/pipeline's kernel ports (boot.ts does this in the app).
+await import("../apps/web/src/pipeline-ports.server");
 
 let orgA: string;
 let orgB: string;
