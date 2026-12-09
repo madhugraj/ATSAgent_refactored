@@ -26,6 +26,8 @@
  * fail-closed.
  */
 
+import { log } from "@ats/observability/server";
+
 const TIMEOUT_MS = 20_000;
 
 export type ShadowScoreSet = {
@@ -74,7 +76,7 @@ export async function shadowMatchCompare(
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!res.ok) {
-      console.warn("matching.shadow_unavailable", { status: res.status });
+      log.warn("matching.shadow_unavailable", { status: res.status });
       return;
     }
     const out = (await res.json()) as {
@@ -107,11 +109,11 @@ export async function shadowMatchCompare(
       equal,
       ms: Date.now() - started,
     };
-    if (equal) console.log("matching.shadow_match", diff);
-    else console.warn("matching.shadow_diff", diff);
+    if (equal) log.info("matching.shadow_match", diff);
+    else log.warn("matching.shadow_diff", diff);
   } catch (e) {
     // Error name only: a message could echo a header or URL.
-    console.warn("matching.shadow_unavailable", {
+    log.warn("matching.shadow_unavailable", {
       error: e instanceof Error ? e.name : "unknown",
     });
   }

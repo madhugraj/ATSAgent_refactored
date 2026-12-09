@@ -5,6 +5,10 @@
  */
 import { afterEach, afterAll, describe, expect, test } from "bun:test";
 
+// The structured logger loads the server env; throwaway values (CI sets real ones).
+process.env["DATABASE_URL"] ??= "postgres://127.0.0.1:1/none";
+process.env["SESSION_SECRET"] ??= crypto.randomUUID() + crypto.randomUUID();
+
 const { shadowMatchCompare } = await import("../apps/web/src/server/matching/shadow");
 
 // Generated per run — no credential-shaped literal in the repo.
@@ -91,7 +95,7 @@ describe("matching shadow hook", () => {
         { status: 200 },
       );
     }) as typeof fetch;
-    // the diff log itself is a console.warn — here we assert only that the
+    // the diff log itself is a structured log.warn — here we assert only that the
     // call resolves and the fetch happened; the payload is the features dict.
     await expect(shadowMatchCompare({ jd: {} }, TS, deps)).resolves.toBeUndefined();
     expect(fetchCalls.length).toBe(1);
@@ -105,15 +109,27 @@ describe("matching shadow hook", () => {
 
   test("the diff log holds only field names and numbers — no payload, no hash", async () => {
     process.env["MATCHING_SHADOW_URL"] = "http://matching-ml.internal";
-    const lines: unknown[] = [];
-    const [log, warn] = [console.log, console.warn];
-    console.log = (_tag: unknown, obj: unknown) => lines.push(obj);
-    console.warn = (_tag: unknown, obj: unknown) => lines.push(obj);
+    const raw: string[] = [];
+    const [out, err] = [process.stdout.write, process.stderr.write];
+    const capture = ((chunk: string | Uint8Array) => {
+      raw.push(String(chunk));
+      return true;
+    }) as typeof process.stdout.write;
+    process.stdout.write = capture;
+    process.stderr.write = capture;
     try {
       await shadowMatchCompare({ candidate: { skills: ["Kubernetes"], name: "Anita" } }, TS, deps);
     } finally {
-      [console.log, console.warn] = [log, warn];
+      process.stdout.write = out;
+      process.stderr.write = err;
     }
+    // Structured logger lines (one JSON object each); keep only the diff fields.
+    const lines = raw
+      .flatMap((r) => r.split("\n"))
+      .filter((l) => l.includes("matching.shadow_"))
+      .map((l) => JSON.parse(l) as Record<string, unknown>)
+      .map(({ ts, py, deltas, equal, ms }) => ({ ts, py, deltas, equal, ms }));
+    expect(lines.length).toBe(1);
     const flat = JSON.stringify(lines);
     expect(flat).not.toContain("Kubernetes");
     expect(flat).not.toContain("Anita");
