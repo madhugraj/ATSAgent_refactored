@@ -113,11 +113,19 @@ is deleted.
 - No GitHub Actions deploy job (the live `deploy-gke.yml` needs Docker on a runner plus Workload Identity
   Federation). That's a later step, if the product owner wants deploys from CI.
 
-## 5. Open questions for the product owner / reviewer
+## 5. Decisions (reviewer, 2026-12-09)
 
-1. Scratch namespace for the pre-hook proof (step D3): create `ats-agent-ci`, or run it in `ats-agent-prod`
-   with the hook's hardening?
-2. Is a pre-upgrade hook pod in `ats-agent-prod` (with no secrets and no egress) acceptable?
-3. Retire `atsiq` / `z-atsiq.yavar.ai` at cut-over, or keep it?
-4. Should the migrate Job run as a `pre-upgrade` hook after the boot proof (weight `0`), or stay manual as
-   it is today?
+1. **The boot-proof hook runs in `ats-agent-prod`**, with no scratch namespace (step D3 also uses
+   `ats-agent-prod`). Hardening is required: no secrets mounted, `automountServiceAccountToken: false`, a
+   NetworkPolicy denying all egress, CPU/memory limits, `activeDeadlineSeconds`, `ttlSecondsAfterFinished`,
+   and **the image pinned by digest** (`repository@sha256:…`, not only the tag).
+2. Accepted with that hardening. A separate namespace would add RBAC and scaler complexity without real
+   isolation.
+3. Retiring `atsiq` / `z-atsiq.yavar.ai` is the product owner's decision. The recommendation is to keep it
+   until cut-over is verified, then retire it in a separate step.
+4. **The migrate Job stays MANUAL** (as in the production recipe: migrate hook off, a manual Job, an image
+   from the exact tip SHA). Auto-migrating would couple schema changes to rollouts, and the 2026-12-07
+   production DB incident argues for a human gate. Revisit after cut-over.
+
+Every implementation PR that touches deploy is reviewer-gated. Nothing touches production until the product
+owner approves the cut-over window.
