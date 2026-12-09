@@ -3,8 +3,17 @@
 # (Phase 8 plan, docs/refactor/phase8-helm-deploy-plan.md §3 PR D). Replaces
 # the legacy scripts/deploy.sh (atsiq namespace).
 #
-#   scripts/deploy-helm.sh [--sha SHA] [--skip-build] [--migrations none|applied] [--yes]
+#   scripts/deploy-helm.sh [--sha SHA] [--cutover-approved] [--skip-build] [--migrations none|applied] [--yes]
 #
+# DEFAULT IS A DRY RUN. Until cut-over (Phase 10), production is deployed from
+# the LIVE repo; a run of this script from the refactor repo would replace
+# production with the refactored build. Without --cutover-approved it only
+# reads (guards, digest if the image exists, rendered diff against the live
+# release) and exits 3. It never builds, pushes or upgrades.
+#
+#   --cutover-approved  REAL deploy: build, push, helm upgrade. Requires the
+#                       product owner's explicit approval of the cut-over
+#                       window. Never pass it on your own judgement.
 #   --sha SHA         commit to deploy (default: HEAD); must be pushed to origin
 #   --skip-build      the images <sha> and <sha>-migrate already exist
 #   --migrations X    required when the script cannot tell whether this release
@@ -29,13 +38,14 @@ SITE=https://www.scouts.yavar.ai
 KANIKO=gcr.io/kaniko-project/executor:v1.23.2
 MIGRATIONS_DIR=packages/db/drizzle/pg-migrations
 
-SHA="" SKIP_BUILD=0 MIGRATIONS="" YES=0
+SHA="" SKIP_BUILD=0 MIGRATIONS="" YES=0 APPROVED=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --sha) SHA="$2"; shift 2 ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --migrations) MIGRATIONS="$2"; shift 2 ;;
     --yes) YES=1; shift ;;
+    --cutover-approved) APPROVED=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -48,15 +58,23 @@ h() { helm --kube-context="$CONTEXT" -n "$NS" "$@"; }
 cd "$(git rev-parse --show-toplevel)"
 SHA=$(git rev-parse --short=7 "${SHA:-HEAD}")
 FULL_SHA=$(git rev-parse "$SHA")
-REPO=$(python3 -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["image"]["repository"])' "$CHART/values.yaml")
+REPO=$(sed -n 's/^  repository: *//p' "$CHART/values.yaml" | head -1)
+[ -n "$REPO" ] || fail "cannot read image.repository from $CHART/values.yaml."
 WORK=$(mktemp -d)
 JOB=""
 cleanup() {
   rm -rf "$WORK"
   [ -n "$JOB" ] && k delete job "$JOB" --ignore-not-found --wait=false >/dev/null 2>&1 || true
-  k delete secret "kaniko-push-$SHA" --ignore-not-found >/dev/null 2>&1 || true
+  # Only clean up what this run created (a dry run creates nothing).
+  [ -n "$JOB" ] && k delete secret "kaniko-push-$SHA" --ignore-not-found >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+
+if [ "$APPROVED" = 1 ]; then
+  echo "MODE: REAL DEPLOY (--cutover-approved) — requires the product owner's approval of the cut-over window."
+else
+  echo "MODE: DRY RUN — no build, no push, no upgrade. A real deploy needs --cutover-approved (product owner's approval)."
+fi
 
 # ------------------------------------------------------------------ guards
 step "Guards"
@@ -64,6 +82,7 @@ step "Guards"
   || fail "gcloud account is not $REQUIRED_ACCOUNT."
 kubectl config get-contexts "$CONTEXT" >/dev/null 2>&1 || fail "no kube context $CONTEXT."
 h status "$RELEASE" >/dev/null 2>&1 || fail "no Helm release $RELEASE in $NS."
+if [ "$APPROVED" = 1 ]; then
 git fetch -q origin
 git branch -r --contains "$FULL_SHA" | grep -q . || fail "$SHA is not pushed to origin."
 # CNPG operator: scaled to zero 9 PM–8 AM IST and at weekends. The release
@@ -74,6 +93,7 @@ ready=$(kubectl --context="$CONTEXT" -n cnpg-system get deploy cnpg-controller-m
 dow=$(TZ=Asia/Kolkata date +%u); hr=$(TZ=Asia/Kolkata date +%H)
 { [ "$dow" -le 5 ] && [ "$((10#$hr))" -ge 8 ] && [ "$((10#$hr))" -lt 21 ]; } \
   || fail "outside the working-hours window (weekdays 08:00–21:00 IST)."
+fi
 PREV_REV=$(h history "$RELEASE" --max 1 -o json | python3 -c 'import json,sys; print(json.load(sys.stdin)[-1]["revision"])')
 PREV_TAG=$(h get values "$RELEASE" -o json | python3 -c 'import json,sys; print((json.load(sys.stdin).get("image") or {}).get("tag",""))')
 echo "  release $RELEASE rev $PREV_REV runs $PREV_TAG → deploying $SHA"
@@ -81,25 +101,26 @@ echo "  release $RELEASE rev $PREV_REV runs $PREV_TAG → deploying $SHA"
 # Migrations stay manual: stop if this release adds files that were not applied.
 if git cat-file -e "${PREV_TAG}^{commit}" 2>/dev/null; then
   NEW_MIG=$(git diff --name-only --diff-filter=A "$PREV_TAG" "$FULL_SHA" -- "$MIGRATIONS_DIR" | wc -l | tr -d ' ')
-  if [ "$NEW_MIG" != 0 ] && [ "$MIGRATIONS" != applied ]; then
+  if [ "$NEW_MIG" != 0 ] && [ "$MIGRATIONS" != applied ] && [ "$APPROVED" = 1 ]; then
     fail "$NEW_MIG new migration file(s) since $PREV_TAG. Run the manual migrate Job (values-prod.yaml header) with the $SHA-migrate image, then re-run with --migrations applied."
   fi
   echo "  migrations: $NEW_MIG new file(s)${MIGRATIONS:+ ($MIGRATIONS)}"
 else
   case "$MIGRATIONS" in none|applied) echo "  migrations: $MIGRATIONS (operator-declared; $PREV_TAG is not in this repo's history)" ;;
-    *) fail "cannot diff migrations against the deployed tag $PREV_TAG (not in this repo). Pass --migrations none|applied." ;; esac
+    *) [ "$APPROVED" = 1 ] && fail "cannot diff migrations against the deployed tag $PREV_TAG (not in this repo). Pass --migrations none|applied."
+       echo "  migrations: unknown ($PREV_TAG is not in this repo's history; a real deploy needs --migrations none|applied)" ;; esac
 fi
 
 # ------------------------------------------------------------------ build
-if [ "$SKIP_BUILD" = 0 ]; then
+if [ "$APPROVED" = 1 ] && [ "$SKIP_BUILD" = 0 ]; then
   step "Building $REPO:$SHA and :$SHA-migrate with Kaniko (in-cluster, from $REPO_URL@$SHA)"
   TOKEN=$(gcloud auth print-access-token)
   REGISTRY_HOST=${REPO%%/*}
   printf '{"auths":{"%s":{"username":"oauth2accesstoken","password":"%s"}}}' "$REGISTRY_HOST" "$TOKEN" \
     > "$WORK/config.json"
+  JOB="kaniko-$SHA" # set first: cleanup then removes the push secret on any failure
   k create secret generic "kaniko-push-$SHA" --from-file=config.json="$WORK/config.json" >/dev/null
   rm -f "$WORK/config.json"
-  JOB="kaniko-$SHA"
   cat > "$WORK/kaniko.yaml" <<YAML
 apiVersion: batch/v1
 kind: Job
@@ -140,7 +161,12 @@ fi
 
 # ------------------------------------------------------------------ digest
 DIGEST=$(gcloud artifacts docker images describe "$REPO:$SHA" --format='value(image_summary.digest)' 2>/dev/null || true)
-case "$DIGEST" in sha256:*) echo "  digest $DIGEST" ;; *) fail "cannot resolve the digest of $REPO:$SHA." ;; esac
+case "$DIGEST" in
+  sha256:*) echo "  digest $DIGEST" ;;
+  *) [ "$APPROVED" = 1 ] && fail "cannot resolve the digest of $REPO:$SHA."
+     DIGEST="sha256:$(printf 'dry-run-%s' "$SHA" | shasum -a 256 | cut -c1-64)"
+     echo "  $REPO:$SHA not built yet — dry run renders with a placeholder digest" ;;
+esac
 
 # ------------------------------------------------------------------ diff
 step "Diff against the live release"
@@ -148,6 +174,11 @@ SET=(--set "image.tag=$SHA" --set "bootProof.imageDigest=$DIGEST")
 h get manifest "$RELEASE" > "$WORK/live.yaml"
 h template "$RELEASE" "$CHART" -f "$VALUES" "${SET[@]}" --no-hooks > "$WORK/next.yaml"
 diff -u "$WORK/live.yaml" "$WORK/next.yaml" | grep -E '^[+-][^+-]' | head -80 || true
+if [ "$APPROVED" = 0 ]; then
+  step "DRY RUN complete — nothing was built, pushed or upgraded"
+  echo "  A real deploy needs --cutover-approved, which requires the product owner's approval."
+  exit 3
+fi
 if [ "$YES" = 0 ]; then
   read -r -p "Upgrade $RELEASE to $SHA? [y/N] " ok
   [ "$ok" = y ] || fail "aborted by operator."
