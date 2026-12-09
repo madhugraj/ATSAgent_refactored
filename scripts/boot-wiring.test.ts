@@ -131,3 +131,52 @@ test("boot registers a requisition.closed handler; emitting one closes the posti
     if (orgId) await sql`delete from organizations where id = ${orgId}`;
   }
 });
+
+test("boot registers the desk-roles port; it answers from the desk's threads (ruling 12)", async () => {
+  await import(BOOT_MODULE);
+  const { sql } = await import("../apps/web/src/server/db");
+  const { deskRolesPort } = await import("../packages/kernel/src/server/ports");
+  const stamp = Date.now();
+  const [org] = (await sql`
+      insert into organizations (name, slug, status)
+      values ('Boot desk roles', ${`boot-desk-${stamp}`}, 'active') returning id`) as {
+    id: string;
+  }[];
+  const [user] = (await sql`
+      insert into users (email) values (${`boot-desk-${stamp}@example.com`}) returning id`) as {
+    id: string;
+  }[];
+  try {
+    const mk = async (code: string) =>
+      (
+        (await sql`
+          insert into requisitions (org_id, code, title, status, created_by)
+          values (${org!.id}, ${code}, 'Boot desk roles', 'approved', null)
+          returning id`) as { id: string }[]
+      )[0]!.id;
+    const desk = await mk(`REQ-BD-${stamp}`);
+    const plain = await mk(`REQ-BP-${stamp}`);
+    await sql`
+      insert into hiring_conversations (org_id, created_by, requisition_id, kind)
+      values (${org!.id}, ${user!.id}, ${desk}, 'hiring')`;
+    // Under NODE_ENV=test an unregistered port reports no desk roles, so a
+    // hit here proves boot registered the desk's implementation.
+    const roles = await deskRolesPort()(org!.id, [desk, plain]);
+    expect([...roles]).toEqual([desk]);
+  } finally {
+    await sql`delete from organizations where id = ${org!.id}`;
+    await sql`delete from users where id = ${user!.id}`;
+  }
+});
+
+test("the voice worker entry (no boot.ts) registers both pipeline/intake ports", async () => {
+  // The worker's call paths reach stage-events (desk-roles port) and candidate
+  // intake (@ats/candidates identity effects); without these imports the
+  // identity port throws there in production. Source check: importing the
+  // worker would start its polling loop.
+  const src = await Bun.file(
+    joinPath(import.meta.dir, "../apps/web/src/server/voice/worker.ts"),
+  ).text();
+  expect(src).toContain('import "../../lib/desk-roles.server";');
+  expect(src).toContain('import "../candidates/identity-effects.server";');
+});

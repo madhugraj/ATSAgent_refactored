@@ -296,8 +296,8 @@ export async function scoreUnscored(opts: {
               const held = injection || result.recommendation !== "select";
               // On a hiring-desk role the person's pick is the decision: a
               // recommended candidate is ranked, not shortlisted.
-              const { deskRequisitions } = await import("./desk-roles.server");
-              const deskRole = (await deskRequisitions(opts.orgId, [app.requisitionId])).has(
+              const { deskRolesPort } = await import("@ats/kernel/server");
+              const deskRole = (await deskRolesPort()(opts.orgId, [app.requisitionId])).has(
                 app.requisitionId,
               );
               const nextStage = held || deskRole ? "ai_screened" : "shortlisted";

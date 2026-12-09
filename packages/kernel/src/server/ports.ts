@@ -159,3 +159,39 @@ export async function emitSubjectsDeleted(
     }
   }
 }
+
+/**
+ * Hiring-desk roles (map §11 ruling 12): which of these requisitions are run
+ * from the hiring desk. On those the person's pick is the decision, so the
+ * pipeline (stage-events, autoscore) must not auto-shortlist, send the
+ * "you're shortlisted" e-mail or start screening prep. The desk owns the
+ * answer (hiring_conversations); the pipeline asks through this port and the
+ * composition roots (apps/web/src/boot.ts, the voice worker entry) register
+ * the implementation — no pipeline code reads the desk's table.
+ */
+export type DeskRolesPort = (orgId: string, requisitionIds: string[]) => Promise<Set<string>>;
+
+let deskRolesImpl: DeskRolesPort | null = null;
+
+/** The desk registers its implementation (apps/web/src/lib/desk-roles.server.ts). */
+export function registerDeskRolesPort(port: DeskRolesPort | null): void {
+  deskRolesImpl = port;
+}
+
+/**
+ * The registered port. Unregistered FAILS SAFE: outside tests it logs an error
+ * and reports every requisition as a desk role, which suppresses the automatic
+ * shortlist, its e-mail and the prep job (never starts them by mistake). Under
+ * NODE_ENV=test an unwired module sees no desk roles, the pre-desk behaviour.
+ */
+export function deskRolesPort(): DeskRolesPort {
+  if (deskRolesImpl) return deskRolesImpl;
+  if (process.env.NODE_ENV === "test") return async () => new Set();
+  return async (orgId, requisitionIds) => {
+    log.error("kernel.desk_roles_port_unregistered", {
+      org_id: orgId,
+      count: requisitionIds.length,
+    });
+    return new Set(requisitionIds.filter(Boolean));
+  };
+}

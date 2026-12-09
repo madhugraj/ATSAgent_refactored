@@ -348,7 +348,8 @@ async function deskRolesOf(inputs: RecordStageTransitionInput[]): Promise<Set<st
         inputs.map((i) => i.applicationId),
       ),
     );
-  const { deskRequisitions } = await import("./desk-roles.server");
+  const { deskRolesPort } = await import("@ats/kernel/server");
+  const deskRequisitions = deskRolesPort();
   const out = new Set<string>();
   for (const orgId of new Set(apps.map((a) => a.orgId).filter((x): x is string => Boolean(x)))) {
     const desk = await deskRequisitions(
