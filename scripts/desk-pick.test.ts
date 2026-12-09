@@ -25,6 +25,8 @@ const {
 // The pipeline asks the kernel desk-roles port (map §11 ruling 12); the desk
 // module registers it at load, as boot.ts does in the app.
 await import("../apps/web/src/lib/desk-roles.server");
+// Wire @ats/pipeline's kernel ports (boot.ts does this in the app).
+await import("../apps/web/src/pipeline-ports.server");
 const { recordStageTransition } = await import("../apps/web/src/lib/stage-events.server");
 
 const stamp = Date.now();

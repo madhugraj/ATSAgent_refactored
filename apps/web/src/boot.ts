@@ -24,6 +24,7 @@ import { registerDistributionDomainEvents } from "@ats/distribution/server";
 import { registerDeskThreadEffects } from "@ats/desk-core/server";
 import { registerAppAgentPort } from "./agent-port.server";
 import "./server/candidates/identity-effects.server";
+import "./pipeline-ports.server";
 // Hiring-desk roles for the pipeline (kernel port, map §11 ruling 12); the
 // module registers at load.
 import "./lib/desk-roles.server";
