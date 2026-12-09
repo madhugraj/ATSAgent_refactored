@@ -176,3 +176,29 @@ export function internalIngressAllowed(request: Request): boolean {
   if (process.env["NODE_ENV"] !== "production") return true;
   return request.headers.get("x-forwarded-for") === null;
 }
+
+const OUTBOUND_TOKEN_TTL_MS = 60_000;
+const outboundTokenCache = new Map<string, { token: string | null; at: number }>();
+
+/**
+ * The plaintext token TS presents when it CALLS the Python service `service`
+ * (e.g. the parser shadow): the decrypted `service_tokens` row for that
+ * service — the same per-service credential the platform console rotates.
+ * Null when no row exists (the caller then stays off; nothing falls back to
+ * another service's credential). Cached for a minute so a hot path does not
+ * hit the database per call; a rotation is picked up within that window, and
+ * the service accepts old and new during the overlap via SERVICE_TOKENS.
+ */
+export async function serviceTokenFor(service: string): Promise<string | null> {
+  const hit = outboundTokenCache.get(service);
+  if (hit && Date.now() - hit.at < OUTBOUND_TOKEN_TTL_MS) return hit.token;
+  const [row] = await db
+    .select({ tokenEncrypted: serviceTokens.tokenEncrypted })
+    .from(serviceTokens)
+    .where(eq(serviceTokens.service, service))
+    .limit(1);
+  const plain = row ? decryptSecret(row.tokenEncrypted) : "";
+  const token = plain.length > 0 ? plain : null;
+  outboundTokenCache.set(service, { token, at: Date.now() });
+  return token;
+}
