@@ -11,7 +11,8 @@ import { and, eq } from "drizzle-orm";
 const { db } = await import("@ats/db/server");
 const S = await import("../apps/web/drizzle/schema");
 const { sweepInterviewReminders } = await import("../apps/web/src/lib/interview-reminders.server");
-const { renderTemplateEmail } = await import("../packages/comms/src/server/email-templates/send-email");
+const { renderTemplateEmail } =
+  await import("../packages/comms/src/server/email-templates/send-email");
 
 const stamp = Date.now();
 const SARANYA = `saranya-${stamp}@test.local`;

@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-import { db } from "../server/db";
+import { db } from "@ats/db/server"; // specifier (not the shim file) so the client import-protection mock covers it
 import {
   aiInterviews,
   applications,

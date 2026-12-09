@@ -20,7 +20,7 @@ import {
   type MatchKnockout,
   type MatchRequirement,
 } from "@db/schema";
-import { db } from "../server/db";
+import { db } from "@ats/db/server"; // specifier (not the shim file) so the client import-protection mock covers it
 import { assertRole, requireOrg, type AppRole } from "./auth.middleware";
 import { requireCapability } from "./capabilities.server";
 import { evaluateRanking, type EvaluationResult } from "./shortlist-eval";

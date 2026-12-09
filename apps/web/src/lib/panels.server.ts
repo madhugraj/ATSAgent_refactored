@@ -27,7 +27,7 @@ import {
   rolePanels,
   roundSubstitutes,
 } from "@db/schema";
-import { db } from "../server/db";
+import { db } from "@ats/db/server";
 
 export type EligibleInterviewer = {
   /** The panel directory id (panelists.id). */

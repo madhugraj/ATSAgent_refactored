@@ -354,7 +354,9 @@ describe("role checks", () => {
   });
 
   test("the role gates survive a package move (source lockdown)", () => {
-    const roots = ["apps/web/src", "packages"].map((d) => join(import.meta.dir, "..", d)).filter(existsSync);
+    const roots = ["apps/web/src", "packages"]
+      .map((d) => join(import.meta.dir, "..", d))
+      .filter(existsSync);
     const found: Record<string, string> = {};
     const walk = (dir: string): void => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {

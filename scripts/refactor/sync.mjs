@@ -106,23 +106,23 @@ const rewriteScriptPaths = (s, file) => {
         "$1$2apps/web/$3/",
       )
       // an app path whose module moved with no shim left: follow the move map
+      .replace(new RegExp(`(["'\`])${esc}apps/web/src/([\\w./-]+)\\1`, "g"), (all, q, p) => {
+        if (resolveSrc(p)) return all;
+        for (const ext of [".ts", ".tsx", "/index.ts"]) {
+          const r = resolve(`apps/web/src/${p}${ext}`);
+          if (r !== `apps/web/src/${p}${ext}` && exists(r))
+            return `${q}${up}${r.replace(/(\/index)?\.tsx?$/, "")}${q}`;
+        }
+        return all;
+      })
+      // a source read (lockdown tests) of a file that is now a shim: read the new home
       .replace(
-        new RegExp(`(["'\`])${esc}apps/web/src/([\\w./-]+)\\1`, "g"),
-        (all, q, p) => {
-          if (resolveSrc(p)) return all;
-          for (const ext of [".ts", ".tsx", "/index.ts"]) {
-            const r = resolve(`apps/web/src/${p}${ext}`);
-            if (r !== `apps/web/src/${p}${ext}` && exists(r))
-              return `${q}${up}${r.replace(/(\/index)?\.tsx?$/, "")}${q}`;
-          }
-          return all;
+        /(readFileSync\(\s*)(["'`])(apps\/web\/src\/[\w./-]+\.tsx?)\2/g,
+        (all, pre, q, p) => {
+          const r = resolve(p);
+          return r !== p && exists(r) ? `${pre}${q}${r}${q}` : all;
         },
       )
-      // a source read (lockdown tests) of a file that is now a shim: read the new home
-      .replace(/(readFileSync\(\s*)(["'`])(apps\/web\/src\/[\w./-]+\.tsx?)\2/g, (all, pre, q, p) => {
-        const r = resolve(p);
-        return r !== p && exists(r) ? `${pre}${q}${r}${q}` : all;
-      })
       // migrations moved with @ats/db
       .replace(/apps\/web\/drizzle\/pg-migrations\//g, "packages/db/drizzle/pg-migrations/")
   );
@@ -164,7 +164,7 @@ if (args.includes("--rewrite-scripts")) {
   for (const f of files) {
     const s = read(f);
     const out = rewriteScriptPaths(s, f);
-    if (out !== s) fs.writeFileSync(path.join(ROOT, f), out), n++;
+    if (out !== s) (fs.writeFileSync(path.join(ROOT, f), out), n++);
   }
   console.log(`rewrote ${n} scripts/ files`);
   process.exit(0);

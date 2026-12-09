@@ -9,8 +9,8 @@
 import { and, eq, sql } from "drizzle-orm";
 
 import { interviews, requisitions } from "@db/schema";
-import { db } from "../server/db";
-import { env } from "../server/env";
+import { db } from "@ats/db/server"; // specifier (not the shim file) so the client import-protection mock covers it
+import { env } from "@ats/config/server";
 
 /** How far back earlier no-shows of the same panellist are counted. */
 export const PANEL_NO_SHOW_WINDOW_DAYS = 90;

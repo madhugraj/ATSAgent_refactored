@@ -26,7 +26,8 @@ mock.module("@ats/ai/server", () => ({
 }));
 
 const { db } = await import("@ats/db/server");
-const { jobDescriptions, organizations, requisitions, users } = await import("../apps/web/drizzle/schema");
+const { jobDescriptions, organizations, requisitions, users } =
+  await import("../apps/web/drizzle/schema");
 const { draftAndFileJd, importAndFileOwnJd } = await import("../apps/web/src/lib/jd-file.server");
 
 const stamp = Date.now();

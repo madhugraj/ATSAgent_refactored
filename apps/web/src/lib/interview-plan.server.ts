@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
  */
 import { and, eq, isNull, sql } from "drizzle-orm";
 
-import { db } from "../server/db";
+import { db } from "@ats/db/server";
 import { applications, evaluations, interviews, panelAssessments, requisitions } from "@db/schema";
 import {
   defaultPlan,

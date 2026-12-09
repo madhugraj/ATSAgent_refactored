@@ -173,7 +173,8 @@ afterAll(async () => {
 
 describe("email-outbox: settings, reply address, timezone", () => {
   test("an org without a settings row gets exactly the defaults", async () => {
-    const { DEFAULT_EMAIL_SETTINGS } = await import("../packages/comms/src/shared/email-settings.shared");
+    const { DEFAULT_EMAIL_SETTINGS } =
+      await import("../packages/comms/src/shared/email-settings.shared");
     expect(await outbox.getOrgEmailSettings(crypto.randomUUID())).toEqual(DEFAULT_EMAIL_SETTINGS);
   });
 

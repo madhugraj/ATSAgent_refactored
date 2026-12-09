@@ -133,7 +133,10 @@ describe("agent grants", () => {
     await db
       .insert(phoneScreeningSettings)
       .values({ orgId: sandboxId, enabled: true, schedulingEnabled: true } as never);
-    const file = readFileSync("packages/db/drizzle/pg-migrations/0109_org_agent_grants.sql", "utf8");
+    const file = readFileSync(
+      "packages/db/drizzle/pg-migrations/0109_org_agent_grants.sql",
+      "utf8",
+    );
     const block = file.slice(
       file.indexOf("insert into public.org_agent_grants (org_id, agent_type)\nselect s.org_id"),
       file.indexOf("-- Every existing organisation is enforced from now on"),

@@ -16,7 +16,7 @@ import {
   type WorkflowProfileSettings,
 } from "./capabilities";
 import { requireOrg } from "./auth.middleware";
-import { db } from "../server/db";
+import { db } from "@ats/db/server"; // specifier (not the shim file) so the client import-protection mock covers it
 import {
   agentWorkflowGrants,
   agentWorkflows,

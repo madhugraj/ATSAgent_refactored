@@ -18,7 +18,9 @@ test("production hash ids are named from the build's map", async () => {
   mkdirSync(".output/server", { recursive: true });
   writeFileSync(".output/server/server-fn-names.json", JSON.stringify({ [hash]: "org.myOrg" }));
   try {
-    const { serverFnName: fresh } = await import(`../packages/observability/src/server/http-metrics?bust=${Date.now()}`);
+    const { serverFnName: fresh } = await import(
+      `../packages/observability/src/server/http-metrics?bust=${Date.now()}`
+    );
     expect(fresh(`/_serverFn/${hash}`)).toBe("org.myOrg");
     expect(fresh(`/_serverFn/${"b".repeat(64)}`)).toBeUndefined();
   } finally {

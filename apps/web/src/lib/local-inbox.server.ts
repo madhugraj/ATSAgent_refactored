@@ -1,4 +1,3 @@
-import "../server/candidates/identity-effects.server"; // registers the intake identity port
 /**
  * Local careers inbox, one per organisation — the app-side handler half.
  *

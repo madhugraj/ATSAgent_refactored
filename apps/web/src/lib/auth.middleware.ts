@@ -28,7 +28,7 @@ import {
   type IdentityClaims,
   type OrgContext,
 } from "@ats/auth/server";
-import { db } from "../server/db";
+import { db } from "@ats/db/server"; // specifier (not the shim file) so the client import-protection mock covers it
 import { platformAdmins, userRoles } from "@db/schema";
 
 export { activeOrgOf, assertNotPanelOnly, assertRole, isPanelOnly };
