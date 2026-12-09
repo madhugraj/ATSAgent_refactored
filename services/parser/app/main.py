@@ -5,8 +5,8 @@ Wire parity with src/server/parser/worker.ts (the service this shadows):
 - ``GET /healthz`` → ``{ ok: true }``, no auth.
 - ``POST /parse`` — body is the raw document bytes
   (``application/octet-stream``), file name in ``x-file-name``
-  (URL-encoded, truncated to 300 chars by the client), auth in
-  ``x-parser-token``. Responses: 200 ``{ text }``; 401 generic; 413
+  (URL-encoded, truncated to 300 chars by the client), auth is
+  ``Authorization: Bearer <parser service token>``. Responses: 200 ``{ text }``; 401 generic; 413
   ``{ error: "too large" }`` over 15,000,000 bytes; 504
   ``{ error: "parse timed out" }`` past ``PARSE_LIMIT_MS``; 422
   ``{ error: "could not parse" }`` for anything else.
@@ -26,7 +26,7 @@ from urllib.parse import unquote
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.auth import require_parser_token
+from app.auth import require_service_token
 from app.extraction import extract_text
 
 SERVICE_NAME = os.environ.get("SERVICE_NAME", "parser")
@@ -44,7 +44,7 @@ async def healthz() -> dict[str, bool]:
     return {"ok": True}
 
 
-@app.post("/parse", dependencies=[Depends(require_parser_token)])
+@app.post("/parse", dependencies=[Depends(require_service_token)])
 async def parse(request: Request) -> JSONResponse:
     declared = request.headers.get("content-length")
     if declared and int(declared) > MAX_BYTES:

@@ -1,55 +1,68 @@
 /**
  * Phase 9b shadow mode for the parser: after the TS parse completes, fire
- * the same payload at the Python shadow service and log the field-level
- * diff. The TS result is always the one served — this never blocks, never
- * throws into the caller, and never replaces the live path.
+ * the same payload at the Python shadow service and log the diff. The TS
+ * result is always the one served — this never blocks, never throws into the
+ * caller, and never replaces the live path.
  *
  * The fetch is a raw fetch, not safeFetch, for the documented reason of
  * src/server/parser/client.ts:7 — the URL is deployment configuration
- * (PARSER_SHADOW_URL, cluster-internal), never user input. Auth is the same
- * ``x-parser-token`` credential the real worker gets.
+ * (PARSER_SHADOW_URL, cluster-internal), never user input.
  *
- * Logging: only lengths and a hash, never document content or the extracted
- * text (erasure, plan rule 7 — the shadow service holds nothing at rest and
- * the diff log must not become a copy of the corpus). A matching SHA-256
- * means the engines agree; a mismatch names the length delta so the §9
- * parity report can size the gap.
+ * Auth (Phase 9a mechanism): `Authorization: Bearer <token>` where the token
+ * is the `parser` row of `service_tokens` (serviceTokenFor). It is NOT the
+ * real worker's PARSER_TOKEN — the shadow service has its own credential.
+ * No stored token → the shadow stays off.
+ *
+ * Logging: field names, lengths, a boolean and timings ONLY. Never document
+ * content, extracted text, the filename, or a hash of any of them (erasure,
+ * plan rule 7 — the diff log must not become a copy or fingerprint of the
+ * corpus). `firstDiffAt` is a character offset, a number.
  */
-import { createHash } from "node:crypto";
-
 const TIMEOUT_MS = 45_000;
 
 export type ShadowDiff = {
   filenameLen: number;
+  bytes: number;
   tsChars: number;
   pyChars: number;
-  tsSha: string;
-  pySha: string;
   equal: boolean;
+  /** Offset of the first differing character; -1 when equal. */
+  firstDiffAt: number;
   ms: number;
 };
 
-/** SHA-256 prefix of a string — identifies equality without storing content. */
-function sha(text: string): string {
-  return createHash("sha256").update(text).digest("hex").slice(0, 16);
+export type ShadowDeps = { token?: () => Promise<string | null> };
+
+async function defaultToken(): Promise<string | null> {
+  const { serviceTokenFor } = await import("../internal-ai.server");
+  return serviceTokenFor("parser");
+}
+
+function firstDiff(a: string, b: string): number {
+  if (a === b) return -1;
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) if (a.charCodeAt(i) !== b.charCodeAt(i)) return i;
+  return n;
 }
 
 export async function shadowParseCompare(
   filename: string,
   bytes: Uint8Array,
   tsResult: string,
+  deps: ShadowDeps = {},
 ): Promise<void> {
   const url = process.env["PARSER_SHADOW_URL"];
-  const token = process.env["PARSER_TOKEN"];
-  if (!url || !token || !bytes.byteLength) return;
+  if (!url || !bytes.byteLength) return;
   const started = Date.now();
   try {
+    const token = await (deps.token ?? defaultToken)();
+    if (!token) return;
     const res = await fetch(`${url}/parse`, {
       method: "POST",
       headers: {
+        authorization: `Bearer ${token}`,
         "content-type": "application/octet-stream",
         "x-file-name": encodeURIComponent(filename.slice(0, 300)),
-        "x-parser-token": token,
       },
       body: bytes as unknown as BodyInit,
       signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -63,20 +76,22 @@ export async function shadowParseCompare(
     }
     const out = (await res.json()) as { text?: unknown };
     const pyText = typeof out.text === "string" ? out.text : "";
+    const at = firstDiff(tsResult, pyText);
     const diff: ShadowDiff = {
       filenameLen: filename.length,
+      bytes: bytes.byteLength,
       tsChars: tsResult.length,
       pyChars: pyText.length,
-      tsSha: sha(tsResult),
-      pySha: sha(pyText),
-      equal: tsResult === pyText,
+      equal: at === -1,
+      firstDiffAt: at,
       ms: Date.now() - started,
     };
     if (diff.equal) console.log("parser.shadow_match", diff);
     else console.warn("parser.shadow_diff", diff);
   } catch (e) {
+    // Error name only: a message could echo a header or URL.
     console.warn("parser.shadow_unavailable", {
-      error: e instanceof Error ? e.message : String(e),
+      error: e instanceof Error ? e.name : "unknown",
       filenameLen: filename.length,
     });
   }

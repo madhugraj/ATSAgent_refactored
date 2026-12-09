@@ -9,18 +9,21 @@ status codes.
 from __future__ import annotations
 
 import os
+import secrets
 
 import pytest
 from starlette.testclient import TestClient
 
 from app.main import app
 
-TOKEN = "tok-parity-0123456789abcdef"
+# Generated per run: no credential-shaped literal in the repo (gitleaks).
+TOKEN = secrets.token_hex(24)
+AUTH = {"authorization": f"Bearer {TOKEN}"}
 
 
 @pytest.fixture()
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setenv("PARSER_TOKEN", TOKEN)
+    monkeypatch.setenv("SERVICE_TOKENS", TOKEN)
     return TestClient(app)
 
 
@@ -34,7 +37,7 @@ def test_parse_plain_text_round_trip(client: TestClient) -> None:
     res = client.post(
         "/parse",
         content=b"plain CV text",
-        headers={"x-file-name": "cv.txt", "x-parser-token": TOKEN,
+        headers={"x-file-name": "cv.txt", **AUTH,
                  "content-type": "application/octet-stream"},
     )
     assert res.status_code == 200
@@ -45,7 +48,7 @@ def test_wrong_token_is_401_and_fail_closed(client: TestClient) -> None:
     res = client.post(
         "/parse",
         content=b"plain CV text",
-        headers={"x-file-name": "cv.txt", "x-parser-token": "wrong",
+        headers={"x-file-name": "cv.txt", "authorization": "Bearer wrong",
                  "content-type": "application/octet-stream"},
     )
     assert res.status_code == 401
@@ -64,12 +67,12 @@ def test_missing_token_is_401(client: TestClient) -> None:
 def test_fail_closed_when_no_token_configured(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Stricter than the worker's dev-skip: unset PARSER_TOKEN refuses everything."""
-    monkeypatch.delenv("PARSER_TOKEN", raising=False)
+    """Stricter than the worker's dev-skip: unset SERVICE_TOKENS refuses everything."""
+    monkeypatch.delenv("SERVICE_TOKENS", raising=False)
     res = client.post(
         "/parse",
         content=b"plain CV text",
-        headers={"x-file-name": "cv.txt", "x-parser-token": TOKEN,
+        headers={"x-file-name": "cv.txt", **AUTH,
                  "content-type": "application/octet-stream"},
     )
     assert res.status_code == 401
@@ -79,7 +82,7 @@ def test_oversize_body_is_413(client: TestClient) -> None:
     res = client.post(
         "/parse",
         content=b"\0" * 15_000_001,
-        headers={"x-file-name": "big.txt", "x-parser-token": TOKEN,
+        headers={"x-file-name": "big.txt", **AUTH,
                  "content-type": "application/octet-stream"},
     )
     assert res.status_code == 413
@@ -90,7 +93,7 @@ def test_content_length_declared_oversize_is_413_early(client: TestClient) -> No
     res = client.post(
         "/parse",
         content=b"small",
-        headers={"x-file-name": "big.txt", "x-parser-token": TOKEN,
+        headers={"x-file-name": "big.txt", **AUTH,
                  "content-type": "application/octet-stream",
                  "content-length": "15000001"},
     )
@@ -101,7 +104,7 @@ def test_garbage_pdf_is_422_not_a_leak(client: TestClient) -> None:
     res = client.post(
         "/parse",
         content=b"%PDF-1.4 garbage not a real pdf \xff\xfe",
-        headers={"x-file-name": "broken.pdf", "x-parser-token": TOKEN,
+        headers={"x-file-name": "broken.pdf", **AUTH,
                  "content-type": "application/octet-stream"},
     )
     assert res.status_code == 422
@@ -109,11 +112,22 @@ def test_garbage_pdf_is_422_not_a_leak(client: TestClient) -> None:
 
 
 def test_unknown_route_is_404(client: TestClient) -> None:
-    res = client.request("POST", "/nope", content=b"", headers={"x-parser-token": TOKEN})
+    res = client.request("POST", "/nope", content=b"", headers=AUTH)
     assert res.status_code == 404
 
 
 def test_env_token_absent_in_module_namespace(client: TestClient) -> None:
-    """The service holds no other secret: PARSER_TOKEN is read per request."""
+    """The service holds no other secret: SERVICE_TOKENS is read per request,
+    and the real worker's PARSER_TOKEN is not accepted in its place."""
     assert not hasattr(app, "token")
-    assert os.environ.get("PARSER_TOKEN", TOKEN)
+    assert os.environ.get("SERVICE_TOKENS") == TOKEN
+
+
+def test_legacy_parser_token_header_is_401(client: TestClient) -> None:
+    res = client.post(
+        "/parse",
+        content=b"plain CV text",
+        headers={"x-file-name": "cv.txt", "x-parser-token": TOKEN,
+                 "content-type": "application/octet-stream"},
+    )
+    assert res.status_code == 401

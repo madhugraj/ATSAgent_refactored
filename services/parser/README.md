@@ -2,7 +2,7 @@
 
 Python shadow of the TS parser worker (`apps/web/src/server/parser/worker.ts`
 in the monorepo = `src/server/parser/worker.ts` in the source repo). Same
-wire (`POST /parse`, octet-stream + `x-file-name` + `x-parser-token`,
+wire (`POST /parse`, octet-stream + `x-file-name` + `Authorization: Bearer` (the `parser` service token),
 `{ text }` responses, 401/413/504/422), same extraction semantics
 (hidden-text removal with the `[Hidden text removed from this document: N
 characters]` marker, 15 MB cap, 30-page cap, DOCX XML cap, entity decode).
