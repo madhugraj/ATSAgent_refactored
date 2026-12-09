@@ -144,7 +144,7 @@ describe("rules", () => {
   });
 
   test("desk request queued behind a busy agent: warning past the threshold, serious later, clears once started", async () => {
-    const { hiringConversations, hiringMessages } = await import("../drizzle/schema");
+    const { hiringConversations, hiringMessages } = await import("../apps/web/drizzle/schema");
     const [conv] = await db
       .insert(hiringConversations)
       .values({ orgId, createdBy: userId, title: "Health queue" } as never)
@@ -251,7 +251,7 @@ describe("rules", () => {
   });
 
   test("CV drafts the agent prepared that keep needing facts removed are flagged", async () => {
-    const { candidates, candidateFormattedCvs } = await import("../drizzle/schema");
+    const { candidates, candidateFormattedCvs } = await import("../apps/web/drizzle/schema");
     const [c] = await db
       .insert(candidates)
       .values({ orgId, fullName: "Health CV", email: `cv-${stamp}@test.local` })
@@ -282,7 +282,7 @@ describe("rules", () => {
   });
 
   test("reused job descriptions the department head keeps sending back are flagged", async () => {
-    const { requisitions, jobDescriptions, auditLog } = await import("../drizzle/schema");
+    const { requisitions, jobDescriptions, auditLog } = await import("../apps/web/drizzle/schema");
     const [req] = await db
       .insert(requisitions)
       .values({
@@ -785,7 +785,7 @@ describe("rules", () => {
 
 describe("voice quality on live calls", () => {
   test("calls where the assistant's voice broke up are flagged for that voice agent", async () => {
-    const { candidates, screeningCalls } = await import("../drizzle/schema");
+    const { candidates, screeningCalls } = await import("../apps/web/drizzle/schema");
     const [cand] = await db
       .insert(candidates)
       .values({ orgId, fullName: "Vani", email: `vani-${Date.now()}@h.local` } as never)

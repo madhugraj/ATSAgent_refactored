@@ -41,7 +41,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 const { db } = await import("@ats/db/server");
-const { auditLog, contentTemplates, organizations } = await import("../drizzle/schema");
+const { auditLog, contentTemplates, organizations } = await import("../apps/web/drizzle/schema");
 const tpl = await import("../apps/web/src/lib/templates.server");
 const { JdTemplateConfig, TEMPLATE_EXTRACTION_HINT, buildTemplateSystemPrompt, resolveTemplate } =
   tpl;

@@ -1,3 +1,4 @@
+import "../server/candidates/identity-effects.server"; // registers the intake identity port
 import { poolUseFor } from "./job-channels";
 import { computeIdentityKeys } from "./candidates/identity-normalise";
 import { and, eq, isNull } from "drizzle-orm";

@@ -2,7 +2,9 @@ import { describe, expect, mock, test } from "bun:test";
 
 const prompts: string[] = [];
 const modelHistory = [{ company: "Model Co", title: "Engineer", start: "2020", end: null }];
+const realAi = await import("@ats/ai/server");
 mock.module("@ats/ai/server", () => ({
+  ...realAi,
   INJECTION_RULES: "",
   untrusted: (_tag: string, body: string) => body,
   aiJson: async (opts: { system: string }) => {

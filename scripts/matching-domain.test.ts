@@ -60,7 +60,7 @@ const {
   trainingFeedback,
   userRoles,
   users,
-} = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
 const matching = await import("../apps/web/src/lib/matching.server");
 const matchingFn = await import("../apps/web/src/lib/matching.functions");
 const screeningFn = await import("../apps/web/src/lib/screening.functions");

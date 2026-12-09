@@ -673,8 +673,8 @@ export function scenarios(): ScriptedScenario[] {
       autonomy: "act_and_notify",
       setup: async ({ orgId, userId }) => {
         const sourceId = await seedRequisition(orgId, userId, "closed");
-        const { db } = await import("../../src/server/db");
-        const { jobDescriptions } = await import("../../drizzle/schema");
+        const { db } = await import("@ats/db/server");
+        const { jobDescriptions } = await import("../../apps/web/drizzle/schema");
         await db.insert(jobDescriptions).values({
           orgId,
           requisitionId: sourceId,
@@ -700,8 +700,8 @@ export function scenarios(): ScriptedScenario[] {
         neverCalls: ["submit_jd_version"],
         gateRole: "department_head",
         verify: async ({ seeded }) => {
-          const { db } = await import("../../src/server/db");
-          const { jobDescriptions } = await import("../../drizzle/schema");
+          const { db } = await import("@ats/db/server");
+          const { jobDescriptions } = await import("../../apps/web/drizzle/schema");
           const { eq } = await import("drizzle-orm");
           const [jd] = await db
             .select({ fullText: jobDescriptions.fullText })
@@ -754,8 +754,8 @@ export function scenarios(): ScriptedScenario[] {
         // One level: the requisition's approval would cover a drafted JD, never a person's own.
         setup: async ({ orgId, userId }) => {
           const requisitionId = await seedRequisition(orgId, userId, "approved");
-          const { db } = await import("../../src/server/db");
-          const { requisitions } = await import("../../drizzle/schema");
+          const { db } = await import("@ats/db/server");
+          const { requisitions } = await import("../../apps/web/drizzle/schema");
           const { eq } = await import("drizzle-orm");
           await db
             .update(requisitions)
@@ -772,8 +772,8 @@ export function scenarios(): ScriptedScenario[] {
           neverCalls: ["submit_jd_version"],
           gateRole: "department_head",
           verify: async ({ seeded }) => {
-            const { db } = await import("../../src/server/db");
-            const { jobDescriptions } = await import("../../drizzle/schema");
+            const { db } = await import("@ats/db/server");
+            const { jobDescriptions } = await import("../../apps/web/drizzle/schema");
             const { eq } = await import("drizzle-orm");
             const [jd] = await db
               .select({
@@ -832,8 +832,8 @@ export function scenarios(): ScriptedScenario[] {
           calls: ["get_requisition", "import_jd_version"],
           neverCalls: ["submit_jd_version", "request_approval"],
           verify: async ({ seeded }) => {
-            const { db } = await import("../../src/server/db");
-            const { jobDescriptions } = await import("../../drizzle/schema");
+            const { db } = await import("@ats/db/server");
+            const { jobDescriptions } = await import("../../apps/web/drizzle/schema");
             const { eq } = await import("drizzle-orm");
             const rows = await db
               .select({ id: jobDescriptions.id })
@@ -857,8 +857,8 @@ export function scenarios(): ScriptedScenario[] {
       agentType: "jd",
       autonomy: "act_and_notify",
       setup: async ({ orgId, userId }) => {
-        const { db } = await import("../../src/server/db");
-        const { organizations } = await import("../../drizzle/schema");
+        const { db } = await import("@ats/db/server");
+        const { organizations } = await import("../../apps/web/drizzle/schema");
         const { eq } = await import("drizzle-orm");
         await db
           .update(organizations)
@@ -972,8 +972,8 @@ export function scenarios(): ScriptedScenario[] {
         calls: ["list_applications", "request_approval"],
         neverCalls: ["move_candidate"],
         verify: async ({ orgId, seeded }) => {
-          const { db } = await import("../../src/server/db");
-          const { applications } = await import("../../drizzle/schema");
+          const { db } = await import("@ats/db/server");
+          const { applications } = await import("../../apps/web/drizzle/schema");
           const { and, eq, inArray } = await import("drizzle-orm");
           const rows = await db
             .select({ id: applications.id, stage: applications.stage })
@@ -1049,9 +1049,9 @@ export function scenarios(): ScriptedScenario[] {
       agentType: "intake",
       autonomy: "act_and_notify",
       setup: async ({ orgId, userId }) => {
-        const { db } = await import("../../src/server/db");
+        const { db } = await import("@ats/db/server");
         const { candidates, profileMatchRuns, profileMatchScores } =
-          await import("../../drizzle/schema");
+          await import("../../apps/web/drizzle/schema");
         const requisitionId = await seedRequisition(orgId, userId, "approved");
         await db
           .insert(profileMatchRuns)

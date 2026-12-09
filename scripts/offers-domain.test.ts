@@ -63,7 +63,7 @@ const {
   payZones,
   agentRuns,
   agentTasks,
-} = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
 const offersFn = await import("../apps/web/src/lib/offers.functions");
 const offerResp = await import("../apps/web/src/lib/offer-response.server");
 const offerCheck = await import("../apps/web/src/lib/offer-check.server");

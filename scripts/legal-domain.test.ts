@@ -19,7 +19,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 const { db } = await import("@ats/db/server");
-const { orgMembers, organizations, userRoles, users } = await import("../drizzle/schema");
+const { orgMembers, organizations, userRoles, users } = await import("../apps/web/drizzle/schema");
 const auth = await import("../apps/web/src/lib/auth.middleware");
 const legal = await import("@ats/legal/shared");
 const { DPA_SECTIONS } = await import("@ats/legal/shared");
@@ -185,7 +185,7 @@ describe("role gates", () => {
     const plain = await auth.activeOrgOf(memberId);
     expect(plain).toMatchObject({ orgId, isOwner: false, panelOnly: false });
     expect(await auth.activeOrgOf(ownerId)).toMatchObject({ orgId, isOwner: true });
-    const src = readFileSync("src/lib/org-agreements.functions.ts", "utf8");
+    const src = readFileSync("apps/web/src/lib/org-agreements.functions.ts", "utf8");
     const accept = src.slice(src.indexOf("export const acceptOrgAgreements"));
     expect(accept.slice(0, 200)).toContain(".middleware([requireOrgOwner])");
   });
@@ -195,7 +195,7 @@ describe("role gates", () => {
 
 describe("wire layer", () => {
   test("the agreement functions keep their gates and vendor-neutral returns", () => {
-    const src = readFileSync("src/lib/org-agreements.functions.ts", "utf8");
+    const src = readFileSync("apps/web/src/lib/org-agreements.functions.ts", "utf8");
     expect(src.match(/createServerFn\(/g)?.length).toBe(2);
     const mine = src.slice(src.indexOf("export const myOrgAgreements"));
     // Intentional deviation from the every-tenant-fn-uses-requireOrg
@@ -208,7 +208,7 @@ describe("wire layer", () => {
     // No vendor or model internals on the wire.
     expect(src).not.toMatch(/\b(model|engine|vendor)\s*:/i);
     // The audit stays in the core, so both entry points are audited.
-    const serverSrc = readFileSync("src/server/org-agreements.server.ts", "utf8");
+    const serverSrc = readFileSync("packages/legal/src/server/org-agreements.server.ts", "utf8");
     expect(serverSrc.match(/writeAudit\(/g)?.length).toBe(1);
     expect(serverSrc.indexOf("writeAudit(")).toBeGreaterThan(
       serverSrc.indexOf("export async function recordAgreementAcceptance"),
@@ -216,7 +216,7 @@ describe("wire layer", () => {
   });
 
   test("the unbounded platform listing is reachable only through requirePlatformAdmin", () => {
-    const src = readFileSync("src/lib/platform.functions.ts", "utf8");
+    const src = readFileSync("apps/web/src/lib/platform.functions.ts", "utf8");
     const fn = src.slice(src.indexOf("export const listOrgAgreementsAsSuperUser"));
     expect(fn.slice(0, 200)).toContain(".middleware([requirePlatformAdmin])");
   });

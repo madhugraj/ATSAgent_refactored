@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
 const { db } = await import("@ats/db/server");
-const S = await import("../drizzle/schema");
+const S = await import("../apps/web/drizzle/schema");
 const { sweepInterviewReminders, noInterviewer, panelStanding, sweepStartedRounds } =
   await import("../apps/web/src/lib/interview-reminders.server");
 const { teamsCalendarInvite } = await import("../apps/web/src/lib/meetings.server");

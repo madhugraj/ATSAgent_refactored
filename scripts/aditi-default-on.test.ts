@@ -14,7 +14,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 const { db } = await import("@ats/db/server");
-const { agentPolicies, organizations } = await import("../drizzle/schema");
+const { agentPolicies, organizations } = await import("../apps/web/drizzle/schema");
 const { loadPolicy, LOCKED_SWITCH, ON_BY_DEFAULT } = await import("@ats/kernel/server");
 
 let orgId = "";

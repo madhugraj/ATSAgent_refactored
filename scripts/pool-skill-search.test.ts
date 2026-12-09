@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import { candidates, organizations } from "../drizzle/schema";
+import { candidates, organizations } from "../apps/web/drizzle/schema";
 import { db } from "@ats/db/server";
 import {
   cleanSkills,

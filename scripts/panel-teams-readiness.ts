@@ -178,7 +178,7 @@ add(
 );
 
 // 7. E-mail, for the panel's summary.
-const { emailTransportConfigured } = await import("../apps/web/src/lib/email-templates/send-email");
+const { emailTransportConfigured } = await import("../packages/comms/src/server/email-templates/send-email");
 add(
   "E-mail can be sent (panel summary)",
   emailTransportConfigured() ? "yes" : "check",

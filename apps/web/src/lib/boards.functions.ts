@@ -1,3 +1,4 @@
+import "../server/candidates/identity-effects.server"; // registers the intake identity port
 /**
  * Client-reached board server functions: publishing state + actions for a
  * requisition, webhook token rotation, and the connection-completion summary

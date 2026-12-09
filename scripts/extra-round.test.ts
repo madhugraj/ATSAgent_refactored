@@ -24,7 +24,7 @@ const {
   requisitions,
   userRoles,
   users,
-} = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
 const { submitScorecardCore } = await import("../apps/web/src/lib/interviews.functions");
 const { planFor, hiringDecisionBlocked } =
   await import("../apps/web/src/lib/interview-plan.server");

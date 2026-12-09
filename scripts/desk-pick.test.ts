@@ -21,7 +21,7 @@ const {
   organizations,
   requisitions,
   users,
-} = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
 const { recordStageTransition } = await import("../apps/web/src/lib/stage-events.server");
 
 const stamp = Date.now();

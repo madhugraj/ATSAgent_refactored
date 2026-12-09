@@ -37,7 +37,7 @@ const {
   requisitions,
   userRoles,
   users,
-} = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
 const norm = await import("../apps/web/src/lib/candidates/identity-normalise");
 const identity = await import("../apps/web/src/server/candidates/identity.server");
 const stepUp = await import("@ats/auth/server");

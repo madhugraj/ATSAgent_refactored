@@ -37,7 +37,7 @@ mock.module("@ats/ai/server", () => ({
 
 const { db } = await import("@ats/db/server");
 const { agentPolicies, agentRuns, orgMembers, organizations, users } =
-  await import("../drizzle/schema");
+  await import("../apps/web/drizzle/schema");
 const registry = await import("@ats/kernel/server");
 const { runAgentTick, startRun } = await import("../apps/web/src/server/agents/runtime.server");
 

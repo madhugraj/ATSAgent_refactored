@@ -23,16 +23,7 @@ import { platformAdmins } from "@db/schema";
 import { registerDistributionDomainEvents } from "@ats/distribution/server";
 import { registerDeskThreadEffects } from "@ats/desk-core/server";
 import { registerAppAgentPort } from "./agent-port.server";
-import { registerCandidateIdentityEffects } from "@ats/candidates/server";
-import {
-  computeIdentityKeys,
-  enqueueMergeSuggestion,
-  insertCandidateKeys,
-  legacyIdentityLookup,
-  lookupKeyOwners,
-  resolveIdentity,
-} from "./server/candidates/identity.server";
-import { recordCvVersion } from "./server/candidates/versions.server";
+import "./server/candidates/identity-effects.server";
 import { afterSubjectsDeleted, cancelRun } from "./server/agents/runtime.server";
 
 // Load-once assertion for the platform packages (map §5 rule 10): importing
@@ -111,16 +102,7 @@ registerDeskThreadEffects({ cancelRun, afterSubjectsDeleted });
 // at load so direct shim imports (tests, server-fn wrappers) are wired too.
 registerAppAgentPort();
 // Candidate intake's identity resolution + CV versions (live 60c03b7) still
-// live in the app; @ats/candidates reaches them through this port.
-registerCandidateIdentityEffects({
-  computeIdentityKeys,
-  resolveIdentity,
-  insertCandidateKeys,
-  lookupKeyOwners,
-  legacyIdentityLookup,
-  enqueueMergeSuggestion,
-  recordCvVersion,
-});
+// live in the app; identity-effects.server (imported above) registers them.
 
 // Distribution's domain-event subscribers (map §5, runbook §2 distribution
 // item 1): advanceRequisitionCore's close branch emits requisition.closed

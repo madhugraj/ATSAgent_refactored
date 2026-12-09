@@ -28,7 +28,7 @@ import {
   capabilitiesAdmitRoute,
 } from "../apps/web/src/lib/capabilities";
 
-const ROOT = join(import.meta.dir, "..");
+const ROOT = join(import.meta.dir, "..", "apps", "web"); // server fns + routes stay in the app
 
 function prefixHit(prefix: string, path: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`);

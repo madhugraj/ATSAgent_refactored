@@ -23,7 +23,7 @@ const {
   panelists,
   requisitions,
   users,
-} = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
 const dir = await import("../apps/web/src/lib/panelists.server");
 const links = await import("../apps/web/src/lib/panelist-links.server");
 

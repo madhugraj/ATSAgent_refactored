@@ -64,7 +64,7 @@ const {
   candidateIdentityKeys,
   candidates,
   organizations,
-} = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
 const archive = await import("../apps/web/src/server/candidates/archive-import.server");
 const { getObject } = await import("@ats/storage/server");
 

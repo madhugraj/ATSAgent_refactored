@@ -19,7 +19,7 @@ const {
   organizations,
   requisitions,
   users,
-} = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
 const desk = await import("../apps/web/src/server/desk/desk.server");
 
 const stamp = Date.now();

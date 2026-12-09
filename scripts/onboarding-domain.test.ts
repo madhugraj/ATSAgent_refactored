@@ -72,7 +72,7 @@ const {
   sourceIntegrations,
   userRoles,
   users,
-} = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
 const onb = await import("../apps/web/src/lib/onboarding.server");
 const catalogue = await import("../apps/web/src/lib/onboarding.catalogue");
 const { reviewOnboardingDocCore } = await import("../apps/web/src/lib/onboarding.functions");

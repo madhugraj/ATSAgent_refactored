@@ -79,14 +79,14 @@ const {
   sourceIntegrations,
   userRoles,
   users,
-} = await import("../drizzle/schema");
-const hmac = await import("../apps/web/src/server/boards/hmac");
-const registry = await import("../apps/web/src/server/boards/registry");
-const partner = await import("../apps/web/src/server/boards/partner");
-const ingest = await import("../apps/web/src/server/boards/ingest.server");
-const publish = await import("../apps/web/src/server/boards/publish.server");
-const content = await import("../apps/web/src/server/distribution/content");
-const dist = await import("../apps/web/src/server/distribution/distribution.server");
+} = await import("../apps/web/drizzle/schema");
+const hmac = await import("../packages/distribution/src/server/boards/hmac");
+const registry = await import("../packages/distribution/src/server/boards/registry");
+const partner = await import("../packages/distribution/src/server/boards/partner");
+const ingest = await import("../packages/distribution/src/server/boards/ingest.server");
+const publish = await import("../packages/distribution/src/server/boards/publish.server");
+const content = await import("../packages/distribution/src/server/distribution/content");
+const dist = await import("../packages/distribution/src/server/distribution/distribution.server");
 const integ = await import("../apps/web/src/lib/integrations.server");
 const auth = await import("../apps/web/src/lib/auth.middleware");
 const { submitApplicationImpl } = await import("../apps/web/src/lib/apply.functions");

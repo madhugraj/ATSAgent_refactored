@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
-import type { WorkflowGraph } from "../drizzle/schema";
+import type { WorkflowGraph } from "../apps/web/drizzle/schema";
 
 const { db } = await import("@ats/db/server");
 const {
@@ -18,7 +18,7 @@ const {
   orgAgentGrants,
   organizations,
   users,
-} = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
 const g = await import("../apps/web/src/server/agents/grants.server");
 const { loadPolicy } = await import("@ats/kernel/server");
 
@@ -103,7 +103,7 @@ describe("agent grants", () => {
   });
 
   test("a due call whose agent is locked is closed with the reason, not left waiting, and flagged", async () => {
-    const { candidates, screeningCalls } = await import("../drizzle/schema");
+    const { candidates, screeningCalls } = await import("../apps/web/drizzle/schema");
     const { dropUngrantedCall } = await import("../apps/web/src/server/voice/dispatcher.server");
     const [c] = await db
       .insert(candidates)
@@ -127,13 +127,13 @@ describe("agent grants", () => {
   });
 
   test("the migration grants the call agents of every kind of call switched on", async () => {
-    const { phoneScreeningSettings } = await import("../drizzle/schema");
+    const { phoneScreeningSettings } = await import("../apps/web/drizzle/schema");
     const { readFileSync } = await import("node:fs");
     const { sql } = await import("drizzle-orm");
     await db
       .insert(phoneScreeningSettings)
       .values({ orgId: sandboxId, enabled: true, schedulingEnabled: true } as never);
-    const file = readFileSync("drizzle/pg-migrations/0109_org_agent_grants.sql", "utf8");
+    const file = readFileSync("packages/db/drizzle/pg-migrations/0109_org_agent_grants.sql", "utf8");
     const block = file.slice(
       file.indexOf("insert into public.org_agent_grants (org_id, agent_type)\nselect s.org_id"),
       file.indexOf("-- Every existing organisation is enforced from now on"),

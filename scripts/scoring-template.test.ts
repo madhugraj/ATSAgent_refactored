@@ -11,7 +11,7 @@ import { and, eq, inArray } from "drizzle-orm";
 
 const { db } = await import("@ats/db/server");
 const { auditLog, orgMembers, organizations, requisitions, userRoles, users } =
-  await import("../drizzle/schema");
+  await import("../apps/web/drizzle/schema");
 const tpl = await import("../apps/web/src/lib/scoring-template.server");
 const { createRequisitionCore } = await import("@ats/requisitions/server");
 

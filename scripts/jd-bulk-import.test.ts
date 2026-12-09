@@ -79,7 +79,7 @@ const {
   trainingInferences,
   userRoles,
   users,
-} = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
 const core = await import("../apps/web/src/lib/jd-import.server");
 const req = await import("../apps/web/src/lib/jd-requirements");
 const capture = await import("@ats/ai/server");

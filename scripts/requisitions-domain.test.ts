@@ -51,12 +51,12 @@ const {
   requisitions,
   userRoles,
   users,
-} = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
 const lifecycle = await import("@ats/requisitions/server");
 const guards = await import("@ats/requisitions/server");
-const rhm = await import("../apps/web/src/lib/role-hiring-manager.server");
-const rp = await import("../apps/web/src/lib/role-profile.server");
-const dedupe = await import("../apps/web/src/lib/jd-dedupe");
+const rhm = await import("../packages/requisitions/src/server/role-hiring-manager.server");
+const rp = await import("../packages/requisitions/src/server/role-profile.server");
+const dedupe = await import("../packages/requisitions/src/shared/jd-dedupe");
 const wm = await import("@ats/requisitions/shared");
 
 const stamp = Date.now();

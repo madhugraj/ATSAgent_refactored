@@ -70,7 +70,7 @@ const {
   stageEvents,
   userRoles,
   users,
-} = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
 const iv = await import("../apps/web/src/lib/interviews.functions");
 const chase = await import("../apps/web/src/lib/scorecard-chase.server");
 const slotOffers = await import("../apps/web/src/lib/slot-offers.server");

@@ -7,7 +7,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
-import { aiProviderCredentials, aiSettings, aiUsageEvents, organizations } from "../drizzle/schema";
+import { aiProviderCredentials, aiSettings, aiUsageEvents, organizations } from "../apps/web/drizzle/schema";
 import {
   aiEmbed,
   aiAgentStep,

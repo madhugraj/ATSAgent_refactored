@@ -37,12 +37,12 @@ const {
   inboxMessages,
   organizations,
   requisitions,
-} = await import("../drizzle/schema");
-const outbox = await import("../apps/web/src/lib/email-outbox.server");
+} = await import("../apps/web/drizzle/schema");
+const outbox = await import("../packages/comms/src/server/email-outbox.server");
 const inbox = await import("../apps/web/src/lib/local-inbox.server");
-const brand = await import("../apps/web/src/server/email-brand.server");
-const send = await import("../apps/web/src/lib/email-templates/send-email");
-const { buildIcs } = await import("../apps/web/src/lib/ics");
+const brand = await import("../packages/comms/src/server/email-brand.server");
+const send = await import("../packages/comms/src/server/email-templates/send-email");
+const { buildIcs } = await import("@ats/comms/shared"); // ruling 3: the pure builder moved; lib/ics keeps the browser download
 
 const stamp = Date.now();
 const INBOX_DOMAIN = inbox.INBOX_DOMAIN;
@@ -173,7 +173,7 @@ afterAll(async () => {
 
 describe("email-outbox: settings, reply address, timezone", () => {
   test("an org without a settings row gets exactly the defaults", async () => {
-    const { DEFAULT_EMAIL_SETTINGS } = await import("../apps/web/src/lib/email-settings.shared");
+    const { DEFAULT_EMAIL_SETTINGS } = await import("../packages/comms/src/shared/email-settings.shared");
     expect(await outbox.getOrgEmailSettings(crypto.randomUUID())).toEqual(DEFAULT_EMAIL_SETTINGS);
   });
 
@@ -982,7 +982,7 @@ describe("reminder kinds after #87/#90: interview_reminder, interviewer_reminder
   });
 
   test("the registry registers both new templates and renders them with real subjects", async () => {
-    const { TEMPLATES } = await import("../apps/web/src/lib/email-templates/registry");
+    const { TEMPLATES } = await import("../packages/comms/src/server/email-templates/registry");
     expect(Object.keys(TEMPLATES)).toContain("interview_reminder");
     expect(Object.keys(TEMPLATES)).toContain("panel_mobile_ask");
 

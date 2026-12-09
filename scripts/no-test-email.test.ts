@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-const mail = await import("../apps/web/src/lib/email-templates/send-email");
+const mail = await import("@ats/comms/server");
 
 describe("e-mail never leaves a test run", () => {
   test("under bun test, a send is kept in memory, even with a relay configured", async () => {

@@ -60,8 +60,8 @@ const {
   orgLinkedinConnections,
   organizations,
   requisitions,
-} = await import("../drizzle/schema");
-const { sourceIntegrations } = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
+const { sourceIntegrations } = await import("../apps/web/drizzle/schema");
 const { encryptSecret, decryptSecret } = await import("@ats/security/server");
 const { env } = await import("@ats/config/server");
 const oauthState = await import("@ats/auth/server");

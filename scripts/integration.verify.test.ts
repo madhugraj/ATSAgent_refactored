@@ -23,6 +23,9 @@ import { activeOrgOf, assertRole } from "../apps/web/src/lib/auth.middleware";
 import { capture, orgForCaptureToken } from "@ats/candidates/server";
 import { submitApplicationImpl } from "@ats/distribution/server";
 import { storeResumeFile } from "@ats/candidates/server";
+// Intake reaches the app's identity resolution through @ats/candidates' port; boot.ts
+// wires it in the app, this test imports the package directly.
+await import("../apps/web/src/server/candidates/identity-effects.server");
 
 let orgA: string;
 let orgB: string;

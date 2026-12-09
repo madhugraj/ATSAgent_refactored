@@ -56,7 +56,7 @@ const {
   organizations,
   sourceIntegrations,
   users,
-} = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
 const integ = await import("../apps/web/src/lib/integrations.server");
 const seeds = await import("../apps/web/src/server/integration-seeds.server");
 const setup = await import("../apps/web/src/server/org-setup.server");

@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
 
 const { db } = await import("@ats/db/server");
-const { candidates, organizations } = await import("../drizzle/schema");
+const { candidates, organizations } = await import("../apps/web/drizzle/schema");
 const { candidatePicks } = await import("../apps/web/src/server/agents/rejection-view.server");
 const { argDetails } = await import("../apps/web/src/server/desk/desk.server");
 

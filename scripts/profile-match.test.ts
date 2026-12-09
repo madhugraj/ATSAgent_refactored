@@ -71,7 +71,7 @@ mock.module("../apps/web/src/lib/jd-import.server", () => ({
 }));
 
 const { db } = await import("@ats/db/server");
-const S = await import("../drizzle/schema");
+const S = await import("../apps/web/drizzle/schema");
 const pm = await import("../apps/web/src/server/candidates/profile-match.server");
 
 const stamp = Date.now();

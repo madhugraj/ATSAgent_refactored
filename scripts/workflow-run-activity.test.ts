@@ -8,7 +8,7 @@ import { eq } from "drizzle-orm";
 
 const { db } = await import("@ats/db/server");
 const { agentRuns, agentSteps, agentWorkflows, organizations, users, workflowRuns } =
-  await import("../drizzle/schema");
+  await import("../apps/web/drizzle/schema");
 const { workflowRunActivity } = await import("../apps/web/src/server/desk/desk.server");
 
 const stamp = Date.now();

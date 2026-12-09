@@ -44,7 +44,7 @@ mock.module("@ats/ai/server", () => ({
 
 const { db } = await import("@ats/db/server");
 const { auditLog, candidateClaims, candidateCvVersions, candidates, organizations } =
-  await import("../drizzle/schema");
+  await import("../apps/web/drizzle/schema");
 const versions = await import("../apps/web/src/server/candidates/versions.server");
 const identity = await import("../apps/web/src/server/candidates/identity.server");
 const { eraseCandidatesCore } = await import("../apps/web/src/server/erase.server");

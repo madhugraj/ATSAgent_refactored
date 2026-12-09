@@ -52,7 +52,7 @@ describe("one-level approval (database)", async () => {
     requisitions,
     userRoles,
     users,
-  } = await import("../drizzle/schema");
+  } = await import("../apps/web/drizzle/schema");
   const lifecycle = await import("@ats/requisitions/server");
   const stamp = Date.now();
   const dom = `rqlvl${stamp}.test`;
@@ -177,7 +177,7 @@ describe("one-level approval (database)", async () => {
 describe("workflow approval levels (database)", async () => {
   const { db } = await import("@ats/db/server");
   const { agentWorkflows, agentWorkflowVersions, auditLog, organizations, requisitions } =
-    await import("../drizzle/schema");
+    await import("../apps/web/drizzle/schema");
   const lifecycle = await import("@ats/requisitions/server");
   const { stampApprovalLevels } = await import("../apps/web/src/server/agents/workflows.server");
   const { WORKFLOW_TEMPLATES } = await import("../apps/web/src/lib/workflow-templates");

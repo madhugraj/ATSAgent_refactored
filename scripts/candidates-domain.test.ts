@@ -67,7 +67,7 @@ const {
   requisitions,
   userRoles,
   users,
-} = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
 const auth = await import("../apps/web/src/lib/auth.middleware");
 const { eraseCandidatesCore } = await import("../apps/web/src/server/erase.server");
 const intake = await import("../apps/web/src/lib/intake.server");
@@ -354,7 +354,7 @@ describe("role checks", () => {
   });
 
   test("the role gates survive a package move (source lockdown)", () => {
-    const roots = ["src", "packages"].map((d) => join(import.meta.dir, "..", d)).filter(existsSync);
+    const roots = ["apps/web/src", "packages"].map((d) => join(import.meta.dir, "..", d)).filter(existsSync);
     const found: Record<string, string> = {};
     const walk = (dir: string): void => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {

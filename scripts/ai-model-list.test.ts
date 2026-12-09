@@ -4,7 +4,8 @@
  */
 import { afterEach, expect, mock, test } from "bun:test";
 
-mock.module("@ats/db/server", () => ({ db: { __dbMockMarker: true } }));
+const realDb = await import("@ats/db/server");
+mock.module("@ats/db/server", () => ({ ...realDb, db: { __dbMockMarker: true } }));
 const { listProviderModels } = await import("@ats/ai/server");
 
 const realFetch = globalThis.fetch;

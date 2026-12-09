@@ -148,7 +148,7 @@ test("declining stores nothing", async () => {
 });
 
 test("the rounds and panel the hiring manager named reach the plan; others are flagged on the desk", async () => {
-  const { hiringConversations, hiringMessages, rolePanels } = await import("../drizzle/schema");
+  const { hiringConversations, hiringMessages, rolePanels } = await import("../apps/web/drizzle/schema");
   const { addPanelist } = await import("../apps/web/src/lib/panelists.server");
   // The desk thread for this role, and someone already in the panel directory.
   const [conv] = await db

@@ -10,7 +10,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
-const src = readFileSync("src/lib/shortlist.functions.ts", "utf8");
+const src = readFileSync("apps/web/src/lib/shortlist.functions.ts", "utf8");
 
 describe("shortlist server functions", () => {
   test("every function is gated on matching.shortlist after requireOrg", () => {

@@ -72,7 +72,7 @@ const {
   organizations,
   userRoles,
   users,
-} = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
 const { registerAgent, registerTool, resetRegistry } = await import("@ats/kernel/server");
 const { runAgentTick, startRun, startReplay } =
   await import("../apps/web/src/server/agents/runtime.server");

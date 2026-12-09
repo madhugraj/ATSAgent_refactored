@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { aiFieldIssues, aiSettings, organizations } from "../drizzle/schema";
+import { aiFieldIssues, aiSettings, organizations } from "../apps/web/drizzle/schema";
 import { droppedFields } from "../apps/web/src/lib/ai-field-guard";
 import { aiJson, writeProviderKey } from "@ats/ai/server";
 import { parseCv } from "../apps/web/src/lib/intake.server";

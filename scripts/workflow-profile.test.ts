@@ -19,7 +19,7 @@ const {
   orgWorkflowProfiles,
   organizations,
   users,
-} = await import("../drizzle/schema");
+} = await import("../apps/web/drizzle/schema");
 const caps = await import("../apps/web/src/lib/capabilities.server");
 const allCapabilities = caps.allCapabilities;
 const { AGENT_CAPABILITIES } = await import("../apps/web/src/lib/capabilities");
@@ -94,7 +94,7 @@ async function publishedWorkflow(agentTypes: string[]) {
     approvedAt: new Date(),
     publishedBy: userId,
   });
-  const { agentWorkflowGrants } = await import("../drizzle/schema");
+  const { agentWorkflowGrants } = await import("../apps/web/drizzle/schema");
   await db.insert(agentWorkflowGrants).values({ workflowId: w!.id, orgId, grantedBy: userId });
   return w!.id;
 }
@@ -241,7 +241,7 @@ describe("apply core", () => {
     const wf = await publishedWorkflow(["jd", "intake"]);
     // Start ungated: the helper pre-grants, but this test exercises the apply's
     // own grant step.
-    const { agentWorkflowGrants } = await import("../drizzle/schema");
+    const { agentWorkflowGrants } = await import("../apps/web/drizzle/schema");
     await db.delete(agentWorkflowGrants).where(eq(agentWorkflowGrants.workflowId, wf));
     const r = await applyWorkflowProfileCore({ orgId, profile: "template", workflowId: wf, actor });
     // Canonical order: jd → pipeline.requisitions; intake → screening + pool.
@@ -437,7 +437,7 @@ describe("stale workflow resolution", () => {
     expect((await caps.profileOf(orgId)).capabilities).toEqual(["pipeline.requisitions"]);
 
     // Revoke the grant behind the resolver's back (as revokeWorkflow does).
-    const { agentWorkflowGrants } = await import("../drizzle/schema");
+    const { agentWorkflowGrants } = await import("../apps/web/drizzle/schema");
     await db
       .update(agentWorkflowGrants)
       .set({ revokedAt: new Date() })

@@ -42,7 +42,7 @@ const gitBuf = (dir, ...a) =>
 const shaFile = path.join(ROOT, "docs/refactor/SOURCE_SHA");
 const FROM = fs.readFileSync(shaFile, "utf8").trim();
 const TO = git(LIVE, "rev-parse", TO_REF).trim();
-if (FROM === TO) {
+if (FROM === TO && !args.includes("--rewrite-scripts")) {
   console.log(`sync: already at ${TO.slice(0, 7)}`);
   process.exit(0);
 }
@@ -76,6 +76,58 @@ const exists = (p) => fs.existsSync(path.join(ROOT, p));
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const isShim = (p) => exists(p) && /^\/\/ SHIM/m.test(read(p).slice(0, 400));
 
+// ---- script path rewrite (also: --rewrite-scripts re-applies it to every
+// tracked scripts/ file, e.g. after fixing a rule; idempotent) -------------
+const SHIM_TARGET = /^\/\/ SHIM[^\n]*\n(?:\/\/[^\n]*\n)*export \* from "([^"]+)";\s*$/;
+const resolveSrc = (p) => {
+  const base = `apps/web/src/${p}`;
+  for (const c of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`])
+    if (exists(c) && fs.statSync(path.join(ROOT, c)).isFile()) return c;
+  return null;
+};
+const rewriteScriptPaths = (s, file) => {
+  // scripts/x.ts -> "../", scripts/evals/x.ts -> "../../"
+  const up = "../".repeat(file.split("/").length - 1);
+  const esc = up.replace(/\./g, "\\.");
+  return (
+    s
+      // module specifiers "<up>src/<p>": shim -> its target, else apps/web/src
+      .replace(new RegExp(`(["'\`])${esc}src/([^"'\`]+?)\\1`, "g"), (_, q, p) => {
+        const plain = /^[\w./-]+$/.test(p);
+        const f = plain && resolveSrc(p);
+        const m = f && read(f).match(SHIM_TARGET);
+        return m ? `${q}${m[1]}${q}` : `${q}${up}apps/web/src/${p}${q}`;
+      })
+      // "<up>drizzle/<p>" -> apps/web/drizzle (the schema shim the suite uses)
+      .replace(new RegExp(`(["'\`])${esc}drizzle/`, "g"), `$1${up}apps/web/drizzle/`)
+      // cwd-relative file reads of the app tree: fs.*("src/…"), join("src/…")
+      .replace(
+        /((?:readFileSync|readdirSync|existsSync|statSync|join|resolve)\(\s*)(["'`])(src|drizzle)\//g,
+        "$1$2apps/web/$3/",
+      )
+      // an app path whose module moved with no shim left: follow the move map
+      .replace(
+        new RegExp(`(["'\`])${esc}apps/web/src/([\\w./-]+)\\1`, "g"),
+        (all, q, p) => {
+          if (resolveSrc(p)) return all;
+          for (const ext of [".ts", ".tsx", "/index.ts"]) {
+            const r = resolve(`apps/web/src/${p}${ext}`);
+            if (r !== `apps/web/src/${p}${ext}` && exists(r))
+              return `${q}${up}${r.replace(/(\/index)?\.tsx?$/, "")}${q}`;
+          }
+          return all;
+        },
+      )
+      // a source read (lockdown tests) of a file that is now a shim: read the new home
+      .replace(/(readFileSync\(\s*)(["'`])(apps\/web\/src\/[\w./-]+\.tsx?)\2/g, (all, pre, q, p) => {
+        const r = resolve(p);
+        return r !== p && exists(r) ? `${pre}${q}${r}${q}` : all;
+      })
+      // migrations moved with @ats/db
+      .replace(/apps\/web\/drizzle\/pg-migrations\//g, "packages/db/drizzle/pg-migrations/")
+  );
+};
+
 const moves = new Map(); // old -> new (latest wins; chains resolved below)
 const log = git(
   ROOT,
@@ -103,6 +155,20 @@ const resolve = (p) => {
   }
   return cur;
 };
+
+if (args.includes("--rewrite-scripts")) {
+  const files = git(ROOT, "ls-files", "scripts")
+    .split("\n")
+    .filter((f) => /\.(ts|tsx|mjs|js)$/.test(f) && !f.startsWith("scripts/refactor/"));
+  let n = 0;
+  for (const f of files) {
+    const s = read(f);
+    const out = rewriteScriptPaths(s, f);
+    if (out !== s) fs.writeFileSync(path.join(ROOT, f), out), n++;
+  }
+  console.log(`rewrote ${n} scripts/ files`);
+  process.exit(0);
+}
 
 // ---- 3. directory moves for new files -----------------------------------
 // A live dir counts as moved when nothing real is left at its bootstrap path
@@ -260,23 +326,12 @@ fs.rmSync(tmp, { recursive: true, force: true });
 // Live tests sit in scripts/ next to src/; here src/ is apps/web/src. A
 // specifier that lands on a shim is rewritten to the shim's target, so
 // `mock.module(...)` matches the module the code really imports (rule 7).
-const SHIM_TARGET = /^\/\/ SHIM[^\n]*\n(?:\/\/[^\n]*\n)*export \* from "([^"]+)";\s*$/;
-const resolveSrc = (p) => {
-  const base = `apps/web/src/${p}`;
-  for (const c of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`])
-    if (exists(c) && fs.statSync(path.join(ROOT, c)).isFile()) return c;
-  return null;
-};
 const rewritten = [];
 const touched = [...R.applied, ...R.added, ...R.conflicts].map((x) => x.target);
 for (const t of new Set(touched)) {
   if (DRY || !/^scripts\/.*\.(ts|tsx|mjs|js)$/.test(t) || !exists(t)) continue;
   const s = read(t);
-  const out = s.replace(/(["'`])\.\.\/src\/([^"'`$]+)\1/g, (_, q, p) => {
-    const file = resolveSrc(p);
-    const m = file && read(file).match(SHIM_TARGET);
-    return m ? `${q}${m[1]}${q}` : `${q}../apps/web/src/${p}${q}`;
-  });
+  const out = rewriteScriptPaths(s, t);
   if (out !== s) {
     fs.writeFileSync(path.join(ROOT, t), out);
     rewritten.push(t);
