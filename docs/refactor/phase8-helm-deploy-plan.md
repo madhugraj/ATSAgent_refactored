@@ -3,7 +3,7 @@
 **Status:** plan only. Nothing here touches production or the live repo. Every production step (the first
 `helm upgrade` from this repo) needs the product owner's OK at cut-over (Phase 10).
 **Written:** 2026-12-09, Dev 3. **Depends on:** sync #78, which brings the live chart in at
-`apps/web/infra/helm/ats-agent/`.
+`apps/web/infra/helm/ats-agent/` (moved to `infra/helm/ats-agent/` by PR A).
 
 ## 1. Why
 

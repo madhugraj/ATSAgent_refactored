@@ -137,3 +137,17 @@ certificate:
   secretName: www-scouts-yavar-ai-tls
   duration: 2160h
   renewBefore: 360h
+
+# Image boot proof — pre-install/pre-upgrade hook (templates/boot-proof-hook.yaml).
+# Runs the exact image, pinned by digest, and aborts the upgrade if the web
+# server, parser worker or voice worker cannot boot. scripts/deploy-helm.sh
+# resolves the digest of image.tag and passes --set bootProof.imageDigest=sha256:…
+bootProof:
+  enabled: true
+  imageDigest: "" # required when enabled
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 600
+  bootTimeoutMs: 60000
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { cpu: "1", memory: 2Gi }
