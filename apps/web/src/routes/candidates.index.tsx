@@ -37,33 +37,14 @@ import { poolMatches, poolPage, POOL_PAGE_SIZE, type PoolMatch } from "@/lib/poo
 import { requireRouteCapability } from "@/lib/route-guard";
 import { parseResume } from "@/lib/matching.functions";
 import { verifyCandidates } from "@/lib/verification.functions";
-<<<<<<< refactor
-import { getResumeDownloadUrl } from "@/lib/resume.functions";
-import { downloadResume } from "@ats/candidates/shared";
-||||||| bca8574
-import { getResumeDownloadUrl } from "@/lib/resume.functions";
-import { downloadResume } from "@/lib/resume-download";
-=======
->>>>>>> live 60c03b7
 import { createCandidate, deleteCandidates } from "@/lib/candidates.functions";
 import { sourceLabel as channelSourceLabel, UPLOAD_SOURCES } from "@/lib/job-channels";
 import { CvUpload } from "@/components/CvUpload";
 import { normalizeExternalUrl } from "@/lib/external-links";
 import { canonical, nextAction, stalledDays, STAGE_LABEL, type Stage } from "@/lib/lifecycle";
 import { computeCareerMetrics, type EmploymentRow } from "@/lib/career";
-<<<<<<< refactor
-import {
-  duplicateIndex,
-  findDuplicateGroups,
-  freshness,
-  mergeCandidates,
-} from "@ats/candidates/shared";
+import { freshness, mergeCandidates } from "@ats/candidates/shared";
 import { mergeCandidatesFn } from "@/lib/dedupe.functions";
-||||||| bca8574
-import { duplicateIndex, findDuplicateGroups, freshness, mergeCandidates } from "@/lib/dedupe";
-=======
-import { freshness, mergeCandidates } from "@/lib/dedupe";
->>>>>>> live 60c03b7
 
 import { EmptyState, LoadError, PageHeader, ScoreChip, StageBadge } from "@/components/ats";
 import { StageMover } from "@/components/StageMover";

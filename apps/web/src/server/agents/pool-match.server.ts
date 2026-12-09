@@ -214,7 +214,7 @@ async function introduce(
   people: { id: string; name: string; email: string | null; consent: boolean }[],
   roles: { id: string; title: string }[],
 ) {
-  const { enqueueEmail } = await import("@/lib/email-outbox.server");
+  const { enqueueEmail } = await import("@ats/comms/server");
   const { optOutUrl } = await import("@/lib/pool-contact.server");
   const { applyUrl } = await import("./sourcing.server");
   const [org] = await db
@@ -248,6 +248,6 @@ async function introduce(
         roleUrl: applyUrl(reqIds[0]!, "pool_match_intro"),
         optOutUrl: optOutUrl(candidateId),
       },
-    }).catch((e) => console.error("[pool-match] intro email not queued:", e));
+    }).catch((e: unknown) => console.error("[pool-match] intro email not queued:", e));
   }
 }

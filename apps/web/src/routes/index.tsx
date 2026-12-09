@@ -35,17 +35,7 @@ import {
   type Requisition,
 } from "@/lib/data";
 import { canonical, stalledDays, STAGE_LABEL, type Stage } from "@/lib/lifecycle";
-<<<<<<< refactor
-import { findDuplicateGroups, freshness } from "@ats/candidates/shared";
-import { rankPool } from "@/lib/shortlist";
-import { ScoreChip, StageBadge, StatusBadge, inr } from "@/components/ats";
-||||||| bca8574
-import { findDuplicateGroups, freshness } from "@/lib/dedupe";
-import { rankPool } from "@/lib/shortlist";
-import { ScoreChip, StageBadge, StatusBadge, inr } from "@/components/ats";
-=======
 import { ScoreChip, StageBadge, StatusBadge, money } from "@/components/ats";
->>>>>>> live 60c03b7
 import { RolePeek } from "@/components/RolePeek";
 import { RequisitionPipelines, pipelineRows } from "@/components/home/RequisitionPipelines";
 import { useCapabilities } from "@/hooks/useNavCtx";

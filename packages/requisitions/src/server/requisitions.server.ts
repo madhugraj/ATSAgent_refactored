@@ -6,10 +6,9 @@
  * listens to (docs/agentic-plan.md §3.1).
  */
 import { and, desc, eq, like, sql } from "drizzle-orm";
-import { jdIncompleteReason } from "./jd-quality";
+import { jdIncompleteReason } from "../shared/jd-quality";
 
-<<<<<<< refactor
-import { db, jobDescriptions, requisitions } from "@ats/db/server";
+import { db, jobDescriptions, organizations, profileMatchRuns, requisitions } from "@ats/db/server";
 import { emitAgentEvent, emitDomainEvent } from "@ats/kernel/server";
 import {
   assertRole,
@@ -24,55 +23,6 @@ import type { OrgProfileSections } from "@ats/org/shared";
 // lives in @ats/auth/server next to the role checks it feeds (map §4 L1,
 // auth row). Re-exported here so this module's surface is unchanged.
 export { APPROVER_ROLE, actorFor, type LifecycleActor, type ReqStatus } from "@ats/auth/server";
-||||||| bca8574
-import { db } from "../server/db";
-import { jobDescriptions, requisitions } from "@db/schema";
-import { emitAgentEvent } from "../server/agents/events";
-import { assertRole, type AppRole } from "./auth.middleware";
-import type { OrgProfileSections } from "./org-profile";
-
-export type LifecycleActor = {
-  orgId: string;
-  userId: string;
-  memberEmail: string;
-  /** Set when an agent performs the action for this member (recorded in trails). */
-  via?: "agent";
-};
-
-export type ReqStatus =
-  | "draft"
-  | "pending_dh"
-  | "pending_hr"
-  | "pending_cbo"
-  | "approved"
-  | "rejected"
-  | "on_hold"
-  | "closed";
-=======
-import { db } from "../server/db";
-import { jobDescriptions, organizations, requisitions } from "@db/schema";
-import { emitAgentEvent } from "../server/agents/events";
-import { assertRole, type AppRole } from "./auth.middleware";
-import type { OrgProfileSections } from "./org-profile";
-
-export type LifecycleActor = {
-  orgId: string;
-  userId: string;
-  memberEmail: string;
-  /** Set when an agent performs the action for this member (recorded in trails). */
-  via?: "agent";
-};
-
-export type ReqStatus =
-  | "draft"
-  | "pending_dh"
-  | "pending_hr"
-  | "pending_cbo"
-  | "approved"
-  | "rejected"
-  | "on_hold"
-  | "closed";
->>>>>>> live 60c03b7
 
 /**
  * The requisition approval chain (DH → HR → CBO): each target status names the
@@ -105,16 +55,6 @@ export const NEXT_APPROVAL: Partial<Record<ReqStatus, ReqStatus>> = {
   pending_cbo: "approved",
 };
 
-<<<<<<< refactor
-||||||| bca8574
-/** Which role approves a requisition waiting at `status`. */
-export const APPROVER_ROLE: Partial<Record<ReqStatus, AppRole>> = {
-  pending_dh: "department_head",
-  pending_hr: "hr_head",
-  pending_cbo: "president_cbo",
-};
-
-=======
 /**
  * How many approval levels the organisation's requisitions pass (migration
  * 0105). 3 = department head → HR head → CBO; 1 = the department head's
@@ -155,14 +95,6 @@ export function nextApprovalFor(
   return NEXT_APPROVAL[status];
 }
 
-/** Which role approves a requisition waiting at `status`. */
-export const APPROVER_ROLE: Partial<Record<ReqStatus, AppRole>> = {
-  pending_dh: "department_head",
-  pending_hr: "hr_head",
-  pending_cbo: "president_cbo",
-};
-
->>>>>>> live 60c03b7
 export type RequisitionFields = {
   title: string;
   departmentId: string | null;
@@ -226,7 +158,7 @@ export async function createRequisitionCore(
     .from(organizations)
     .where(eq(organizations.id, actor.orgId))
     .limit(1);
-  const { defaultPayTerms } = await import("./pay-terms");
+  const { defaultPayTerms } = await import("../shared/pay-terms");
   const payCurrency = defaultPayTerms(org?.currency).currency;
   // Parallel creates (three needs fanned out at once) race on the next code:
   // retry the read-then-insert on the (orgId, code) unique conflict.
@@ -694,8 +626,15 @@ export async function saveRequisitionWeightsCore(
   });
   // The ranked shortlist uses these weights: re-rank (only changed dimensions are re-reviewed).
   if (status === "approved") {
-    const { requestRequisitionMatch } = await import("../server/candidates/profile-match.server");
-    await requestRequisitionMatch(actor.orgId, id);
+    // requestRequisitionMatch (apps/web/src/server/candidates/profile-match.server.ts)
+    // inlined: the matcher stays in the app; queuing its run is one upsert.
+    await db
+      .insert(profileMatchRuns)
+      .values({ requisitionId: id, orgId: actor.orgId, status: "queued", requestedAt: new Date() })
+      .onConflictDoUpdate({
+        target: profileMatchRuns.requisitionId,
+        set: { status: "queued", requestedAt: new Date(), updatedAt: new Date() },
+      });
   }
   return { status, changed: true };
 }
@@ -896,8 +835,8 @@ export async function approveJobDescriptionCore(
   if (incomplete) throw new Error(incomplete);
   if (input.fullText?.trim()) {
     // The approver's edited text passes the same internal-line gate as a filed JD.
-    const { profileState } = await import("./org-profile.server");
-    const { internalLineReason } = await import("./org-profile");
+    const { profileState } = await import("@ats/org/server");
+    const { internalLineReason } = await import("@ats/org/shared");
     const state = await profileState(actor.orgId);
     const sections = state.open?.sections ?? state.approved?.sections ?? ({} as OrgProfileSections);
     const internal = internalLineReason(input.fullText, sections);

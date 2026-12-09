@@ -930,7 +930,7 @@ export const candidateMerges = pgTable(
       .notNull()
       .references(() => candidates.id, { onDelete: "cascade" }),
     undoSnapshot: jsonb("undo_snapshot")
-      .$type<import("../src/server/candidates/identity.server").MergeUndoSnapshot>()
+      .$type<import("./json-types/candidate-merge").MergeUndoSnapshot>()
       .notNull(),
     createdBy: uuid("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -2299,7 +2299,9 @@ export const thesaurusLabels = pgTable(
     checkNote: text("check_note"),
     /** The evidence the check saw (src/lib/thesaurus-confidence.ts scores it). */
     checkSignals:
-      jsonb("check_signals").$type<import("../src/lib/thesaurus-confidence").CheckSignals>(),
+      jsonb("check_signals").$type<
+        import("../../../../apps/web/src/lib/thesaurus-confidence").CheckSignals
+      >(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -5725,7 +5727,6 @@ export const policyBriefings = pgTable(
     ),
   ],
 );
-<<<<<<< refactor
 
 /* ------------------------------------ internal service tokens (Phase 9/0094) */
 
@@ -5757,8 +5758,6 @@ export const serviceTokens = pgTable(
   },
   (t) => [unique("service_tokens_service_key").on(t.service)],
 );
-||||||| bca8574
-=======
 
 /* ------------------------------------------- bulk JD import (B3, 0097) */
 
@@ -5782,7 +5781,7 @@ export const jdRequirementProfiles = pgTable(
       onDelete: "cascade",
     }),
     profile: jsonb("profile")
-      .$type<import("../src/lib/jd-requirements").RequirementProfile>()
+      .$type<import("../../../../apps/web/src/lib/jd-requirements").RequirementProfile>()
       .notNull(),
     roleFamily: text("role_family"),
     sector: text("sector"),
@@ -6063,4 +6062,3 @@ export const termConceptLinks = pgTable(
     index("term_concept_links_concept_idx").on(t.orgId, t.conceptId),
   ],
 );
->>>>>>> live 60c03b7

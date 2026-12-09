@@ -7,18 +7,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "b
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 
-<<<<<<< refactor
+import { readFileSync } from "node:fs";
 import type {
   AgentMessage,
   AgentStepResult,
   AgentToolCall,
 } from "../apps/web/src/lib/ai-gateway.server";
-||||||| bca8574
-import type { AgentMessage, AgentStepResult, AgentToolCall } from "@ats/ai/server";
-=======
-import { readFileSync } from "node:fs";
-import type { AgentMessage, AgentStepResult, AgentToolCall } from "@ats/ai/server";
->>>>>>> live 60c03b7
 
 /* ------------------------------------------------------------ fake model */
 
@@ -73,18 +67,7 @@ const {
   users,
 } = schema;
 const { registerAgent, registerTool, resetRegistry } =
-<<<<<<< refactor
   await import("../apps/web/src/server/agents/registry");
-const { cancelRun, closeStaleTasks, resolveTask, runAgentTick, startRun } =
-  await import("../apps/web/src/server/agents/runtime.server");
-const { rollupAgentMetrics } = await import("../apps/web/src/server/agents/metrics.server");
-||||||| bca8574
-  await import("@ats/kernel/server");
-const { cancelRun, closeStaleTasks, resolveTask, runAgentTick, startRun } =
-  await import("../apps/web/src/server/agents/runtime.server");
-const { rollupAgentMetrics } = await import("../apps/web/src/server/agents/metrics.server");
-=======
-  await import("@ats/kernel/server");
 const {
   cancelRun,
   closeStaleTasks,
@@ -95,7 +78,6 @@ const {
   startRun,
 } = await import("../apps/web/src/server/agents/runtime.server");
 const { rollupAgentMetrics } = await import("../apps/web/src/server/agents/metrics.server");
->>>>>>> live 60c03b7
 
 /* ------------------------------------------------------------- fixtures */
 
@@ -303,7 +285,7 @@ describe("agent runtime", () => {
       delete (def as { thinking?: "low" }).thinking;
     }
     // The stock agents a person waits on in a workflow reason briefly.
-    const src = readFileSync("src/server/agents/definitions.ts", "utf8");
+    const src = readFileSync("apps/web/src/server/agents/definitions.ts", "utf8");
     for (const t of ["requisition", "jd"]) {
       const at = src.indexOf(`type: "${t}",`);
       const block = src.slice(at, src.indexOf("system:", at));

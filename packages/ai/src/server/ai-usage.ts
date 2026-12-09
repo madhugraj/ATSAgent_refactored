@@ -160,14 +160,10 @@ export async function recordAiUsage(input: {
   durationMs?: number | null;
   grounded?: boolean | null;
   errorMessage?: string | null;
-<<<<<<< refactor
   /** Call-site provenance (e.g. which Python service made an internal call). */
   metadata?: Record<string, unknown> | null;
-||||||| bca8574
-=======
   /** Served by the organisation's secondary provider after the primary failed. */
   servedByFallback?: boolean;
->>>>>>> live 60c03b7
 }): Promise<void> {
   try {
     const clamp = (n: number | null | undefined) =>

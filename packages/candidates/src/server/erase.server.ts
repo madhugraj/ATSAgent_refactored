@@ -8,20 +8,10 @@
  */
 import { and, eq, inArray } from "drizzle-orm";
 
-<<<<<<< refactor
-import { candidates, captureEvents } from "@ats/db/server";
+import { candidateCvVersions, candidates, captureEvents } from "@ats/db/server";
 import { db } from "@ats/db/server";
 import { emitSubjectsDeleted } from "@ats/kernel/server";
 import { deleteObject } from "@ats/storage/server";
-||||||| bca8574
-import { candidates, captureEvents } from "@db/schema";
-import { db } from "./db";
-import { deleteObject } from "./storage";
-=======
-import { candidateCvVersions, candidates, captureEvents } from "@db/schema";
-import { db } from "./db";
-import { deleteObject } from "./storage";
->>>>>>> live 60c03b7
 
 export async function eraseCandidatesCore(
   orgId: string,

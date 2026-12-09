@@ -22,13 +22,7 @@ import { ScreeningPanel } from "@/components/ScreeningPanel";
 import { StageMover } from "@/components/StageMover";
 import { EmptyState, PageHeader, ScoreChip, SkillPills, StageBadge } from "@/components/ats";
 import { getResumeDownloadUrl } from "@/lib/resume.functions";
-<<<<<<< refactor
-import { downloadResume } from "@ats/candidates/shared";
-||||||| bca8574
-import { downloadResume } from "@/lib/resume-download";
-=======
-import { fetchAndDownloadResume } from "@/lib/resume-download";
->>>>>>> live 60c03b7
+import { fetchAndDownloadResume } from "@ats/candidates/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

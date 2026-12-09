@@ -114,8 +114,7 @@ export async function handlePanelNoShow(
     });
   }
 
-  const { enqueueEmail, formatInOrgTZ, getOrgEmailSettings } =
-    await import("./email-outbox.server");
+  const { enqueueEmail, formatInOrgTZ, getOrgEmailSettings } = await import("@ats/comms/server");
   const when = iv.scheduledAt
     ? formatInOrgTZ(iv.scheduledAt, (await getOrgEmailSettings(orgId)).timezone)
     : "its booked time";

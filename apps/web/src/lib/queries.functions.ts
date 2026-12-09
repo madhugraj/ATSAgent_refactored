@@ -6,17 +6,9 @@
  * returned in the exact PostgREST wire shape routes were written against:
  * snake_case column names, ISO date strings.
  */
-<<<<<<< refactor
 import { sharedFrom } from "@ats/candidates/server";
-import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
-||||||| bca8574
-import { sharedFrom } from "./pool-share";
-import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
-=======
-import { sharedFrom } from "./pool-share";
 import { loadPoolCandidates } from "./pool-list.server";
 import { and, desc, eq, getTableColumns, ilike, inArray, isNull, or, sql } from "drizzle-orm";
->>>>>>> live 60c03b7
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 

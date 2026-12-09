@@ -9,13 +9,7 @@
 > A domain diagram shows that domain's tables in full; references into other domains
 > point at a stub entity that is drawn complete in its own domain.
 
-<<<<<<< refactor
-126 tables across 9 domains.
-||||||| bca8574
-125 tables across 9 domains.
-=======
-157 tables across 9 domains.
->>>>>>> live 60c03b7
+158 tables across 9 domains.
 
 ## Identity & access
 
@@ -1533,12 +1527,8 @@ erDiagram
 | `screening_runs` | `kit_id` | `screening_kits` | cascade |
 | `screening_runs` | `org_id` | `organizations` | cascade |
 | `screening_runs` | `requisition_id` | `requisitions` | no action |
-<<<<<<< refactor
-| `service_tokens` | `rotated_by` | `users` | no action |
-||||||| bca8574
-=======
 | `sector_taxonomy_terms` | `org_id` | `organizations` | cascade |
->>>>>>> live 60c03b7
+| `service_tokens` | `rotated_by` | `users` | no action |
 | `sessions` | `user_id` | `users` | cascade |
 | `skill_edges` | `org_id` | `organizations` | cascade |
 | `skill_evidence` | `candidate_id` | `candidates` | cascade |
@@ -1623,16 +1613,8 @@ erDiagram
 | `ai_interviews` | Screening & interviews | 8 | — |
 | `ai_provider_credentials` | Communications & AI settings | 4 | (orgId+provider) |
 | `ai_redteam_checks` | — | 8 | — |
-<<<<<<< refactor
-| `ai_settings` | Communications & AI settings | 11 | (org_id) |
-| `ai_usage_events` | Communications & AI settings | 20 | — |
-||||||| bca8574
-| `ai_settings` | Communications & AI settings | 11 | (org_id) |
-| `ai_usage_events` | Communications & AI settings | 19 | — |
-=======
 | `ai_settings` | Communications & AI settings | 13 | (org_id) |
-| `ai_usage_events` | Communications & AI settings | 20 | — |
->>>>>>> live 60c03b7
+| `ai_usage_events` | Communications & AI settings | 21 | — |
 | `applications` | Candidates & pipeline | 11 | (requisitionId+candidateId) |
 | `assessment_settings` | — | 8 | — |
 | `audit_log` | Identity & access | 10 | — |

@@ -27,26 +27,12 @@ const {
   requisitions,
   stageEvents,
   users,
-<<<<<<< refactor
 } = await import("../apps/web/drizzle/schema");
 const sourcing = await import("../apps/web/src/server/agents/sourcing.server");
 const desk = await import("../apps/web/src/server/desk/desk.server");
 await import("../apps/web/src/server/agents");
 const { getTool } = await import("../apps/web/src/server/agents/registry");
-||||||| bca8574
-} = await import("../drizzle/schema");
-const sourcing = await import("../apps/web/src/server/agents/sourcing.server");
-const desk = await import("../apps/web/src/server/desk/desk.server");
-await import("../apps/web/src/server/agents");
-const { getTool } = await import("@ats/kernel/server");
-=======
-} = await import("../drizzle/schema");
-const sourcing = await import("../apps/web/src/server/agents/sourcing.server");
-const desk = await import("../apps/web/src/server/desk/desk.server");
-await import("../apps/web/src/server/agents");
-const { getTool } = await import("@ats/kernel/server");
 const contact = await import("../apps/web/src/lib/pool-contact.server");
->>>>>>> live 60c03b7
 
 const stamp = Date.now();
 let orgId: string;

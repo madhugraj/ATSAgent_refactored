@@ -2,14 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireOrg } from "./auth.middleware";
-<<<<<<< refactor
-import { draftRoleProfile, type RoleProfile } from "@ats/requisitions/server";
-||||||| bca8574
-import { draftRoleProfile, type RoleProfile } from "./role-profile.server";
-=======
 import { requireCapability } from "./capabilities.server";
-import { draftRoleProfile, type RoleProfile } from "./role-profile.server";
->>>>>>> live 60c03b7
+import { draftRoleProfile, type RoleProfile } from "@ats/requisitions/server";
 
 export type { RoleProfile } from "@ats/requisitions/server";
 

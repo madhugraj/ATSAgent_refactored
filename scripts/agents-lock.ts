@@ -11,7 +11,6 @@ import { writeFileSync } from "node:fs";
 process.env["DATABASE_URL"] ??= "postgres://unused@127.0.0.1:1/unused";
 process.env["SESSION_SECRET"] ??= "lockfile-generation-only-0123456789abcdef";
 
-<<<<<<< refactor
 const { registerPhase1Tools } = await import("../apps/web/src/server/agents/tools");
 const { registerPhase2Tools } = await import("../apps/web/src/server/agents/tools-phase2");
 const { registerPhase3Tools } = await import("../apps/web/src/server/agents/tools-phase3");
@@ -23,36 +22,9 @@ const { registerOrgTools } = await import("../apps/web/src/server/agents/tools-o
 const { registerLabourTools } = await import("../apps/web/src/server/agents/tools-labour");
 const { registerExpertTools } = await import("../apps/web/src/server/agents/tools-expert");
 const { registerPanelTools } = await import("../apps/web/src/server/agents/tools-panel");
-const { registerOntologyTools } = await import("../apps/web/src/server/agents/tools-ontology");
-const { registerVoiceGuardTools } = await import("../apps/web/src/server/agents/tools-voice-guard");
-||||||| bca8574
-const { registerPhase1Tools } = await import("../apps/web/src/server/agents/tools");
-const { registerPhase2Tools } = await import("../apps/web/src/server/agents/tools-phase2");
-const { registerPhase3Tools } = await import("../apps/web/src/server/agents/tools-phase3");
-const { registerPhase4Tools } = await import("../apps/web/src/server/agents/tools-phase4");
-const { registerSourcingTools } = await import("../apps/web/src/server/agents/tools-sourcing");
-const { registerDistributionTools } = await import("../apps/web/src/server/agents/tools-distribution");
-const { registerOrgTools } = await import("../apps/web/src/server/agents/tools-org");
-const { registerLabourTools } = await import("../apps/web/src/server/agents/tools-labour");
-const { registerExpertTools } = await import("../apps/web/src/server/agents/tools-expert");
-const { registerPanelTools } = await import("../apps/web/src/server/agents/tools-panel");
-const { registerOntologyTools } = await import("../apps/web/src/server/agents/tools-ontology");
-const { registerVoiceGuardTools } = await import("../apps/web/src/server/agents/tools-voice-guard");
-=======
-const { registerPhase1Tools } = await import("../apps/web/src/server/agents/tools");
-const { registerPhase2Tools } = await import("../apps/web/src/server/agents/tools-phase2");
-const { registerPhase3Tools } = await import("../apps/web/src/server/agents/tools-phase3");
-const { registerPhase4Tools } = await import("../apps/web/src/server/agents/tools-phase4");
-const { registerSourcingTools } = await import("../apps/web/src/server/agents/tools-sourcing");
-const { registerDistributionTools } = await import("../apps/web/src/server/agents/tools-distribution");
-const { registerOrgTools } = await import("../apps/web/src/server/agents/tools-org");
-const { registerLabourTools } = await import("../apps/web/src/server/agents/tools-labour");
-const { registerExpertTools } = await import("../apps/web/src/server/agents/tools-expert");
-const { registerPanelTools } = await import("../apps/web/src/server/agents/tools-panel");
 const { registerRoundTools } = await import("../apps/web/src/server/agents/round-gate.server");
 const { registerOntologyTools } = await import("../apps/web/src/server/agents/tools-ontology");
 const { registerVoiceGuardTools } = await import("../apps/web/src/server/agents/tools-voice-guard");
->>>>>>> live 60c03b7
 const {
   registerPhase1Agents,
   registerPhase2Agents,

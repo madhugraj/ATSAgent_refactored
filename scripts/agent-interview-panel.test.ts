@@ -29,29 +29,13 @@ const {
   requisitions,
   userRoles,
   users,
-<<<<<<< refactor
 } = await import("../apps/web/drizzle/schema");
 const planLib = await import("../apps/web/src/lib/interview-plan");
 const planServer = await import("../apps/web/src/lib/interview-plan.server");
 const iv = await import("../apps/web/src/lib/interviews.functions");
 await import("../apps/web/src/server/agents");
 const { getTool } = await import("../apps/web/src/server/agents/registry");
-||||||| bca8574
-} = await import("../drizzle/schema");
-const planLib = await import("../apps/web/src/lib/interview-plan");
-const planServer = await import("../apps/web/src/lib/interview-plan.server");
-const iv = await import("../apps/web/src/lib/interviews.functions");
-await import("../apps/web/src/server/agents");
-const { getTool } = await import("@ats/kernel/server");
-=======
-} = await import("../drizzle/schema");
-const planLib = await import("../apps/web/src/lib/interview-plan");
-const planServer = await import("../apps/web/src/lib/interview-plan.server");
-const iv = await import("../apps/web/src/lib/interviews.functions");
-await import("../apps/web/src/server/agents");
-const { getTool } = await import("@ats/kernel/server");
 const panelNoShow = await import("../apps/web/src/lib/panel-no-show.server");
->>>>>>> live 60c03b7
 
 const stamp = Date.now();
 let orgId: string;
@@ -492,7 +476,7 @@ describe("no-shows and cancellations", () => {
   });
 
   test("panel no-show: each who missed is warned, the HR head told, a stand-in asked for", async () => {
-    const { auditLog } = await import("../drizzle/schema");
+    const { auditLog } = await import("../apps/web/drizzle/schema");
     const HR = 3;
     const r = await book(1, [B]);
     await iv.markInterviewOutcomeCore(
@@ -519,7 +503,8 @@ describe("no-shows and cancellations", () => {
       .insert(agentPolicies)
       .values({ orgId, agentType: "interview", enabled: true })
       .onConflictDoNothing();
-    const { processAgentEvents } = await import("../apps/web/src/server/agents/orchestrator.server");
+    const { processAgentEvents } =
+      await import("../apps/web/src/server/agents/orchestrator.server");
     await processAgentEvents({ orgId });
     const [run] = await db
       .select()
@@ -540,7 +525,7 @@ describe("no-shows and cancellations", () => {
   });
 
   test("panel no-show: the person marking it names who did not join — themselves included", async () => {
-    const { auditLog } = await import("../drizzle/schema");
+    const { auditLog } = await import("../apps/web/drizzle/schema");
     const r = await book(1, [B]);
     await expect(
       iv.markInterviewOutcomeCore(

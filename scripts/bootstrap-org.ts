@@ -160,8 +160,7 @@ console.log(
 );
 
 // The set-password link, through the same path as "Forgot password".
-const { emailTransportConfigured, sendTemplateEmail } =
-  await import("../apps/web/src/lib/email-templates/send-email");
+const { emailTransportConfigured, sendTemplateEmail } = await import("@ats/comms/server");
 const emailConfigured = emailTransportConfigured();
 if (!emailConfigured) {
   console.log(
@@ -170,15 +169,7 @@ if (!emailConfigured) {
 } else if (user.passwordHash) {
   console.log("This person already has a password; use “Forgot password” to change it.");
 } else {
-<<<<<<< refactor
   const { signActionToken } = await import("../apps/web/src/server/action-token");
-  const { sendTemplateEmail } = await import("@ats/comms/server");
-||||||| bca8574
-  const { signActionToken } = await import("@ats/auth/server");
-  const { sendTemplateEmail } = await import("../apps/web/src/lib/email-templates/send-email");
-=======
-  const { signActionToken } = await import("@ats/auth/server");
->>>>>>> live 60c03b7
   const siteUrl = (process.env["PUBLIC_SITE_URL"] ?? "http://localhost:9000").replace(/\/$/, "");
   const token = signActionToken(user.id, "password-reset", 60 * 60 * 1000);
   await sendTemplateEmail("password-recovery", email, {

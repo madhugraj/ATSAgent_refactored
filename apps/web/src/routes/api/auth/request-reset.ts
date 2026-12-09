@@ -9,14 +9,8 @@ import { eq } from "drizzle-orm";
 import { db } from "../../../server/db";
 import { users } from "@db/schema";
 import { signActionToken } from "../../../server/action-token";
-<<<<<<< refactor
 import { sendTemplateEmail } from "@ats/comms/server";
-||||||| bca8574
-import { sendTemplateEmail } from "../../../lib/email-templates/send-email";
-=======
-import { sendTemplateEmail } from "../../../lib/email-templates/send-email";
 import { isPasswordLocked } from "../../../server/password-lock";
->>>>>>> live 60c03b7
 
 const GENERIC = "If that address has an ATSIQ account, a reset link is on its way.";
 

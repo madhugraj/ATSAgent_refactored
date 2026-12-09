@@ -13,20 +13,10 @@
  */
 import type { z } from "zod";
 
-<<<<<<< refactor
 import type { AiFeature } from "@ats/ai/server";
 import type { AppRole } from "@ats/auth/server";
 import type { AgentType } from "@ats/db/server";
-||||||| bca8574
-import type { AiFeature } from "../ai-usage";
-import type { AgentType } from "@db/schema";
-import type { AppRole } from "@/lib/auth.middleware";
-=======
-import type { AiFeature } from "../ai-usage";
-import type { AgentType } from "@db/schema";
-import { AGENT_CAPABILITIES, type Capability } from "@/lib/capabilities";
-import type { AppRole } from "@/lib/auth.middleware";
->>>>>>> live 60c03b7
+import { AGENT_CAPABILITIES, type Capability } from "../shared/capabilities";
 import type { ToolRisk } from "./policy";
 
 export type ToolContext = {

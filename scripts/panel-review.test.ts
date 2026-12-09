@@ -26,20 +26,10 @@ const {
   requisitions,
   userRoles,
   users,
-<<<<<<< refactor
 } = await import("../apps/web/drizzle/schema");
 const { submitScorecardCore } = await import("../apps/web/src/lib/interviews.functions");
 const review = await import("../apps/web/src/server/panel/review.server");
-||||||| bca8574
-} = await import("../drizzle/schema");
-const { submitScorecardCore } = await import("../apps/web/src/lib/interviews.functions");
-const review = await import("../apps/web/src/server/panel/review.server");
-=======
-} = await import("../drizzle/schema");
-const { submitScorecardCore } = await import("../apps/web/src/lib/interviews.functions");
-const review = await import("../apps/web/src/server/panel/review.server");
 const { hiringDecisionBlocked } = await import("../apps/web/src/lib/interview-plan.server");
->>>>>>> live 60c03b7
 
 const stamp = Date.now();
 const HR = `hr-${stamp}@test.local`;

@@ -795,16 +795,8 @@ export async function recordMissedRound(
     },
   });
   try {
-<<<<<<< refactor
     const desk = await import("@ats/desk-core/server");
-    const conv = await desk.conversationForRequisition(ctx.orgId, r.requisitionId);
-||||||| bca8574
-    const desk = await import("../server/desk/desk.server");
-    const conv = await desk.conversationForRequisition(ctx.orgId, r.requisitionId);
-=======
-    const desk = await import("../server/desk/desk.server");
     const conv = await desk.conversationForRequisition(orgId, r.requisitionId);
->>>>>>> live 60c03b7
     if (conv)
       await desk.postMessage(conv, {
         role: "desk",
@@ -839,7 +831,7 @@ async function apologiseToCandidate(
     .where(and(eq(applications.orgId, orgId), eq(applications.id, r.applicationId)))
     .limit(1);
   if (!c?.email) return;
-  const { enqueueEmail } = await import("./email-outbox.server");
+  const { enqueueEmail } = await import("@ats/comms/server");
   await enqueueEmail({
     orgId,
     // An interview e-mail (not a stage update: a later one must not replace it).

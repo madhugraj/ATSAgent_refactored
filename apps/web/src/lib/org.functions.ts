@@ -9,7 +9,7 @@ import { departments, masterItems, orgMembers, organizations, userRoles } from "
 import { registrableDomain, workEmailProblem } from "@/lib/work-email";
 import { isCurrencyCode } from "@/lib/iso";
 import { AgreementAcceptanceInput } from "@/lib/legal/acceptance";
-import { inviteMemberCore, notifyInvitedMember } from "@ats/org/server";
+import { inviteMemberCore, notifyInvitedMember, ROLE_LABELS } from "@ats/org/server";
 
 export type { AppRole } from "@/lib/auth.middleware";
 
@@ -75,97 +75,6 @@ export type MyOrg = {
   invite?: { orgName: string; roleLabel: string | null } | null;
 };
 
-<<<<<<< refactor
-||||||| bca8574
-const ROLE_LABELS: Record<AppRole, string> = {
-  recruiter: "Recruiter",
-  hiring_manager: "Hiring manager",
-  department_head: "Department head",
-  hr_head: "HR head",
-  president_cbo: "President / CBO",
-  interviewer: "Interviewer",
-};
-
-/**
- * Tell an invited colleague they now have access. Best-effort: the roster entry
- * is already saved, so a mail failure must never fail the invitation.
- */
-const notifyInvitedMember = createServerOnlyFn(async function notifyInvitedMember(args: {
-  email: string;
-  orgName: string;
-  role: AppRole;
-  title?: string | null;
-  inviteeName?: string | null;
-  inviterName?: string | null;
-  memberId?: string | null;
-  orgId?: string | null;
-}) {
-  try {
-    const { sendTemplateEmail } = await import("@/lib/email-templates/send-email");
-    await sendTemplateEmail("member-invited", args.email, {
-      idempotencyKey: `member-invited:${args.memberId ?? args.email}`,
-      orgId: args.orgId ?? null,
-      templateData: {
-        orgName: args.orgName,
-        roleLabel: ROLE_LABELS[args.role],
-        title: args.title ?? undefined,
-        inviteeName: args.inviteeName ?? undefined,
-        inviterName: args.inviterName ?? undefined,
-        email: args.email,
-      },
-    });
-  } catch (e) {
-    const { redactEmail } = await import("../server/audit");
-    console.error("invitation email failed", redactEmail(args.email), e);
-  }
-});
-
-=======
-const ROLE_LABELS: Record<AppRole, string> = {
-  recruiter: "Recruiter",
-  hiring_manager: "Hiring manager",
-  department_head: "Department head",
-  hr_head: "HR head",
-  president_cbo: "President / CBO",
-  interviewer: "Interviewer",
-};
-
-/**
- * Tell an invited colleague they now have access. Best-effort: the roster entry
- * is already saved, so a mail failure must never fail the invitation.
- */
-const notifyInvitedMember = createServerOnlyFn(async function notifyInvitedMember(args: {
-  email: string;
-  orgName: string;
-  role: AppRole;
-  title?: string | null;
-  inviteeName?: string | null;
-  inviterName?: string | null;
-  memberId?: string | null;
-  orgId?: string | null;
-}) {
-  try {
-    const { sendTemplateEmail } = await import("@/lib/email-templates/send-email");
-    await sendTemplateEmail("member-invited", args.email, {
-      idempotencyKey: `member-invited:${args.memberId ?? args.email}`,
-      orgId: args.orgId ?? null,
-      templateData: {
-        orgName: args.orgName,
-        roleLabel: ROLE_LABELS[args.role],
-        title: args.title ?? undefined,
-        inviteeName: args.inviteeName ?? undefined,
-        inviterName: args.inviterName ?? undefined,
-        email: args.email,
-        siteUrl: (await import("../server/env")).env.PUBLIC_SITE_URL.replace(/\/$/, ""),
-      },
-    });
-  } catch (e) {
-    const { redactEmail } = await import("../server/audit");
-    console.error("invitation email failed", redactEmail(args.email), e);
-  }
-});
-
->>>>>>> live 60c03b7
 function slugify(name: string) {
   const base = name
     .toLowerCase()

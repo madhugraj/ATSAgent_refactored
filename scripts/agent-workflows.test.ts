@@ -17,14 +17,7 @@ import type { WorkflowGraph, WorkflowNode } from "../apps/web/drizzle/schema";
 const script: AgentStepResult[] = [];
 const usage = { promptTokens: 10, completionTokens: 5, totalTokens: 15 };
 let aiAgentStepCalls = 0;
-<<<<<<< refactor
 const realGateway = await import("../apps/web/src/lib/ai-gateway.server");
-mock.module("@ats/ai/server", () => ({
-||||||| bca8574
-const realGateway = await import("@ats/ai/server");
-mock.module("@ats/ai/server", () => ({
-=======
-const realGateway = await import("@ats/ai/server");
 /**
  * The hiring desk's turn for a workflow run's intake: by default the need
  * gives every required detail (so a flow goes straight to its agent); a test
@@ -44,7 +37,6 @@ const completeSlots = () => ({
   hiringManager: hmEmail,
 });
 mock.module("@ats/ai/server", () => ({
->>>>>>> live 60c03b7
   ...realGateway,
   aiJson: async (opts: { feature: string }) =>
     opts.feature === "hiring_desk"
@@ -279,7 +271,7 @@ describe("access", () => {
   });
 
   test("a workflow run's thread is read-only except what the person hands the agents", () => {
-    const src = readFileSync("src/lib/hiring-desk.functions.ts", "utf8");
+    const src = readFileSync("apps/web/src/lib/hiring-desk.functions.ts", "utf8");
     // accessible() refuses kind 'workflow' unless asked for a read; only the
     // conversation view reads.
     // The one exception: answers to the run's intake while the thread gathers the hiring details.
@@ -604,7 +596,7 @@ describe("engine", () => {
     await emit(orgId, r6!.id);
     await processAgentEvents({ orgId });
     const [joined] = await db.select().from(agentRuns).where(eq(agentRuns.id, early!.id));
-    const { hiringConversations, hiringMessages } = await import("../drizzle/schema");
+    const { hiringConversations, hiringMessages } = await import("../apps/web/drizzle/schema");
     const [thread] = await db
       .select()
       .from(hiringConversations)
@@ -897,7 +889,7 @@ describe("hiring need, waits and reports", () => {
     const [run] = await db.select().from(agentRuns).where(eq(agentRuns.id, reqRun));
     expect(run!.goal).toContain("Two AI engineers in Chennai");
     // The run's own thread: the agent posts its cards there, like the chat.
-    const { hiringConversations, hiringMessages } = await import("../drizzle/schema");
+    const { hiringConversations, hiringMessages } = await import("../apps/web/drizzle/schema");
     const [thread] = await db
       .select()
       .from(hiringConversations)
@@ -976,8 +968,9 @@ describe("hiring need, waits and reports", () => {
   test("a need that leaves details out asks for them first, as the desk does, then starts the agent with them", async () => {
     const { startWorkflowManually, waitingOnFor } =
       await import("../apps/web/src/server/agents/workflows.server");
-    const { hiringConversations, hiringMessages } = await import("../drizzle/schema");
-    const { handleUserMessage, loadConversation } = await import("../apps/web/src/server/desk/desk.server");
+    const { hiringConversations, hiringMessages } = await import("../apps/web/drizzle/schema");
+    const { handleUserMessage, loadConversation } =
+      await import("../apps/web/src/server/desk/desk.server");
     deskSlots = { roleTitle: "Software Engineer", experienceMin: 7 };
     deskReply = "Which location is this role based in?";
     try {
@@ -1038,7 +1031,8 @@ describe("hiring need, waits and reports", () => {
       // The person attaches their own JD while the JD step is still ahead: the
       // step files it word for word (same rule as the desk), nothing starts early.
       const { workflowStepAhead } = await import("../apps/web/src/server/agents/workflows.server");
-      const { attachOwnJd, ownJdGoalLine } = await import("../apps/web/src/server/desk/desk.server");
+      const { attachOwnJd, ownJdGoalLine } =
+        await import("../apps/web/src/server/desk/desk.server");
       expect(await workflowStepAhead(orgId, runId, "jd")).toBe(true);
       expect(await workflowStepAhead(otherOrgId, runId, "jd")).toBe(false);
       expect(await ownJdGoalLine({ id: thread!.id, orgId })).toBeNull();

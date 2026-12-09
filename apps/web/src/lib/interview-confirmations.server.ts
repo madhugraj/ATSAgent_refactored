@@ -699,7 +699,7 @@ async function afterOfferAnswer(orgId: string, offerId: string, _r: Row, c: Ctx)
       )
       .returning({ id: interviewSlotOffers.id });
     if (claimed && fromSuggestion) {
-      const { getOrgEmailSettings } = await import("./email-outbox.server");
+      const { getOrgEmailSettings } = await import("@ats/comms/server");
       const { localWhen } = await import("./local-time");
       const tz = (await getOrgEmailSettings(orgId)).timezone;
       await tellDesk(
@@ -1174,8 +1174,7 @@ async function remind(r: Row, c: Ctx, now: number) {
 
 /** HR heads hear, once per ask, that a panelist has not answered an interview time. */
 async function alertHrUnanswered(r: Row, c: Ctx, who: string) {
-  const { enqueueEmail, formatInOrgTZ, getOrgEmailSettings } =
-    await import("./email-outbox.server");
+  const { enqueueEmail, formatInOrgTZ, getOrgEmailSettings } = await import("@ats/comms/server");
   const { env } = await import("../server/env");
   const tz = (await getOrgEmailSettings(r.orgId)).timezone;
   const [ctx] = await db

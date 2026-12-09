@@ -58,13 +58,8 @@ const accessible = createServerOnlyFn(async function accessible(
    */
   opts: { read?: boolean; intake?: boolean; agentInput?: boolean } = {},
 ) {
-<<<<<<< refactor
   const { loadConversation } = await import("@ats/desk-core/server");
-||||||| bca8574
-  const { loadConversation } = await import("../server/desk/desk.server");
-=======
-  const { loadConversation, WORKFLOW_THREAD_MESSAGE } = await import("../server/desk/desk.server");
->>>>>>> live 60c03b7
+  const { WORKFLOW_THREAD_MESSAGE } = await import("../server/desk/desk.server");
   const conv = await loadConversation(ctx.orgId, id);
   if (conv.kind === "workflow") {
     // A workflow run's thread is read-only: the workflow acts, never a desk

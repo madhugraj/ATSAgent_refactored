@@ -7,24 +7,14 @@
  * honestly until the Job Posting product answers 200 — the feed-post designer
  * on the requisition page remains the always-available fallback.
  */
-<<<<<<< refactor
 import { safeFetch } from "@ats/security/server";
 import type { LinkedinCapability } from "@ats/integrations/server";
-import { LinkedinAuthError, probeCapabilities, REST_VERSION } from "@ats/integrations/server";
-||||||| bca8574
-import { safeFetch } from "../safe-fetch";
-import type { LinkedinCapability } from "../../lib/linkedin.server";
-import { LinkedinAuthError, probeCapabilities, REST_VERSION } from "../../lib/linkedin.server";
-=======
-import { safeFetch } from "../safe-fetch";
-import type { LinkedinCapability } from "../../lib/linkedin.server";
 import {
   LinkedinAuthError,
   postAsMember,
   probeCapabilities,
   REST_VERSION,
-} from "../../lib/linkedin.server";
->>>>>>> live 60c03b7
+} from "@ats/integrations/server";
 import {
   integrationConfig,
   type BoardAdapter,

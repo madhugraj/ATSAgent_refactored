@@ -227,7 +227,7 @@ async function escalateToHr(
     ? ` The round's panel agent read the call: ${view.verdict}${view.rating == null ? "" : ` ${view.rating}/5`} — advisory only; ${name}'s scorecard decides.`
     : "";
   const { env } = await import("../server/env");
-  const { enqueueEmail } = await import("./email-outbox.server");
+  const { enqueueEmail } = await import("@ats/comms/server");
   for (const { email: to } of heads)
     await enqueueEmail({
       orgId,

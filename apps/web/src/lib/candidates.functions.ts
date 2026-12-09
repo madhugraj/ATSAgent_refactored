@@ -1,12 +1,6 @@
 import { poolUseFor } from "./job-channels";
-<<<<<<< refactor
-import { eq } from "drizzle-orm";
-||||||| bca8574
-import { and, eq } from "drizzle-orm";
-=======
 import { computeIdentityKeys } from "./candidates/identity-normalise";
 import { and, eq, isNull } from "drizzle-orm";
->>>>>>> live 60c03b7
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
@@ -66,7 +60,20 @@ export const attachApplication = createServerFn({ method: "POST" })
       .from(users)
       .where(eq(users.id, context.userId))
       .limit(1);
-<<<<<<< refactor
+    // A tombstone (absorbed by a merge) is not a person to attach (live
+    // 60c03b7) — checked here so the shared addApplicationsCore is unchanged.
+    const [tomb] = await db
+      .select({ id: candidates.id })
+      .from(candidates)
+      .where(
+        and(
+          eq(candidates.id, data.candidateId),
+          eq(candidates.orgId, context.orgId),
+          isNull(candidates.mergedIntoId),
+        ),
+      )
+      .limit(1);
+    if (!tomb) throw new Error("Candidate not found.");
     // The core re-checks the requisition in-org and the candidate in-org and
     // runs assertReusable itself (stage-writers §9) — no entryStage (the DB
     // default "applied" applies) and no skipReusable.
@@ -84,62 +91,6 @@ export const attachApplication = createServerFn({ method: "POST" })
       throw new Error(
         'duplicate key value violates unique constraint "applications_requisition_candidate_key"',
       );
-||||||| bca8574
-    if (!req) throw new Error("Requisition not found.");
-
-    const [cand] = await db
-      .select({
-        id: candidates.id,
-        name: candidates.fullName,
-        poolUse: candidates.poolUse,
-        poolUseSource: candidates.poolUseSource,
-      })
-      .from(candidates)
-      .where(and(eq(candidates.id, data.candidateId), eq(candidates.orgId, context.orgId)))
-      .limit(1);
-    if (!cand) throw new Error("Candidate not found.");
-    const { assertReusable } = await import("./pipeline.server");
-    assertReusable([cand]);
-
-    // The (requisition_id, candidate_id) unique index keeps repeat attaches out.
-    await db.insert(applications).values({
-      requisitionId: req.id,
-      candidateId: cand.id,
-      source: data.source,
-      orgId: context.orgId,
-    });
-=======
-    if (!req) throw new Error("Requisition not found.");
-
-    const [cand] = await db
-      .select({
-        id: candidates.id,
-        name: candidates.fullName,
-        poolUse: candidates.poolUse,
-        poolUseSource: candidates.poolUseSource,
-      })
-      .from(candidates)
-      .where(
-        and(
-          eq(candidates.id, data.candidateId),
-          eq(candidates.orgId, context.orgId),
-          // A tombstone (absorbed by a merge) is not a person to attach.
-          isNull(candidates.mergedIntoId),
-        ),
-      )
-      .limit(1);
-    if (!cand) throw new Error("Candidate not found.");
-    const { assertReusable } = await import("./pipeline.server");
-    assertReusable([cand]);
-
-    // The (requisition_id, candidate_id) unique index keeps repeat attaches out.
-    await db.insert(applications).values({
-      requisitionId: req.id,
-      candidateId: cand.id,
-      source: data.source,
-      orgId: context.orgId,
-    });
->>>>>>> live 60c03b7
     return { ok: true as const };
   });
 

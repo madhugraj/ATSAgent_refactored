@@ -427,16 +427,8 @@ describe("offers in the role's terms (Phase 4)", () => {
       rateLockedAt: null,
     });
 
-<<<<<<< refactor
-    // Approval fixes the rate: €52k at the EUR→USD rate entered earlier.
-    const { lockOfferRate } = await import("../apps/web/src/lib/pay-context.server");
-||||||| bca8574
-    // Approval fixes the rate: €52k at the EUR→USD rate entered earlier.
-    const { lockOfferRate } = await import("../apps/web/src/lib/pay-context.server");
-=======
     // Approval fixes the reporting figure: same currency, so it is the offer itself.
     const { lockOfferRate } = await import("../apps/web/src/lib/pay-context.server");
->>>>>>> live 60c03b7
     await lockOfferRate(orgId, id);
     const [locked] = await db.select().from(offers).where(eq(offers.id, id));
     expect(locked!.reportingCurrency).toBe("USD");

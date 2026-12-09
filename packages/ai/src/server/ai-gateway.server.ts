@@ -13,22 +13,12 @@
  * There is deliberately no platform or deployment-key fallback.
  */
 
-import { withAiPriority } from "../server/ai-priority";
+import { withAiPriority } from "./ai-priority";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
-<<<<<<< refactor
-import { db, aiProviderCredentials, aiSettings } from "@ats/db/server";
+import { db, aiProviderCredentials, aiSettings, organizations } from "@ats/db/server";
 import { voiceDebug } from "@ats/observability/server";
-||||||| bca8574
-import { db } from "../server/db";
-import { voiceDebug } from "../server/voice/debug";
-import { aiProviderCredentials, aiSettings } from "@db/schema";
-=======
-import { db } from "../server/db";
-import { voiceDebug } from "../server/voice/debug";
-import { aiProviderCredentials, aiSettings, organizations } from "@db/schema";
->>>>>>> live 60c03b7
 
 const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 const ANTHROPIC_ENDPOINT = "https://api.anthropic.com/v1/messages";
@@ -58,8 +48,11 @@ export const INJECTION_RULES = [
  * safe, shared with template prompt composition), so prompt fencing can never
  * drift between the gateway and the template layer.
  */
-import { sanitizeUntrusted } from "./sanitize-untrusted";
-export { sanitizeUntrusted, untrustedFence as fenceUntrustedData } from "./sanitize-untrusted";
+import { sanitizeUntrusted } from "../shared/sanitize-untrusted";
+export {
+  sanitizeUntrusted,
+  untrustedFence as fenceUntrustedData,
+} from "../shared/sanitize-untrusted";
 
 export function untrusted(label: string, text: string | null | undefined): string {
   const cleaned = sanitizeUntrusted(text).slice(0, 60_000);
@@ -409,7 +402,7 @@ async function withFallback<R extends { ok: boolean; status?: number; message?: 
     const primary = await resolveAiConfig(opts.orgId);
     const third = await resolveThirdConfig(opts.orgId, [primary, fb]);
     if (!third) return prev;
-    const { log } = await import("../server/log");
+    const { log } = await import("@ats/observability/server");
     log.warn("ai.fallback_third", {
       org_id: opts.orgId,
       feature: opts.feature,
@@ -438,7 +431,7 @@ async function withFallback<R extends { ok: boolean; status?: number; message?: 
   const failures = (state?.failures ?? 0) + 1;
   const open = failures >= BREAKER_FAILURES;
   breaker.set(key, { failures, openUntil: open ? Date.now() + BREAKER_OPEN_MS : 0 });
-  const { log } = await import("../server/log");
+  const { log } = await import("@ats/observability/server");
   log.warn("ai.fallback", {
     org_id: opts.orgId,
     feature: opts.feature,
@@ -833,7 +826,7 @@ async function guardFields(
   const { droppedFields } = await import("./ai-field-guard");
   const fields = droppedFields(raw, parsed);
   if (!fields.length) return;
-  const { recordFieldIssues } = await import("../server/ai-field-issues");
+  const { recordFieldIssues } = await import("./ai-field-issues");
   await recordFieldIssues({ orgId: opts.orgId, feature: opts.feature, kind: "dropped", fields });
 }
 

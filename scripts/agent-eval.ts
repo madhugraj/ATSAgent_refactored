@@ -34,7 +34,6 @@ process.env["SECRET_ENCRYPTION_KEY"] ??= Buffer.alloc(32, 7).toString("base64");
 const { setEvalModelOverride } = await import("../apps/web/src/server/agents/runtime.server");
 const { resetRegistry } = await import("../apps/web/src/server/agents/registry");
 const tools = [
-<<<<<<< refactor
   await import("../apps/web/src/server/agents/tools").then((m) => m.registerPhase1Tools),
   await import("../apps/web/src/server/agents/tools-phase2").then((m) => m.registerPhase2Tools),
   await import("../apps/web/src/server/agents/tools-phase3").then((m) => m.registerPhase3Tools),
@@ -46,28 +45,7 @@ const tools = [
   await import("../apps/web/src/server/agents/tools-org").then((m) => m.registerOrgTools),
   await import("../apps/web/src/server/agents/tools-expert").then((m) => m.registerExpertTools),
   await import("../apps/web/src/server/agents/tools-panel").then((m) => m.registerPanelTools),
-||||||| bca8574
-  await import("../apps/web/src/server/agents/tools").then((m) => m.registerPhase1Tools),
-  await import("../apps/web/src/server/agents/tools-phase2").then((m) => m.registerPhase2Tools),
-  await import("../apps/web/src/server/agents/tools-phase3").then((m) => m.registerPhase3Tools),
-  await import("../apps/web/src/server/agents/tools-phase4").then((m) => m.registerPhase4Tools),
-  await import("../apps/web/src/server/agents/tools-sourcing").then((m) => m.registerSourcingTools),
-  await import("../apps/web/src/server/agents/tools-distribution").then((m) => m.registerDistributionTools),
-  await import("../apps/web/src/server/agents/tools-org").then((m) => m.registerOrgTools),
-  await import("../apps/web/src/server/agents/tools-expert").then((m) => m.registerExpertTools),
-  await import("../apps/web/src/server/agents/tools-panel").then((m) => m.registerPanelTools),
-=======
-  await import("../apps/web/src/server/agents/tools").then((m) => m.registerPhase1Tools),
-  await import("../apps/web/src/server/agents/tools-phase2").then((m) => m.registerPhase2Tools),
-  await import("../apps/web/src/server/agents/tools-phase3").then((m) => m.registerPhase3Tools),
-  await import("../apps/web/src/server/agents/tools-phase4").then((m) => m.registerPhase4Tools),
-  await import("../apps/web/src/server/agents/tools-sourcing").then((m) => m.registerSourcingTools),
-  await import("../apps/web/src/server/agents/tools-distribution").then((m) => m.registerDistributionTools),
-  await import("../apps/web/src/server/agents/tools-org").then((m) => m.registerOrgTools),
-  await import("../apps/web/src/server/agents/tools-expert").then((m) => m.registerExpertTools),
-  await import("../apps/web/src/server/agents/tools-panel").then((m) => m.registerPanelTools),
   await import("../apps/web/src/server/agents/round-gate.server").then((m) => m.registerRoundTools),
->>>>>>> live 60c03b7
 ];
 const defs = await import("../apps/web/src/server/agents/definitions");
 /** Every real agent and tool, as production registers them (scenarios that

@@ -180,21 +180,11 @@ async function graphAccessToken(
 }
 
 /**
-<<<<<<< refactor
- * Renders a registered template and sends it over the deployment's SMTP
- * relay (SMTP_URL). Any transport failure throws; the email outbox
- * (email-outbox.server, same package) owns retries.
-||||||| bca8574
- * Renders a registered template and sends it over the deployment's SMTP
- * relay (SMTP_URL). Any transport failure throws; the email outbox
- * (src/lib/email-outbox.server.ts) owns retries.
-=======
  * Renders a registered template and sends it. Transport, in order: the
  * deployment's SMTP relay (SMTP_URL), else Microsoft Graph client-credentials
  * sendMail as the EMAIL_FROM mailbox (works where the tenant blocks SMTP
  * basic auth). Any transport failure throws; the email outbox
- * (src/lib/email-outbox.server.ts) owns retries.
->>>>>>> live 60c03b7
+ * (email-outbox.server, same package) owns retries.
  */
 export async function sendTemplateEmail(
   templateName: string,

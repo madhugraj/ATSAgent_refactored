@@ -152,6 +152,48 @@ const OWNERS = {
   desk: ["demand_outlooks"],
 };
 
+// — sync bca8574 -> 60c03b7 (2026-12-09): 32 tables new in live. Owners
+// picked from each table's writer in live (src/server/candidates/*,
+// src/server/thesaurus/*, …). Up for the reviewer's approval on the sync PR.
+const SYNC_60C03B7 = {
+  candidates: [
+    "candidate_identity_keys", // identity / dedupe (0095)
+    "candidate_merge_suggestions",
+    "candidate_merges",
+    "candidate_identity_settings",
+    "candidate_cv_versions", // writer: server/candidates/versions.server
+    "candidate_claims",
+    "candidate_archive_imports",
+    "candidate_archive_items",
+    "candidate_formatted_cvs",
+    "candidate_facts", // writer: server/candidates/cv-facts.server
+  ],
+  matching: [
+    // thesaurus + concept index (writers: server/thesaurus/*, candidates/concept-index)
+    "thesaurus_concepts",
+    "thesaurus_labels",
+    "thesaurus_relations",
+    "thesaurus_documents",
+    "sector_taxonomy_terms",
+    "candidate_competencies",
+    "candidate_competency_runs",
+    "candidate_terms",
+    "candidate_term_runs",
+    "candidate_concepts",
+    "requirement_concepts",
+    "term_vectors",
+    "concept_vectors",
+    "term_concept_links",
+    "profile_match_scores",
+    "profile_match_runs",
+  ],
+  requisitions: ["jd_requirement_profiles", "jd_import_items"],
+  ai: ["ai_field_issues"],
+  agents: ["org_agent_grants", "org_workflow_profiles"],
+  analytics: ["org_insight_builds"],
+};
+for (const [owner, list] of Object.entries(SYNC_60C03B7)) OWNERS[owner].push(...list);
+
 /**
  * Empty by design: every proposal from the phase-1 review has been approved
  * and merged into OWNERS. The script fails if anything lands here, so a new

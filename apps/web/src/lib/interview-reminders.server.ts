@@ -206,8 +206,7 @@ async function unstaffed(
     return true;
   }
   const urgent = hours <= UNCONFIRMED_URGENT_HOURS;
-  const { enqueueEmail, formatInOrgTZ, getOrgEmailSettings } =
-    await import("./email-outbox.server");
+  const { enqueueEmail, formatInOrgTZ, getOrgEmailSettings } = await import("@ats/comms/server");
   const when = formatInOrgTZ(r.scheduledAt, (await getOrgEmailSettings(r.orgId)).timezone);
   const cand = r.candidateName ?? "The candidate";
   const notYet = p.unconfirmed.join(", ");
@@ -407,8 +406,7 @@ export async function sweepStartedRounds(orgId?: string, now = Date.now()): Prom
     title: string | null;
   }[];
   if (!rows.length) return 0;
-  const { enqueueEmail, formatInOrgTZ, getOrgEmailSettings } =
-    await import("./email-outbox.server");
+  const { enqueueEmail, formatInOrgTZ, getOrgEmailSettings } = await import("@ats/comms/server");
   const { env } = await import("../server/env");
   const site = env.PUBLIC_SITE_URL.replace(/\/$/, "");
   let sent = 0;

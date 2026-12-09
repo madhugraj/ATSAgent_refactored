@@ -38,16 +38,8 @@ export const advanceRequisition = createServerFn({ method: "POST" })
       .parse(data),
   )
   .handler(async ({ data, context }) => {
-<<<<<<< refactor
     const { advanceRequisitionCore } = await import("@ats/requisitions/server");
-    await advanceRequisitionCore(
-||||||| bca8574
-    const { advanceRequisitionCore } = await import("./requisitions.server");
-    await advanceRequisitionCore(
-=======
-    const { advanceRequisitionCore } = await import("./requisitions.server");
     const moved = await advanceRequisitionCore(
->>>>>>> live 60c03b7
       { orgId: context.orgId, userId: context.userId, memberEmail: context.memberEmail },
       { id: data.id, status: data.status, comment: data.comment ?? null },
     );
@@ -297,16 +289,8 @@ export const importOwnJobDescription = createServerFn({ method: "POST" })
       .parse(data),
   )
   .handler(async ({ data, context }) => {
-<<<<<<< refactor
-    const { saveJobDescriptionCore } = await import("@ats/requisitions/server");
-    await saveJobDescriptionCore(
-||||||| bca8574
-    const { saveJobDescriptionCore } = await import("./requisitions.server");
-    await saveJobDescriptionCore(
-=======
     const { importAndFileOwnJd } = await import("./jd-file.server");
     return importAndFileOwnJd(
->>>>>>> live 60c03b7
       { orgId: context.orgId, userId: context.userId, memberEmail: context.memberEmail },
       data,
     );

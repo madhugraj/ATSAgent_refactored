@@ -8,13 +8,12 @@
  */
 import { describe, expect, test } from "bun:test";
 
-<<<<<<< refactor
-import { buildOrgOntology, domainOf, findRoleProfile } from "../apps/web/src/lib/org-ontology";
-||||||| bca8574
-import { buildOrgOntology, domainOf, findRoleProfile } from "../apps/web/src/lib/org-ontology";
-=======
-import { buildOrgOntology, domainOf, findRoleProfile, roleHasSkill } from "../apps/web/src/lib/org-ontology";
->>>>>>> live 60c03b7
+import {
+  buildOrgOntology,
+  domainOf,
+  findRoleProfile,
+  roleHasSkill,
+} from "../apps/web/src/lib/org-ontology";
 
 const NOW = new Date("2026-11-15T00:00:00Z");
 const monthsAgo = (n: number) => new Date(Date.UTC(2026, 10 - n, 10));

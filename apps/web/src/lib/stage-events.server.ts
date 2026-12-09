@@ -66,18 +66,10 @@ export interface RecordStageTransitionInput {
   actor: string;
   reason?: string | null;
   note?: string | null;
-<<<<<<< refactor
   source?: "human" | "ai" | null | undefined;
   cause?: "interview_scheduled" | "offer" | null | undefined;
-||||||| bca8574
-  source?: "human" | "ai";
-  cause?: "interview_scheduled" | "offer";
-=======
-  source?: "human" | "ai";
-  cause?: "interview_scheduled" | "offer";
   /** Moved by an agent tool on the person's behalf (still attributed to them). */
   byAgent?: boolean;
->>>>>>> live 60c03b7
 }
 
 export async function recordStageTransition(input: RecordStageTransitionInput): Promise<void> {

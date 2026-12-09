@@ -38,20 +38,14 @@ export const AGENT_EVENT_TYPES = [
 
 export type AgentEventType = (typeof AGENT_EVENT_TYPES)[number];
 
-<<<<<<< refactor
-/** The event as emitted (and stored): the same shape the lifecycle cores pass. */
-export type AgentEvent = {
-||||||| bca8574
-export async function emitAgentEvent(e: {
-=======
 /**
  * Internal: an agent was busy on a candidate when work for it arrived; the
  * work waits as this event until that run is done (not offered to workflows).
  */
 export const DEFERRED_DISPATCH = "agent.dispatch_deferred";
 
-export async function emitAgentEvent(e: {
->>>>>>> live 60c03b7
+/** The event as emitted (and stored): the same shape the lifecycle cores pass. */
+export type AgentEvent = {
   orgId: string;
   type: AgentEventType | typeof DEFERRED_DISPATCH;
   subjectType: "requisition" | "jd" | "application" | "offer";

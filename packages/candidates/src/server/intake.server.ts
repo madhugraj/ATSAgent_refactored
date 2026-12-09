@@ -3,37 +3,16 @@
  * automatic careers-inbox import: parse a CV, upsert the talent-pool record by
  * email, and raise the application against a requisition.
  */
-<<<<<<< refactor
-import { poolUseFor, sourceLabel } from "@ats/std/shared";
-||||||| bca8574
-import { poolUseFor } from "./job-channels";
-=======
-import { CV_PARSE_TIMEOUT_MS } from "./ai-timeouts";
-import { poolUseFor } from "./job-channels";
->>>>>>> live 60c03b7
+import { CV_PARSE_TIMEOUT_MS, poolUseFor, sourceLabel } from "@ats/std/shared";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { createHash } from "crypto";
 import { z } from "zod";
 
-<<<<<<< refactor
-import { db, applications, candidates } from "@ats/db/server";
+import { db, applications, candidateIdentityKeys, candidates } from "@ats/db/server";
 import { looksLikeInjection } from "@ats/ai/server";
 import { contentTypeFor, putObject, resumeObjectPath, safeFileName } from "@ats/storage/server";
 import { aiJson } from "@ats/ai/server";
-||||||| bca8574
-import { db } from "../server/db";
-import { looksLikeInjection } from "../server/agents/injection";
-import { contentTypeFor, putObject, resumeObjectPath, safeFileName } from "../server/storage";
-import { applications, candidates } from "@db/schema";
-import { aiJson } from "./ai-gateway.server";
-=======
-import { db } from "../server/db";
-import { looksLikeInjection } from "../server/agents/injection";
-import { contentTypeFor, putObject, resumeObjectPath, safeFileName } from "../server/storage";
-import { applications, candidateIdentityKeys, candidates } from "@db/schema";
-import { computeIdentityKeys, type NewKey } from "../server/candidates/identity.server";
-import { aiJson } from "./ai-gateway.server";
->>>>>>> live 60c03b7
+import { candidateIdentityEffects, type IdentityNewKey as NewKey } from "./identity-effects";
 
 export type ParsedCv = {
   full_name: string | null;
@@ -144,10 +123,10 @@ export async function parseCv(
   // Years of experience come from the job dates the model extracted (merged
   // ranges, to today), not the model's own total — models agree on dates far
   // more than on a free-hand total, and their totals used different rules.
-  const { experienceFromJobs } = await import("./experience-years");
+  const { experienceFromJobs } = await import("@ats/std/shared");
   parsed.data.experience_years =
     experienceFromJobs(parsed.data.employment_history) ?? parsed.data.experience_years;
-  const { checkCvParse } = await import("../server/ai-field-issues");
+  const { checkCvParse } = await import("@ats/ai/server");
   await checkCvParse({
     orgId,
     feature: "resume_parse",
@@ -352,7 +331,7 @@ async function ingestCandidateInner(input: {
     email: string,
     fileHash: string | null,
   ) => {
-    return computeIdentityKeys({
+    return candidateIdentityEffects().computeIdentityKeys({
       fullName: row.fullName,
       email,
       phone: row.phone,
@@ -401,56 +380,6 @@ async function ingestCandidateInner(input: {
     : null;
 
   const result = await db.transaction(
-<<<<<<< refactor
-    async (tx): Promise<{ candidateId: string; alreadyApplied: boolean; merged: boolean }> => {
-      let existing:
-        | {
-            id: string;
-            skills: string[] | null;
-            poolUse: "pool" | "role_only";
-            poolUseSource: string | null;
-          }
-        | undefined;
-      if (row.linkedinUrl) {
-        [existing] = await tx
-          .select({
-            id: candidates.id,
-            skills: candidates.skills,
-            poolUse: candidates.poolUse,
-            poolUseSource: candidates.poolUseSource,
-          })
-          .from(candidates)
-          .where(and(orgScope, eq(candidates.linkedinUrl, row.linkedinUrl)))
-          .limit(1);
-      }
-      if (!existing) {
-        [existing] = await tx
-          .select({
-            id: candidates.id,
-            skills: candidates.skills,
-            poolUse: candidates.poolUse,
-            poolUseSource: candidates.poolUseSource,
-          })
-          .from(candidates)
-          .where(and(orgScope, eq(candidates.email, email)))
-          .limit(1);
-||||||| bca8574
-    async (tx): Promise<{ candidateId: string; alreadyApplied: boolean; merged: boolean }> => {
-      let existing: { id: string; skills: string[] | null } | undefined;
-      if (row.linkedinUrl) {
-        [existing] = await tx
-          .select({ id: candidates.id, skills: candidates.skills })
-          .from(candidates)
-          .where(and(orgScope, eq(candidates.linkedinUrl, row.linkedinUrl)))
-          .limit(1);
-      }
-      if (!existing) {
-        [existing] = await tx
-          .select({ id: candidates.id, skills: candidates.skills })
-          .from(candidates)
-          .where(and(orgScope, eq(candidates.email, email)))
-          .limit(1);
-=======
     async (
       tx,
     ): Promise<{
@@ -465,11 +394,17 @@ async function ingestCandidateInner(input: {
       } | null;
     }> => {
       const { resolveIdentity, insertCandidateKeys, lookupKeyOwners, legacyIdentityLookup } =
-        await import("../server/candidates/identity.server");
+        candidateIdentityEffects();
       let keys: NewKey[] = [];
       let reviewQueued = false;
 
-      let existing: { id: string; skills: string[] | null } | undefined;
+      type Existing = {
+        id: string;
+        skills: string[] | null;
+        poolUse: "pool" | "role_only";
+        poolUseSource: string | null;
+      };
+      let existing: Existing | undefined;
       let reviewMatch: {
         candidateId: string;
         score: number;
@@ -495,7 +430,12 @@ async function ingestCandidateInner(input: {
         keys = keysOf(row, email, fileHash);
         if (outcome.outcome === "merged" || outcome.outcome === "attach") {
           [existing] = await tx
-            .select({ id: candidates.id, skills: candidates.skills })
+            .select({
+              id: candidates.id,
+              skills: candidates.skills,
+              poolUse: candidates.poolUse,
+              poolUseSource: candidates.poolUseSource,
+            })
             .from(candidates)
             .where(and(orgScope, eq(candidates.id, outcome.candidateId)))
             .limit(1);
@@ -511,7 +451,12 @@ async function ingestCandidateInner(input: {
           });
           if (legacy) {
             [existing] = await tx
-              .select({ id: candidates.id, skills: candidates.skills })
+              .select({
+                id: candidates.id,
+                skills: candidates.skills,
+                poolUse: candidates.poolUse,
+                poolUseSource: candidates.poolUseSource,
+              })
               .from(candidates)
               .where(and(orgScope, eq(candidates.id, legacy.id)))
               .limit(1);
@@ -529,31 +474,36 @@ async function ingestCandidateInner(input: {
         // email — placeholder equality is exactly what email matching did.
         if (row.linkedinUrl) {
           [existing] = await tx
-            .select({ id: candidates.id, skills: candidates.skills })
+            .select({
+              id: candidates.id,
+              skills: candidates.skills,
+              poolUse: candidates.poolUse,
+              poolUseSource: candidates.poolUseSource,
+            })
             .from(candidates)
             .where(and(orgScope, eq(candidates.linkedinUrl, row.linkedinUrl)))
             .limit(1);
         }
         if (!existing) {
           [existing] = await tx
-            .select({ id: candidates.id, skills: candidates.skills })
+            .select({
+              id: candidates.id,
+              skills: candidates.skills,
+              poolUse: candidates.poolUse,
+              poolUseSource: candidates.poolUseSource,
+            })
             .from(candidates)
             .where(and(orgScope, eq(candidates.email, email)))
             .limit(1);
         }
->>>>>>> live 60c03b7
       }
 
       let candidateId: string;
-<<<<<<< refactor
       // The data-use rule the record lives under after this arrival (the
       // originating-role assertion below reads it): an existing record keeps
       // its own rule, a fresh record takes the portal's.
       let recordRule: { poolUse: "pool" | "role_only"; poolUseSource: string | null };
-||||||| bca8574
-=======
       let createdHere = false;
->>>>>>> live 60c03b7
       if (existing) {
         const skills = new Set(
           [...(existing.skills ?? []), ...row.skills].map((s) => s.trim()).filter(Boolean),
@@ -628,7 +578,12 @@ async function ingestCandidateInner(input: {
             if (owner) {
               await tx.delete(candidates).where(eq(candidates.id, candidateId));
               const [ownerRow] = await tx
-                .select({ id: candidates.id, skills: candidates.skills })
+                .select({
+                  id: candidates.id,
+                  skills: candidates.skills,
+                  poolUse: candidates.poolUse,
+                  poolUseSource: candidates.poolUseSource,
+                })
                 .from(candidates)
                 .where(and(orgScope, eq(candidates.id, owner.candidateId)))
                 .limit(1);
@@ -643,6 +598,8 @@ async function ingestCandidateInner(input: {
                 .set({ ...refresh, skills: [...skills], ...(fileHash ? { fileHash } : {}) })
                 .where(eq(candidates.id, owner.candidateId));
               candidateId = owner.candidateId;
+              // The arrival resolved into an existing record: it keeps its own rule.
+              recordRule = { poolUse: ownerRow.poolUse, poolUseSource: ownerRow.poolUseSource };
               reviewQueued = false;
               reviewMatch = null;
               placed = true;
@@ -710,7 +667,7 @@ async function ingestCandidateInner(input: {
   // the merge review queue — never an automatic merge (design §1.3).
   if (result.reviewMatch && input.orgId) {
     try {
-      const { enqueueMergeSuggestion } = await import("../server/candidates/identity.server");
+      const { enqueueMergeSuggestion } = candidateIdentityEffects();
       await enqueueMergeSuggestion({
         orgId: input.orgId,
         existingId: result.reviewMatch.candidateId,
@@ -743,7 +700,7 @@ async function ingestCandidateInner(input: {
   // Every CV is a version (design §2): history is kept, claims are queued.
   if (input.orgId && !input.profileOnly && (input.resumeText ?? "").trim()) {
     try {
-      const { recordCvVersion } = await import("../server/candidates/versions.server");
+      const { recordCvVersion } = candidateIdentityEffects();
       await recordCvVersion({
         orgId: input.orgId,
         candidateId: result.candidateId,

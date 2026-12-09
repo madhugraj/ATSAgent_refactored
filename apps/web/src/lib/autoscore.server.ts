@@ -288,95 +288,6 @@ export async function scoreUnscored(opts: {
                 .where(and(eq(candidates.id, cand.id), eq(candidates.orgId, opts.orgId)));
             }
 
-<<<<<<< refactor
-          if ((AUTO_STAGES as readonly string[]).includes(app.stage)) {
-            // A candidate whose CV tripped the injection detector, or whom the
-            // scorer gated (level mismatch, far outside the experience band),
-            // never advances automatically — the score is recorded, a human
-            // decides the stage.
-            const held = injection || result.recommendation !== "select";
-            const nextStage = held ? "ai_screened" : "shortlisted";
-            // The pipeline core owns the stage write + journal (stage-writers
-            // §3): source "ai" journals actor "ai", rides into outcome capture
-            // as by: "ai", and never reaches the HR role gate. stageReason is
-            // now populated with the auto decision (stage-writers §3 notes the
-            // population as the accepted consequence of the switch).
-            const gatedWhy = !injection
-              ? result.experience_fit !== "within"
-                ? " — career level does not match the role, held at ai_screened"
-                : result.direction_fit !== "aligned"
-                  ? " — the CV points at a different kind of role, held at ai_screened"
-                  : result.logistics?.blockers.includes(CTC_CEILING_BLOCKER)
-                    ? " — expected CTC above the approved band, held at ai_screened"
-                    : result.logistics?.blockers.some((b) =>
-                          b.startsWith(JOIN_AFTER_NEEDED_BLOCKER),
-                        )
-                      ? " — can join only after the role is needed by, held at ai_screened"
-                      : result.logistics?.blockers.some((b) => b.startsWith(OUTSIDE_POOL_BLOCKER))
-                        ? " — outside the role's candidate pool, held at ai_screened"
-                        : result.experience_score <= EXPERIENCE_BAND_GATE
-                          ? " — far outside the experience band, held at ai_screened"
-                          : ""
-              : injection
-                ? " — prompt-injection flag held at ai_screened"
-                : "";
-            // The pipeline core owns the stage write + journal (stage-writers
-            // §3): source "ai" journals actor "ai", rides into outcome capture
-            // as by: "ai", and never reaches the HR role gate. stageReason is
-            // now populated with the auto decision (stage-writers §3 notes the
-            // population as the accepted consequence of the switch).
-            const { moveStageCore } = await import("./pipeline.server");
-            await moveStageCore(
-              { orgId: opts.orgId, userId: "autoscore", memberEmail: AUTO_STAGE_ACTOR },
-              {
-                applicationId: app.id,
-                toStage: nextStage as never,
-                reason: `Auto-${nextStage === "shortlisted" ? "shortlisted" : "screened"} by matching score ${result.overall_score}/100${gatedWhy}`,
-                source: "ai",
-              },
-            );
-||||||| bca8574
-          if ((AUTO_STAGES as readonly string[]).includes(app.stage)) {
-            // A candidate whose CV tripped the injection detector, or whom the
-            // scorer gated (level mismatch, far outside the experience band),
-            // never advances automatically — the score is recorded, a human
-            // decides the stage.
-            const held = injection || result.recommendation !== "select";
-            const nextStage = held ? "ai_screened" : "shortlisted";
-            await db
-              .update(applications)
-              .set({ stage: nextStage, lastActivityAt: now })
-              .where(eq(applications.id, app.id));
-            // Journal the AI transition so the pipeline history stays complete.
-            const gatedWhy = !injection
-              ? result.experience_fit !== "within"
-                ? " — career level does not match the role, held at ai_screened"
-                : result.direction_fit !== "aligned"
-                  ? " — the CV points at a different kind of role, held at ai_screened"
-                  : result.logistics?.blockers.includes(CTC_CEILING_BLOCKER)
-                    ? " — expected CTC above the approved band, held at ai_screened"
-                    : result.logistics?.blockers.some((b) =>
-                          b.startsWith(JOIN_AFTER_NEEDED_BLOCKER),
-                        )
-                      ? " — can join only after the role is needed by, held at ai_screened"
-                      : result.logistics?.blockers.some((b) => b.startsWith(OUTSIDE_POOL_BLOCKER))
-                        ? " — outside the role's candidate pool, held at ai_screened"
-                        : result.experience_score <= EXPERIENCE_BAND_GATE
-                          ? " — far outside the experience band, held at ai_screened"
-                          : ""
-              : injection
-                ? " — prompt-injection flag held at ai_screened"
-                : "";
-            await recordStageTransition({
-              orgId: opts.orgId,
-              applicationId: app.id,
-              fromStage: app.stage,
-              toStage: nextStage,
-              actor: AUTO_STAGE_ACTOR,
-              reason: `Auto-${nextStage === "shortlisted" ? "shortlisted" : "screened"} by matching score ${result.overall_score}/100${gatedWhy}`,
-              source: "ai",
-            });
-=======
             if ((AUTO_STAGES as readonly string[]).includes(app.stage)) {
               // A candidate whose CV tripped the injection detector, or whom the
               // scorer gated (level mismatch, far outside the experience band),
@@ -390,11 +301,6 @@ export async function scoreUnscored(opts: {
                 app.requisitionId,
               );
               const nextStage = held || deskRole ? "ai_screened" : "shortlisted";
-              await db
-                .update(applications)
-                .set({ stage: nextStage, lastActivityAt: now })
-                .where(eq(applications.id, app.id));
-              // Journal the AI transition so the pipeline history stays complete.
               const gatedWhy = !injection
                 ? result.experience_fit !== "within"
                   ? " — career level does not match the role, held at ai_screened"
@@ -416,15 +322,19 @@ export async function scoreUnscored(opts: {
                 : injection
                   ? " — prompt-injection flag held at ai_screened"
                   : "";
-              await recordStageTransition({
-                orgId: opts.orgId,
-                applicationId: app.id,
-                fromStage: app.stage,
-                toStage: nextStage,
-                actor: AUTO_STAGE_ACTOR,
-                reason: `Auto-${nextStage === "shortlisted" ? "shortlisted" : "screened"} by matching score ${result.overall_score}/100${gatedWhy}`,
-                source: "ai",
-              });
+              // The pipeline core owns the stage write + journal (stage-writers
+              // §3): source "ai" journals actor "ai", rides into outcome capture
+              // as by: "ai", and never reaches the HR role gate.
+              const { moveStageCore } = await import("./pipeline.server");
+              await moveStageCore(
+                { orgId: opts.orgId, userId: "autoscore", memberEmail: AUTO_STAGE_ACTOR },
+                {
+                  applicationId: app.id,
+                  toStage: nextStage as never,
+                  reason: `Auto-${nextStage === "shortlisted" ? "shortlisted" : "screened"} by matching score ${result.overall_score}/100${gatedWhy}`,
+                  source: "ai",
+                },
+              );
             }
 
             ok += 1;
@@ -443,7 +353,6 @@ export async function scoreUnscored(opts: {
               status: "error",
               detail: e instanceof Error ? e.message : "Scoring failed",
             });
->>>>>>> live 60c03b7
           }
         },
       );
