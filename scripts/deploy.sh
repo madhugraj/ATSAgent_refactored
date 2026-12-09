@@ -116,6 +116,13 @@ kubectl -n "$NS" exec atsiq-deploy-build -- env \
   || fail "could not build/push the runtime image."
 echo "  pushed $IMAGE"
 
+# ---------------------------------------------------------------- boot proof
+step "Proving the image boots (web server, parser worker, voice worker)"
+# A throwaway pod of the pushed image, no secrets, unreachable DB; nothing is
+# migrated or rolled out unless all three entrypoints come up.
+scripts/image-boot-proof.sh "$IMAGE" "$NS" | sed 's/^/  /' \
+  || fail "image boot proof failed for $IMAGE — not migrating or rolling out."
+
 # ---------------------------------------------------------------- migrate
 if [ "$MODE" = "migrate" ]; then
   step "Running drizzle/pg-migrations against the prod database"
