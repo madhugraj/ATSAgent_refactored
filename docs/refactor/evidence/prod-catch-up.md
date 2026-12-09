@@ -1,11 +1,53 @@
 # Production catch-up release plan (PLAN ONLY — not executed)
 
-**Status:** plan. The product owner approves the release and its timing; nothing here has been run.
+**Status:** plan. **See §0: the production target is now `ats-agent-prod`; §1–3 describe the old `atsiq` namespace.** The product owner approves the release and its timing; nothing here has been run.
 **Written:** 2026-11-24, Dev 3. Revised same day after the product owner's read-only production check
 (CloudNativePG database, real migration state, backupless instance). Sources: the source repo
 (`/Users/yavar/Documents/CoE/ATSAgent` @ origin/main `3d55eb1`), `scripts/deploy.sh`, `DEPLOYMENT-GCP.md`,
 `DEPLOY-QUICK.md`, `infra/`, `gh pr list` against `madhugraj/ATSAgent`, and the live check. Items still
 marked **[VERIFY LIVE]** need cluster access on the day.
+
+---
+
+## 0. Update 2026-12-09: the production target has moved (read-only check, Dev 3)
+
+**Sections 1–3 below describe the old `atsiq` namespace and are now historical.** Production moved to a
+new namespace on 2026-11-25. Checked read-only on 2026-12-09 (`kubectl get`, `helm list` / `history`;
+nothing was changed). Context: `gke_yavar-studio_asia-south1_yavar-studio-cluster`.
+
+|                | **`ats-agent-prod`: production, the cut-over target**                                                                                                   | `atsiq`: the old target, still running                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Cluster        | Same cluster: `yavar-studio-cluster` (project `yavar-studio`, `asia-south1`). **`ats-agent-prod` is a namespace, not a cluster.**                       | same                                                           |
+| Age            | 14 days (created about 2026-11-25)                                                                                                                      | 81 days                                                        |
+| Host           | HTTPRoute `ats-agent` → `www.scouts.yavar.ai` (plus `ats-agent-redirect`)                                                                               | HTTPRoute `atsiq-httproute` → `z-atsiq.yavar.ai`               |
+| How it deploys | **Helm** release `ats-agent`, chart `infra/helm/ats-agent` (live repo, `dev/combined`), overrides `values-prod.yaml`. Revision 91, 2026-12-08 16:07 IST | `scripts/deploy.sh` (`kubectl set image`)                      |
+| Image          | `…/yavar-platform/ats-agent:9484682` = live repo `9484682b` "Merge main (#223) into dev/combined", 2026-12-08, on `dev/combined`                        | `…/yavar-platform/atsiq:c426ce7` (rolled 2026-12-08 10:27 UTC) |
+| Web            | `deploy/ats-agent-app`, 2/2                                                                                                                             | `deploy/atsiq`, 1/1                                            |
+| Parser         | `deploy/ats-agent-parser`, 2/2 (same image)                                                                                                             | none                                                           |
+| Voice          | `deploy/ats-agent-voice-worker`, 1/1 (same image)                                                                                                       | none                                                           |
+| Other          | `ats-agent-minio` (object storage); CronJobs `agent-tick` (1 min), `cv-processing` (2 min), `process-email-outbox` (5 min)                              | `careers-smtp` (mailpit)                                       |
+| Database       | CNPG `ats-agent-db`, PostgreSQL 16.4, **2 instances**, 10Gi, healthy. **No `spec.backup`, no ScheduledBackup, no Backup objects.**                      | CNPG `atsiq-db`, 1 instance, healthy, no backups (§1)          |
+
+**My notes were right:** cut-over targets `ats-agent-prod`, which is fed from the live repo's `dev/combined`
+branch. The live repo's `docs/deployment-scouts-gcp.md` says the same: `dev/combined` is the single deployed
+line. **Two corrections:** it's a namespace in `yavar-studio-cluster`, not a separate GKE cluster; and its
+deploy path is Helm, not `deploy.sh`.
+
+**What this means for the refactor (each needs a decision; none has been acted on):**
+
+1. **`scripts/deploy.sh` in this repo targets the old namespace** (`NS=atsiq`, `deploy/atsiq`, registry
+   `…/atsiq`). So does the live repo's copy. Phase 8 has to deploy through the Helm chart into
+   `ats-agent-prod` instead: `ats-agent-app`, `ats-agent-parser` and `ats-agent-voice-worker`, image
+   `…/ats-agent`. The chart isn't in this repo yet; it has to come over with the sync
+   (`infra/helm/ats-agent`, owned by Dev 1).
+2. **#66 (CNPG backups) targets `atsiq/atsiq-db`.** The database that matters is `ats-agent-prod/ats-agent-db`,
+   and it has no backups either. #66 has to be retargeted. In `ats-agent-prod` the CNPG `Cluster` is
+   rendered by the chart (`templates/postgres-cnpg.yaml`), so backup config belongs in the chart values,
+   not in a separate manifest. Applying it is still the product owner's call.
+3. The live doc notes that the CNPG operator (`cnpg-system`) is scaled to zero 9 PM–8 AM IST and at weekends.
+   A cut-over Helm upgrade that touches the database must happen inside working hours.
+4. Whether `atsiq` / `z-atsiq.yavar.ai` should be retired is for the product owner. It still serves an
+   image rolled on 2026-12-08.
 
 ---
 
