@@ -38,6 +38,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Stage } from "../apps/web/src/lib/lifecycle";
 import type { LifecycleActor } from "@ats/auth/server";
+// Wire @ats/pipeline's kernel ports (boot.ts does this in the app).
+await import("../apps/web/src/pipeline-ports.server");
 
 const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -516,7 +518,7 @@ describe("moveStagesCore bulk twin (order 3)", () => {
     const core = bulkCore();
     expect(core).toBeTruthy();
     const source = readFileSync(
-      join(import.meta.dir, "..", "apps/web/src/lib/pipeline.server.ts"),
+      join(import.meta.dir, "..", "packages/pipeline/src/server/pipeline.server.ts"),
       "utf8",
     );
     // One batched recordStageTransitions call for the whole batch (§7) — the

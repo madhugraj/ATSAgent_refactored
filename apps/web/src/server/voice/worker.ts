@@ -25,6 +25,7 @@ import { sipLine } from "./sip-line";
 // (map §11 ruling 12; scripts/boot-wiring.test.ts checks the bundle).
 import "../../lib/desk-roles.server";
 import "../candidates/identity-effects.server";
+import "../../pipeline-ports.server";
 
 const POLL_MS = 15_000;
 
