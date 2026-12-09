@@ -195,3 +195,28 @@ export function deskRolesPort(): DeskRolesPort {
     return new Set(requisitionIds.filter(Boolean));
   };
 }
+
+/**
+ * Screening-kit prep (@ats/pipeline's assessment timeline → the app's
+ * screening.functions prepareScreeningKitForPairing): after a written
+ * assessment the screening-call kit is rebuilt on its result. The pipeline is
+ * L3 and never imports the app, so the composition root registers the
+ * implementation (agent-port.server, at load). Callers treat a missing port as
+ * a failed refresh (logged, never fails the assessment).
+ */
+export type ScreeningKitPort = (input: {
+  orgId: string;
+  candidateId: string;
+  requisitionId: string;
+  createdBy: string | null;
+}) => Promise<unknown>;
+
+let screeningKitImpl: ScreeningKitPort | null = null;
+
+export function registerScreeningKitPort(port: ScreeningKitPort | null): void {
+  screeningKitImpl = port;
+}
+
+export function screeningKitPort(): ScreeningKitPort | null {
+  return screeningKitImpl;
+}

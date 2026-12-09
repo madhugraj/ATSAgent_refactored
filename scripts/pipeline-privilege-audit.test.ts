@@ -38,6 +38,10 @@ test("addApplicationsCore options reach the core only from the named callers", (
     "apps/web/src/lib/candidates.functions.ts",
     "apps/web/src/lib/collaboration.functions.ts",
   ];
+  // entryStage ONLY (never skipReusable): JD twin seeding lands copied
+  // candidates at "sourced", like createCandidate (stage-writers.md §11, N1
+  // "seeded → sourced"). role_only CVs are filtered before the core.
+  const entryStageOnly = ["apps/web/src/lib/jd-import.server.ts"];
   const offenders: string[] = [];
   const scanDirs = ["apps/web/src/lib", "apps/web/src/server"];
   for (const dir of scanDirs) {
@@ -65,10 +69,11 @@ test("addApplicationsCore options reach the core only from the named callers", (
           }
         }
         const args = text.slice(callAt, end);
-        if (/\b(skipReusable|entryStage)\s*:/.test(args))
-          offenders.push(
-            `${rel}: addApplicationsCore call passes ${/\b(skipReusable|entryStage)\s*:/.exec(args)![1]}:`,
-          );
+        const option = entryStageOnly.includes(rel)
+          ? /\b(skipReusable)\s*:/
+          : /\b(skipReusable|entryStage)\s*:/;
+        if (option.test(args))
+          offenders.push(`${rel}: addApplicationsCore call passes ${option.exec(args)![1]}:`);
       }
     }
   }

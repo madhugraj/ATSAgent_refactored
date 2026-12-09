@@ -40,6 +40,8 @@ const {
   users,
 } = await import("../apps/web/drizzle/schema");
 await import("../apps/web/src/server/agents");
+// Wire @ats/pipeline's kernel ports (boot.ts does this in the app).
+await import("../apps/web/src/pipeline-ports.server");
 const { getTool } = await import("../apps/web/src/server/agents/registry");
 const { processAgentEvents, scheduleSweeps } =
   await import("../apps/web/src/server/agents/orchestrator.server");

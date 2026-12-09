@@ -22,6 +22,8 @@ import { basename, join } from "node:path";
 import { FLOW, SIDE, canMove } from "../apps/web/src/lib/lifecycle";
 import type { Stage } from "../apps/web/src/lib/lifecycle";
 import type { LifecycleActor } from "@ats/auth/server";
+// Wire @ats/pipeline's kernel ports (boot.ts does this in the app).
+await import("../apps/web/src/pipeline-ports.server");
 
 const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -556,9 +558,10 @@ const MIN_STAGE_SCAN_FILES = 300;
 const KNOWN_STAGE_WRITERS = [
   "pipeline.server.ts",
   "stage-events.server.ts",
-  "matching.functions.ts",
-  "interviews.functions.ts",
-  "lifecycle.functions.ts",
+  // PERMANENT EXCEPTION (map §11 ruling 13): restore of a merged-away row, not
+  // a transition; exempt from the empty-list target. The identity unmerge
+  // puts back a snapshot application row, stage included.
+  "identity.server.ts",
   // Test fixture (a disposable application row), moved with @ats/ai in Phase 3
   // from scripts/training-data.test.ts — scripts/ is not a scan root, so it
   // only appears here now that it lives under packages/.
@@ -570,6 +573,18 @@ const SET_STAGE = /\.set\(\{[^}]*?\bstage\s*:/;
 /** `insert(applications).values({ ... stage: ...` — an INSERT that sets a stage. */
 const INSERT_APPLICATIONS_WITH_STAGE =
   /insert\(applications\)\s*\.\s*values\(\s*\{[\s\S]{0,400}?\bstage\s*:/;
+/**
+ * `insert(applications).values(rows.map((r) => ({ … stage: …` — a bulk INSERT
+ * whose mapped rows set a stage (map §11 ruling 13: any values expression).
+ */
+const INSERT_APPLICATIONS_MAPPED_STAGE =
+  /insert\(applications\)\s*\.\s*values\(\s*[\w$.]+\.map\([\s\S]{0,300}?\bstage\s*:/;
+/**
+ * `insert(applications).values(row)` / `values(row as …)` — an opaque row
+ * object can carry any stage, so it counts as a writer (ruling 13).
+ */
+const INSERT_APPLICATIONS_OPAQUE_ROW =
+  /insert\(applications\)\s*\.\s*values\(\s*[A-Za-z_$][\w$]*\s*(?:as\b[^)]*)?\)/;
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
@@ -593,11 +608,15 @@ describe("no rogue applications.stage writers", () => {
     const knownMatches = new Map<string, number>();
     for (const path of files) {
       const base = basename(path);
-      knownMatches.set(base, (knownMatches.get(base) ?? 0) + 1);
       const text = readFileSync(path, "utf8");
+      // A move leaves a `// SHIM` re-export at the old path with the same
+      // basename; only the real file counts (the guard follows the move).
+      if (!/^\/\/ SHIM/.test(text)) knownMatches.set(base, (knownMatches.get(base) ?? 0) + 1);
       const hits = [
         SET_STAGE.test(text) && "set({ stage",
         INSERT_APPLICATIONS_WITH_STAGE.test(text) && "insert(applications).values({ stage",
+        INSERT_APPLICATIONS_MAPPED_STAGE.test(text) && "insert(applications).values(xs.map(… stage",
+        INSERT_APPLICATIONS_OPAQUE_ROW.test(text) && "insert(applications).values(row)",
       ].filter(Boolean) as string[];
       if (!hits.length) continue;
       const rel = path.slice(root.length + 1);
