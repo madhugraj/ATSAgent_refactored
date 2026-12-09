@@ -18,6 +18,8 @@
  * plan rule 7 — the diff log must not become a copy or fingerprint of the
  * corpus). `firstDiffAt` is a character offset, a number.
  */
+import { log } from "@ats/observability/server";
+
 const TIMEOUT_MS = 45_000;
 
 export type ShadowDiff = {
@@ -45,6 +47,26 @@ function firstDiff(a: string, b: string): number {
   return n;
 }
 
+/** The logged diff: numbers and booleans only, by construction. */
+export function buildShadowDiff(
+  filename: string,
+  bytes: Uint8Array,
+  tsResult: string,
+  pyText: string,
+  ms: number,
+): ShadowDiff {
+  const at = firstDiff(tsResult, pyText);
+  return {
+    filenameLen: filename.length,
+    bytes: bytes.byteLength,
+    tsChars: tsResult.length,
+    pyChars: pyText.length,
+    equal: at === -1,
+    firstDiffAt: at,
+    ms,
+  };
+}
+
 export async function shadowParseCompare(
   filename: string,
   bytes: Uint8Array,
@@ -68,7 +90,7 @@ export async function shadowParseCompare(
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!res.ok) {
-      console.warn("parser.shadow_unavailable", {
+      log.warn("parser.shadow_unavailable", {
         status: res.status,
         filenameLen: filename.length,
       });
@@ -76,21 +98,12 @@ export async function shadowParseCompare(
     }
     const out = (await res.json()) as { text?: unknown };
     const pyText = typeof out.text === "string" ? out.text : "";
-    const at = firstDiff(tsResult, pyText);
-    const diff: ShadowDiff = {
-      filenameLen: filename.length,
-      bytes: bytes.byteLength,
-      tsChars: tsResult.length,
-      pyChars: pyText.length,
-      equal: at === -1,
-      firstDiffAt: at,
-      ms: Date.now() - started,
-    };
-    if (diff.equal) console.log("parser.shadow_match", diff);
-    else console.warn("parser.shadow_diff", diff);
+    const diff = buildShadowDiff(filename, bytes, tsResult, pyText, Date.now() - started);
+    if (diff.equal) log.info("parser.shadow_match", diff);
+    else log.warn("parser.shadow_diff", diff);
   } catch (e) {
     // Error name only: a message could echo a header or URL.
-    console.warn("parser.shadow_unavailable", {
+    log.warn("parser.shadow_unavailable", {
       error: e instanceof Error ? e.name : "unknown",
       filenameLen: filename.length,
     });
