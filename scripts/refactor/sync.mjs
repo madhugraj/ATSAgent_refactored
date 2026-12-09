@@ -69,7 +69,12 @@ const ROOT_FILES = new Set([
   ".githooks/pre-commit",
 ]);
 const bootstrapPath = (p) =>
-  ROOT_FILES.has(p) || p.startsWith("scripts/") || p.startsWith(".github/") ? p : `apps/web/${p}`;
+  ROOT_FILES.has(p) ||
+  p.startsWith("scripts/") ||
+  p.startsWith(".github/") ||
+  p.startsWith("infra/helm/") // Phase 8: charts live at the repo root (#87)
+    ? p
+    : `apps/web/${p}`;
 
 // ---- 2. move map from this repo's history -------------------------------
 const exists = (p) => fs.existsSync(path.join(ROOT, p));
