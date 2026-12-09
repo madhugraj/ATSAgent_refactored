@@ -59,8 +59,9 @@ Dockerfile           uv base, non-root user, EXPOSE 8080, /healthz healthcheck
 (comma-separated list) with a constant-time compare and a generic 401. The env list is the
 per-service _bootstrap_; the durable store is the TS `encryptSecret` credential store, tokens
 are **rotated per service** there (through `writeAudit`), and the new list is pushed to the
-service at deploy. An empty `SERVICE_TOKENS` fails closed. The TS side uses the same env name
-(`apps/web/src/routes/api/internal/ai.ts`), so one token works in both directions of a pair.
+service at deploy. An empty `SERVICE_TOKENS` fails closed. The TS caller
+(`apps/web/src/server/matching/shadow.ts`) presents the `matching-ml` row of `service_tokens`
+(`serviceTokenFor`), its own per-service credential — not the TS inbound `SERVICE_TOKENS` list.
 
 ## The AI callback
 

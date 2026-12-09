@@ -5,7 +5,11 @@
  */
 import { afterEach, afterAll, describe, expect, test } from "bun:test";
 
-const { shadowMatchCompare, featuresSha } = await import("../apps/web/src/server/matching/shadow");
+const { shadowMatchCompare } = await import("../apps/web/src/server/matching/shadow");
+
+// Generated per run — no credential-shaped literal in the repo.
+const TOKEN = crypto.randomUUID();
+const deps = { token: async () => TOKEN };
 
 let fetchCalls: { url: string; init: RequestInit }[] = [];
 const realFetch = globalThis.fetch;
@@ -49,28 +53,24 @@ describe("matching shadow hook", () => {
   afterEach(() => {
     fetchCalls = [];
     delete process.env["MATCHING_SHADOW_URL"];
-    delete process.env["SERVICE_TOKENS"];
   });
 
   test("posts the features with the service-token bearer; equal scores log a match", async () => {
     process.env["MATCHING_SHADOW_URL"] = "http://matching-ml.internal";
-    process.env["MATCHING_SHADOW_TOKEN"] = "svc-token-1";
-    await shadowMatchCompare({ jd: { experienceMin: 3 }, candidate: {} }, TS);
+    await shadowMatchCompare({ jd: { experienceMin: 3 }, candidate: {} }, TS, deps);
     expect(fetchCalls.length).toBe(1);
     expect(fetchCalls[0]!.url).toBe("http://matching-ml.internal/score");
     const headers = fetchCalls[0]!.init.headers as Record<string, string>;
-    expect(headers.authorization).toBe("Bearer svc-token-1");
+    expect(headers.authorization).toBe(`Bearer ${TOKEN}`);
   });
 
   test("no-op without MATCHING_SHADOW_URL", async () => {
-    process.env["MATCHING_SHADOW_TOKEN"] = "svc-token-1";
-    await shadowMatchCompare({ jd: {} }, TS);
+    await shadowMatchCompare({ jd: {} }, TS, deps);
     expect(fetchCalls.length).toBe(0);
   });
 
   test("deltas are computed per score; a mismatch is not equal", async () => {
     process.env["MATCHING_SHADOW_URL"] = "http://matching-ml.internal";
-    process.env["MATCHING_SHADOW_TOKEN"] = "svc-token-1";
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       fetchCalls.push({ url: String(input), init: init ?? {} });
       return new Response(
@@ -93,25 +93,41 @@ describe("matching shadow hook", () => {
     }) as typeof fetch;
     // the diff log itself is a console.warn — here we assert only that the
     // call resolves and the fetch happened; the payload is the features dict.
-    await expect(shadowMatchCompare({ jd: {} }, TS)).resolves.toBeUndefined();
+    await expect(shadowMatchCompare({ jd: {} }, TS, deps)).resolves.toBeUndefined();
     expect(fetchCalls.length).toBe(1);
   });
 
-  test("featuresSha identifies a case without storing it", () => {
-    const a = featuresSha({ jd: { experienceMin: 3 } });
-    const b = featuresSha({ jd: { experienceMin: 3 } });
-    const c = featuresSha({ jd: { experienceMin: 4 } });
-    expect(a).toBe(b);
-    expect(a).not.toBe(c);
-    expect(a.length).toBe(16);
+  test("stays off when no matching-ml service token is stored", async () => {
+    process.env["MATCHING_SHADOW_URL"] = "http://matching-ml.internal";
+    await shadowMatchCompare({ jd: {} }, TS, { token: async () => null });
+    expect(fetchCalls.length).toBe(0);
+  });
+
+  test("the diff log holds only field names and numbers — no payload, no hash", async () => {
+    process.env["MATCHING_SHADOW_URL"] = "http://matching-ml.internal";
+    const lines: unknown[] = [];
+    const [log, warn] = [console.log, console.warn];
+    console.log = (_tag: unknown, obj: unknown) => lines.push(obj);
+    console.warn = (_tag: unknown, obj: unknown) => lines.push(obj);
+    try {
+      await shadowMatchCompare({ candidate: { skills: ["Kubernetes"], name: "Anita" } }, TS, deps);
+    } finally {
+      [console.log, console.warn] = [log, warn];
+    }
+    const flat = JSON.stringify(lines);
+    expect(flat).not.toContain("Kubernetes");
+    expect(flat).not.toContain("Anita");
+    expect(flat).not.toMatch(/"\w*sha\w*":/i);
+    const leaves = (v: unknown): unknown[] =>
+      v && typeof v === "object" ? Object.values(v).flatMap(leaves) : [v];
+    for (const leaf of leaves(lines)) expect(["number", "boolean"]).toContain(typeof leaf);
   });
 
   test("a shadow failure never throws into the scorer", async () => {
     process.env["MATCHING_SHADOW_URL"] = "http://matching-ml.internal";
-    process.env["MATCHING_SHADOW_TOKEN"] = "svc-token-1";
     globalThis.fetch = (async () => {
       throw new Error("connection refused");
     }) as typeof fetch;
-    await expect(shadowMatchCompare({ jd: {} }, TS)).resolves.toBeUndefined();
+    await expect(shadowMatchCompare({ jd: {} }, TS, deps)).resolves.toBeUndefined();
   });
 });
