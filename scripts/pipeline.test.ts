@@ -558,10 +558,6 @@ const KNOWN_STAGE_WRITERS = [
   "stage-events.server.ts",
   "interviews.functions.ts",
   "lifecycle.functions.ts",
-  // TODO(phase5): N1 — JD re-import seeds candidates at "sourced" with a bulk
-  // insert; re-point to addApplicationsCore({ entryStage: "sourced" }) and drop
-  // this entry in the same PR (stage-writers.md §11).
-  "jd-import.server.ts",
   // PERMANENT EXCEPTION (map §11 ruling 13): restore of a merged-away row, not
   // a transition; exempt from the empty-list target. The identity unmerge
   // puts back a snapshot application row, stage included.
