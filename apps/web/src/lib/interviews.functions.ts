@@ -1380,20 +1380,14 @@ export const saveAiInterview = createServerFn({ method: "POST" })
           `${STAGE_LABEL[from]} → ${STAGE_LABEL.ai_screened} is not an allowed transition.`,
         );
       }
-      const now = new Date();
-      await db
-        .update(applications)
-        .set({ stage: "ai_screened", lastActivityAt: now, stageReason: "AI screening completed" })
-        .where(and(eq(applications.orgId, context.orgId), eq(applications.id, data.applicationId)));
-      const { recordStageTransition } = await import("./stage-events.server");
-      await recordStageTransition({
-        orgId: context.orgId,
-        applicationId: application.id,
-        fromStage: from,
-        toStage: "ai_screened",
-        actor: actorOf(context),
-        reason: "AI screening completed",
-      });
+      // Through the one stage writer (stage-writers §5, AI-interview path): the
+      // core re-reads the row in-org, re-checks canMove, writes the column and
+      // journals. The journal actor stays actorOf(context), as before.
+      const { moveStageCore } = await import("./pipeline.server");
+      await moveStageCore(
+        { orgId: context.orgId, userId: context.userId, memberEmail: actorOf(context) },
+        { applicationId: application.id, toStage: "ai_screened", reason: "AI screening completed" },
+      );
     }
     return { ok: true as const };
   });
