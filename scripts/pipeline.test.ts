@@ -559,6 +559,14 @@ const KNOWN_STAGE_WRITERS = [
   "matching.functions.ts",
   "interviews.functions.ts",
   "lifecycle.functions.ts",
+  // TODO(phase5): N1 — JD re-import seeds candidates at "sourced" with a bulk
+  // insert; re-point to addApplicationsCore({ entryStage: "sourced" }) and drop
+  // this entry in the same PR (stage-writers.md §11).
+  "jd-import.server.ts",
+  // PERMANENT EXCEPTION (map §11 ruling 13): restore of a merged-away row, not
+  // a transition; exempt from the empty-list target. The identity unmerge
+  // puts back a snapshot application row, stage included.
+  "identity.server.ts",
   // Test fixture (a disposable application row), moved with @ats/ai in Phase 3
   // from scripts/training-data.test.ts — scripts/ is not a scan root, so it
   // only appears here now that it lives under packages/.
@@ -570,6 +578,18 @@ const SET_STAGE = /\.set\(\{[^}]*?\bstage\s*:/;
 /** `insert(applications).values({ ... stage: ...` — an INSERT that sets a stage. */
 const INSERT_APPLICATIONS_WITH_STAGE =
   /insert\(applications\)\s*\.\s*values\(\s*\{[\s\S]{0,400}?\bstage\s*:/;
+/**
+ * `insert(applications).values(rows.map((r) => ({ … stage: …` — a bulk INSERT
+ * whose mapped rows set a stage (map §11 ruling 13: any values expression).
+ */
+const INSERT_APPLICATIONS_MAPPED_STAGE =
+  /insert\(applications\)\s*\.\s*values\(\s*[\w$.]+\.map\([\s\S]{0,300}?\bstage\s*:/;
+/**
+ * `insert(applications).values(row)` / `values(row as …)` — an opaque row
+ * object can carry any stage, so it counts as a writer (ruling 13).
+ */
+const INSERT_APPLICATIONS_OPAQUE_ROW =
+  /insert\(applications\)\s*\.\s*values\(\s*[A-Za-z_$][\w$]*\s*(?:as\b[^)]*)?\)/;
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
@@ -598,6 +618,8 @@ describe("no rogue applications.stage writers", () => {
       const hits = [
         SET_STAGE.test(text) && "set({ stage",
         INSERT_APPLICATIONS_WITH_STAGE.test(text) && "insert(applications).values({ stage",
+        INSERT_APPLICATIONS_MAPPED_STAGE.test(text) && "insert(applications).values(xs.map(… stage",
+        INSERT_APPLICATIONS_OPAQUE_ROW.test(text) && "insert(applications).values(row)",
       ].filter(Boolean) as string[];
       if (!hits.length) continue;
       const rel = path.slice(root.length + 1);
