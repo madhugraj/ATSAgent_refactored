@@ -82,10 +82,10 @@ step "Packing build context (committed tree + companion zip)"
 rm -rf "$WORK/ctx"
 mkdir -p "$WORK/ctx"
 git archive "$SHA" | tar -x -C "$WORK/ctx" 2>/dev/null || fail "cannot archive $SHA — is it committed/pushed?"
-if [ ! -f "$WORK/ctx/public/atsiq-capture.zip" ]; then
+if [ ! -f "$WORK/ctx/apps/web/public/atsiq-capture.zip" ]; then
   echo "  companion zip missing — rebuilding from apps/extension/"
-  mkdir -p "$WORK/ctx/apps/web/public"
-  ( cd apps/extension && zip -qr "$WORK/ctx/apps/web/public/atsiq-capture.zip" manifest.json background.js popup.js popup.html portal-fill.js )
+  scripts/build-extension-zip.sh "$WORK/ctx/apps/web/public/atsiq-capture.zip" >/dev/null \
+    || fail "cannot build the companion zip from apps/extension/."
 fi
 COPYFILE_DISABLE=1 tar --exclude='._*' -czf "$WORK/ctx.tgz" -C "$WORK/ctx" .
 echo "  context: $(du -h "$WORK/ctx.tgz" | cut -f1)"
