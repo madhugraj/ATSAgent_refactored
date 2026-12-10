@@ -115,7 +115,7 @@ export async function careersReplyAddress(
     .where(eq(organizations.id, orgId))
     .limit(1);
   if (org?.careersEmail) return org.careersEmail;
-  const { inboxAddress } = await import("@ats/comms/server");
+  const { inboxAddress } = await import("./inbound.server");
   return inboxAddress(org?.inboxSlug ?? org?.slug ?? null);
 }
 
