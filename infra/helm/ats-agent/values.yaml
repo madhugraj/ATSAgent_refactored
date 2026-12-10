@@ -191,6 +191,7 @@ cronJobs:
       schedule: "*/5 * * * *"
       activeDeadlineSeconds: 190
       curlTimeoutSeconds: 170
+
 # MinIO object storage (templates/minio.yaml, ruling 28). Ported from the
 # hand-applied live objects in ats-agent-prod. Off by default; values-prod.yaml
 # turns it on. Credentials: secret minio.existingSecret (MINIO_ROOT_USER /
