@@ -51,6 +51,62 @@ deploy path is Helm, not `deploy.sh`.
 
 ---
 
+## 0b. Objects cut-over must carry (read-only inventory, 2026-12-10, Dev 3)
+
+Ruling 27. Every listable namespaced object in `ats-agent-prod`, compared by kind and name with
+`helm -n ats-agent-prod get manifest ats-agent` (revision v94). Commands used: `kubectl get <all namespaced
+types> -o json` and `helm get manifest`. Only names, keys and specs were read; no secret values were read,
+and nothing was changed.
+
+The chart renders 13 objects: 3 Deployments, 2 Services, an HPA, a PDB, a ServiceAccount, 2 HTTPRoutes, the
+parser NetworkPolicy, the CNPG `Cluster` `ats-agent-db`, and a Certificate in `envoy-gateway-system`.
+Everything below exists in the namespace **outside the release**.
+
+### A. Must carry: workloads and state the chart does not create
+
+| Object                                                                                                       | What it is                                                                                                                               | How it gets carried                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| CronJob `ats-agent-agent-tick`, `-cv-processing`, `-process-email-outbox`, `-inbox-sync`                     | Live `infra/k8s/cronjobs.yaml`, applied with `kubectl`                                                                                   | PR #108 (chart templates). At cut-over, adopt them into Helm or delete them, or `helm upgrade` fails                  |
+| **Deployment `ats-agent-minio`** (1 replica, `pgsty/minio:RELEASE.2026-08-04T00-00-00Z`, created 2026-11-27) | S3-compatible object store. `ats-agent-env` has `S3_ENDPOINT` / `S3_BUCKET` / `S3_*` keys pointing at it                                 | **Not in the chart and not in any PR.** Decision needed: template it, or keep it outside the chart and record it here |
+| **Service `ats-agent-minio`** (ClusterIP :9000)                                                              | MinIO endpoint                                                                                                                           | Same as above                                                                                                         |
+| **PVC `ats-agent-minio`** (20Gi, `standard-rwo`, Bound)                                                      | **The stored objects themselves.** No backup is known                                                                                    | Must never be deleted at cut-over. If MinIO moves into the chart, adopt the existing PVC; do not recreate it          |
+| **CronJob `backfill-role-closed`** + ConfigMap `backfill-role-closed` (`backfill.sql`, 1198 B)               | `postgres:16-alpine` running SQL against the DB. Schedule `15 20 10 12 *` is **once a year, 10 Dec 20:15 UTC (today)**. It has never run | Looks like a one-off data backfill. Owner to confirm; delete it after it runs rather than port it                     |
+
+### B. Must exist before the chart deploys (created by hand, referenced by the chart)
+
+| Secret               | Keys (names only)                                                                                                                    | Used by                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `ats-agent-env`      | 34 keys, including `CRON_SECRET`, `DATABASE_URL`, `S3_*`, `SESSION_SECRET`, `SECRET_ENCRYPTION_KEY`, `MICROSOFT_OAUTH_*`, `VERTEX_*` | app `envFrom`, migrate Job, CronJobs                                     |
+| `ats-agent-parser`   | `PARSER_TOKEN`                                                                                                                       | parser and app                                                           |
+| `ats-agent-voice`    | `SIP_*` (5)                                                                                                                          | voice worker                                                             |
+| `ats-agent-db-owner` | `username`, `password`                                                                                                               | CNPG `Cluster` bootstrap (password must equal the one in `DATABASE_URL`) |
+| `ats-agent-minio`    | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`                                                                                             | MinIO                                                                    |
+
+Cut-over keeps the same namespace, so these carry over automatically. They must **not** be deleted or
+recreated, and they are not in Git.
+
+### C. Created by controllers; nothing to carry
+
+- **CNPG operator** (owner `Cluster/ats-agent-db`): PVCs `ats-agent-db-1` and `-2` (the database volumes),
+  Services `ats-agent-db-{r,ro,rw}`, PDB `ats-agent-db-primary`, Role, RoleBinding and ServiceAccount
+  `ats-agent-db`, Secrets `ats-agent-db-{ca,replication,server}`, ConfigMap `cnpg-default-monitoring`.
+- **Kubernetes:** ServiceAccount `default`, ConfigMap `kube-root-ca.crt`, ReplicaSets, Pods, CiliumEndpoints.
+- **Trivy operator** reports (ConfigAuditReport, ExposedSecretReport, SbomReport, VulnerabilityReport,
+  RbacAssessmentReport), one per workload.
+- **Helm** release Secrets `sh.helm.release.v1.ats-agent.v85` to `v94` (history; keep them for `helm rollback`).
+
+### D. Leftovers (safe to leave; optional cleanup)
+
+40 finished Jobs: 19 `build-app-*`, 13 `build-migrate-*` and 3 `kaniko-*` (in-cluster image builds), plus
+`ats-agent-migrate` and the four CronJob runs.
+
+### Actions for cut-over
+
+1. Land #108, then adopt the four CronJobs into the release, or delete them just before the first upgrade.
+2. Product owner / reviewer decision on **MinIO**: chart it, adopting the existing PVC, or keep it outside the chart and recorded. Either way, its PVC needs a backup plan, like the database (#66).
+3. Confirm `backfill-role-closed` ran on 2026-12-10, then delete it and its ConfigMap (live owner).
+4. Pre-flight: check that the 5 secrets in B exist with these key names.
+
 ## 1. What production runs
 
 |                            |                                                                                                                                                                                                                             |
