@@ -1,0 +1,97 @@
+{{- if .Values.bootProof.enabled }}
+{{- $digest := required "bootProof.imageDigest is required (sha256:… of the image being rolled; scripts/deploy-helm.sh resolves it)" .Values.bootProof.imageDigest }}
+{{- if not (hasPrefix "sha256:" $digest) }}{{ fail "bootProof.imageDigest must start with sha256:" }}{{ end }}
+# Image boot proof as a pre-install/pre-upgrade hook (Phase 8 plan #81, PR C).
+# Before Helm changes any Deployment, a throwaway Job of the EXACT image
+# (pinned by digest) boots the web server, the parser worker and the voice
+# worker with throwaway env; if any fails, the upgrade aborts and nothing is
+# rolled. Hardening (reviewer, #81 §5): no secrets, no SA token, deny-all
+# NetworkPolicy, resource limits, deadline, TTL. The proof script is
+# files/image-boot-proof.mjs, a CI-checked copy of scripts/image-boot-proof.mjs.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "atsagent.fullname" . }}-boot-proof
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "atsagent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: boot-proof
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+data:
+  image-boot-proof.mjs: |
+{{ .Files.Get "files/image-boot-proof.mjs" | indent 4 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "atsagent.fullname" . }}-boot-proof-deny-all
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "atsagent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: boot-proof
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: boot-proof
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress: [] # the proof only talks to 127.0.0.1 inside its own pod
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "atsagent.fullname" . }}-boot-proof
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "atsagent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: boot-proof
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ .Values.bootProof.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ .Values.bootProof.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: boot-proof
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: boot-proof
+          image: "{{ .Values.image.repository }}@{{ $digest }}"
+          imagePullPolicy: IfNotPresent
+          command: ["node", "/proof/image-boot-proof.mjs"]
+          env:
+            - { name: APP_ROOT, value: /app }
+            - { name: BOOT_PROOF_TIMEOUT_MS, value: {{ .Values.bootProof.bootTimeoutMs | quote }} }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          resources:
+            {{- toYaml .Values.bootProof.resources | nindent 12 }}
+          volumeMounts:
+            - { name: proof, mountPath: /proof, readOnly: true }
+      volumes:
+        - name: proof
+          configMap:
+            name: {{ include "atsagent.fullname" . }}-boot-proof
+{{- end }}
