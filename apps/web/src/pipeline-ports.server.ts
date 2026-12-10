@@ -11,6 +11,6 @@ import { registerAppAgentPort } from "./agent-port.server";
 
 registerAppAgentPort();
 registerScreeningKitPort(async (input) => {
-  const { prepareScreeningKitForPairing } = await import("./lib/screening.functions");
+  const { prepareScreeningKitForPairing } = await import("./lib/screening-kit.server");
   return prepareScreeningKitForPairing(input);
 });

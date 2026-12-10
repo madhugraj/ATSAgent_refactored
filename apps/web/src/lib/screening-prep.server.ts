@@ -29,7 +29,7 @@ import {
   type ScreeningPrepStatus,
 } from "@db/schema";
 import { mapWithConcurrency } from "./matching.server";
-import { prepareScreeningKitForPairing } from "./screening.functions";
+import { prepareScreeningKitForPairing } from "./screening-kit.server";
 
 const MAX_ATTEMPTS = 3;
 const CONCURRENCY = 2;
