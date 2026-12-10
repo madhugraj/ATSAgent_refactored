@@ -35,3 +35,8 @@ voiceWorker:
   enabled: true
   resources:
     requests: { cpu: 1, memory: 1Gi }
+
+# MinIO: the live ats-agent-minio Deployment/Service/PVC (20Gi, standard-rwo).
+# Cut-over ADOPTS the existing objects (never recreate: the PVC is the data).
+minio:
+  enabled: true
