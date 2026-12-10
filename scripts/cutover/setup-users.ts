@@ -4,7 +4,7 @@
  * ("a" and "b"), so the flow walk and the comparison can sign in without anyone's
  * real account. Emails are @example.test, which the mailer skips.
  *
- *   DATABASE_URL=postgres:///atsagent_cutover_test?host=/tmp/cutover-pg16 \
+ *   DATABASE_URL=postgres:///atsagent_cutover_test PGHOST=/tmp/cutover-pg16 \
  *   CUTOVER_PASSWORD='…' bun scripts/cutover/setup-users.ts
  *
  * Refuses unless the DB is local AND named atsagent_cutover_test. Prints org ids
@@ -13,17 +13,25 @@
  */
 import { and, desc, eq, sql as dsql } from "drizzle-orm";
 
+// postgres.js takes the URL's hostname before PGHOST and ignores ?host=, so the copy
+// is reached ONLY as DATABASE_URL=postgres:///atsagent_cutover_test + PGHOST=/tmp/….
 const url = new URL(process.env["DATABASE_URL"] ?? "postgres://invalid");
-const host = url.searchParams.get("host") ?? url.hostname;
 const dbName = url.pathname.replace(/^\//, "");
-if (!(host.startsWith("/tmp/") || ["127.0.0.1", "localhost", "::1"].includes(host)))
-  throw new Error("Refusing: DATABASE_URL is not local");
+if (url.hostname !== "" || !(process.env["PGHOST"] ?? "").startsWith("/tmp/"))
+  throw new Error(
+    "Refusing: use DATABASE_URL=postgres:///atsagent_cutover_test with PGHOST=/tmp/…",
+  );
 if (dbName !== "atsagent_cutover_test")
   throw new Error("Refusing: only the atsagent_cutover_test database");
 const password = process.env["CUTOVER_PASSWORD"] ?? "";
 if (password.length < 12) throw new Error("Set CUTOVER_PASSWORD (12+ characters)");
 
 const { db, sql } = await import("../../apps/web/src/server/db");
+{
+  const [w] = await sql`select current_database() as db, inet_server_port() as port`;
+  if (w?.["db"] !== "atsagent_cutover_test" || w?.["port"] !== null)
+    throw new Error("Refusing: connected to something other than the socket-only copy");
+}
 const { hashPassword } = await import("../../apps/web/src/server/password");
 const { candidates, orgMembers, userRoles, users } = await import("../../apps/web/drizzle/schema");
 

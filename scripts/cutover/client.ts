@@ -7,14 +7,15 @@
  *   .output/server/server-fn-names.json ({ hash: "module.fn" }); pass it per app.
  * - CSRF: every call sends `Sec-Fetch-Site: same-origin` and NO Origin header
  *   (port 9001 is not in the app's origin allow-list; see platform-http pipeline).
- * - Payload and response are seroval JSON (`toJSONAsync` / `fromJSON`), as the
+ * - Payload and response are seroval JSON (`toJSONAsync` / `fromCrossJSON`), as the
  *   framework's own fetcher does. We ask for application/json, not framed.
  * - Rate limit: 60 requests/min per IP and path, so callers pace themselves.
  *
  * Local only: refuses any base URL that is not localhost.
  */
 import { readFileSync } from "node:fs";
-import { fromJSON, toJSONAsync } from "seroval";
+import { defaultSerovalPlugins } from "@tanstack/router-core/ssr/client";
+import { fromCrossJSON, toJSONAsync } from "seroval";
 
 export type App = { name: string; base: string; fnByName: Map<string, string> };
 
@@ -67,7 +68,10 @@ export class Session {
   ): Promise<{ status: number; value?: T; error?: string }> {
     const id = this.app.fnByName.get(name);
     if (!id) return { status: 0, error: `unknown server fn ${name}` };
-    const payload = data === undefined ? undefined : JSON.stringify(await toJSONAsync({ data }));
+    const payload =
+      data === undefined
+        ? undefined
+        : JSON.stringify(await toJSONAsync({ data }, { plugins: defaultSerovalPlugins }));
     const call = async (m: "GET" | "POST") => {
       let url = `${this.app.base}/_serverFn/${id}`;
       const headers: Record<string, string> = {
@@ -90,8 +94,16 @@ export class Session {
     if (!r.ok) return { status: r.status, error: summarise(text) };
     try {
       const json = JSON.parse(text);
-      const value = r.headers.get("x-tss-serialized") ? fromJSON(json) : json;
-      return { status: r.status, value: value as T };
+      const value = r.headers.get("x-tss-serialized")
+        ? fromCrossJSON(json, { plugins: defaultSerovalPlugins, refs: new Map() })
+        : json;
+      // The framework wraps every reply as { result } or { error } (errors arrive as 200).
+      if (value && typeof value === "object" && "error" in value) {
+        const e = (value as { error: unknown }).error;
+        return { status: r.status, error: e instanceof Error ? e.message.slice(0, 80) : "error" };
+      }
+      const out = value && typeof value === "object" && "result" in value ? value.result : value;
+      return { status: r.status, value: out as T };
     } catch {
       return { status: r.status, error: "unparseable response" };
     }

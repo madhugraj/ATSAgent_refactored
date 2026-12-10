@@ -8,7 +8,7 @@
  *
  *   APP_URL=http://localhost:9001 FN_NAMES=apps/web/.output/server/server-fn-names.json \
  *   CUTOVER_PASSWORD=… CRON_SECRET=… INBOUND_EMAIL_SECRET=… \
- *   DATABASE_URL=postgres:///atsagent_cutover_test?host=/tmp/cutover-pg16 \
+ *   CUTOVER_PG_SOCKET_DIR=/tmp/cutover-pg16 \
  *   [AI_STUB=1] bun scripts/cutover/e2e-flows.ts
  *
  * AI: the app has no AI test mode, and the plan forbids real AI calls on prod data.
@@ -28,13 +28,27 @@ const env = (k: string) => {
   if (!v) throw new Error(`set ${k}`);
   return v;
 };
-const dbUrl = env("DATABASE_URL");
-if (!dbUrl.includes("atsagent_cutover_test"))
-  throw new Error("Refusing: not atsagent_cutover_test");
+// Socket only: the copy lives on a temporary PG16 with listen_addresses='' (plan §0.2).
+// A URL with a host would silently go over TCP to whatever listens on 5432.
+const socketDir = env("CUTOVER_PG_SOCKET_DIR");
+if (!socketDir.startsWith("/tmp/"))
+  throw new Error("Refusing: CUTOVER_PG_SOCKET_DIR must be under /tmp");
 const app = loadApp("refactored", env("APP_URL"), env("FN_NAMES"));
 const password = env("CUTOVER_PASSWORD");
 const AI = process.env["AI_STUB"] === "1";
-const db = new SQL(dbUrl);
+const db = new SQL({
+  path: `${socketDir}/.s.PGSQL.5432`,
+  database: "atsagent_cutover_test",
+  username: "postgres",
+});
+{
+  const [where] = await db.unsafe(
+    "select current_database() as db, inet_server_port() as port, current_setting('data_directory') as dir",
+  );
+  const w = where as { db: string; port: number | null; dir: string };
+  if (w.db !== "atsagent_cutover_test" || w.port !== null || w.dir !== socketDir)
+    throw new Error("Refusing: not the socket-only cut-over copy");
+}
 const pacer = new Pacer();
 
 type R = "PASS" | "FAIL" | "SKIP";
@@ -271,6 +285,8 @@ if (applicationId) {
 // 9. Mailbox inbound: a fixture CV mail through the inbound route.
 {
   const before = await count(`select count(*)::int as n from inbox_messages`);
+  const [slugRow] =
+    await db`select inbox_slug from organizations o join org_members m on m.org_id = o.id where m.email = 'cutover-recruiter-a@example.test' and o.inbox_slug is not null limit 1`;
   const r = await recruiter.http("/api/public/inbound-email", {
     method: "POST",
     headers: {
@@ -278,7 +294,7 @@ if (applicationId) {
       authorization: `Bearer ${env("INBOUND_EMAIL_SECRET")}`,
     },
     body: JSON.stringify({
-      to: "careers@example.test",
+      to: `${slugRow?.inbox_slug ?? "no-slug"}@inbound.example.test`,
       from: "cutover-sender@example.test",
       subject: "Application: Cutover Test",
       text: "Please find my CV attached.",
