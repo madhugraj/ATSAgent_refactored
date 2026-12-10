@@ -195,7 +195,7 @@ test("boot registers voice's scheduling-call port; slot offers fall back to e-ma
     joinPath(import.meta.dir, "../apps/web/src/lib/slot-offers.server.ts"),
   ).text();
   expect(src).toContain('throw new Error("scheduling call port not registered")');
-  expect(src).toContain('log.error("interviews.scheduling_call_port_unregistered"');
+  expect(src).toContain('log.error("kernel.scheduling_call_port_unregistered"');
   expect(src).not.toContain("server/voice/");
 });
 

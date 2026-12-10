@@ -304,7 +304,7 @@ export async function contactCandidate(
     const requestSchedulingCall = schedulingCallPort();
     if (!requestSchedulingCall) {
       // A wiring bug, not a refusal: say so loudly before the e-mail fallback.
-      log.error("interviews.scheduling_call_port_unregistered", {
+      log.error("kernel.scheduling_call_port_unregistered", {
         org_id: orgId,
         offer_id: offerId,
       });
