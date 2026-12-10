@@ -17,7 +17,7 @@ import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { applications, candidates, interviewSlotOffers, screeningCalls } from "@db/schema";
 import { writeAudit } from "../audit";
 import { db } from "../db";
-import { dialNumber } from "./phone";
+import { dialNumber } from "@ats/std/shared";
 import { nextWindowStart } from "./schedule";
 import { phoneScreeningPolicyOf, phoneScreeningReadiness } from "./settings.server";
 
