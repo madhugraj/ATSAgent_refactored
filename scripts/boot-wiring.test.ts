@@ -267,6 +267,19 @@ test("boot registers @ats/pipeline's ports; an unregistered port fails safe", as
   expect(typeof agentPort()?.cancelStale).toBe("function");
   // G1: interviews closes a decided round's agent requests through the port.
   expect(typeof agentPort()?.closeRoundRequests).toBe("function");
+  // G2: the labour-policy check starts its run through agentPort().enqueue,
+  // whose implementation registers the built-in agents first.
+  expect(typeof agentPort()?.enqueue).toBe("function");
+  const lp = await Bun.file(
+    joinPath(import.meta.dir, "../apps/web/src/lib/labour-policy.server.ts"),
+  ).text();
+  expect(lp).not.toContain("server/agents/runtime.server");
+  expect(lp).not.toContain("ensureAgentsRegistered");
+  expect(lp).toContain('log.error("kernel.agent_port_unregistered"');
+  const ap = await Bun.file(
+    joinPath(import.meta.dir, "../apps/web/src/agent-port.server.ts"),
+  ).text();
+  expect(ap).toMatch(/enqueue: async[\s\S]*ensureAgentsRegistered\(\);[\s\S]*startRun\(input\)/);
   expect(typeof screeningKitPort()).toBe("function");
   // Unregistered (a process without boot.ts or pipeline-ports.server): each
   // call site throws inside its own try/catch and logs, so the stage move or

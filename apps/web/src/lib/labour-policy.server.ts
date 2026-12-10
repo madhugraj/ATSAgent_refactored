@@ -27,6 +27,8 @@ import {
 } from "../../drizzle/schema";
 import { db } from "../server/db";
 import { writeAudit } from "../server/audit";
+import { agentPort } from "@ats/kernel/server";
+import { log } from "@ats/observability/server";
 
 export type PolicyActor = { orgId: string; userId: string; memberEmail: string };
 
@@ -907,11 +909,17 @@ export async function checkNowCore(actor: PolicyActor): Promise<{ runId: string 
     .where(and(eq(policySources.orgId, actor.orgId), eq(policySources.active, true)))
     .limit(1);
   if (!active) throw new Error("Add at least one active source first.");
-  // Started from a page: the agents may not be registered in this process yet.
-  const { ensureAgentsRegistered } = await import("../server/agents");
-  ensureAgentsRegistered();
-  const { startRun } = await import("../server/agents/runtime.server");
-  const run = await startRun({
+  // The run starts through the kernel agent port (Phase 6 gap G2: offers never
+  // imports the agents runtime). The port's implementation registers the
+  // built-in agents first (started from a page, they may not be registered in
+  // this process yet). Unregistered: refused loudly, since a check the HR head
+  // asked for must never silently not start.
+  const port = agentPort();
+  if (!port) {
+    log.error("kernel.agent_port_unregistered", { org_id: actor.orgId, agent: "labour_policy" });
+    throw new Error("The agent runtime is not available — the policy check was not started.");
+  }
+  const run = await port.enqueue({
     orgId: actor.orgId,
     agentType: "labour_policy",
     principalUserId: actor.userId,
