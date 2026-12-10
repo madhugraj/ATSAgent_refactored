@@ -175,12 +175,12 @@ const SYNC_60C03B7 = {
     "candidate_terms",
     "candidate_term_runs",
     "candidate_concepts",
-  ],
-  matching: [
-    // per-entity match tables stay with matching (ruling 33); the writer of
-    // candidate_competencies* is candidates/competencies.server → matching
+    // writer competencies.server is candidates too (ruling 33, revised)
     "candidate_competencies",
     "candidate_competency_runs",
+  ],
+  matching: [
+    // per-entity match tables stay with matching (ruling 33)
     "profile_match_scores",
     "profile_match_runs",
   ],

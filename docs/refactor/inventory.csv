@@ -584,7 +584,7 @@ src/server/boards/registry.ts,distribution,server,moved,packages/distribution/sr
 src/server/boards/types.ts,distribution,server,moved,packages/distribution/src/server/boards/types.ts
 src/server/candidates/archive-import.server.ts,candidates,server,planned,apps/web/src/server/candidates/archive-import.server.ts
 src/server/candidates/candidate-profiles.server.ts,candidates,server,planned,apps/web/src/server/candidates/candidate-profiles.server.ts
-src/server/candidates/competencies.server.ts,matching,server,planned,apps/web/src/server/candidates/competencies.server.ts
+src/server/candidates/competencies.server.ts,candidates,server,planned,apps/web/src/server/candidates/competencies.server.ts
 src/server/candidates/concept-index.server.ts,candidates,server,planned,apps/web/src/server/candidates/concept-index.server.ts
 src/server/candidates/cv-facts.server.ts,candidates,server,planned,apps/web/src/server/candidates/cv-facts.server.ts
 src/server/candidates/cv-language.server.ts,candidates,server,planned,apps/web/src/server/candidates/cv-language.server.ts

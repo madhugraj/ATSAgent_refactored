@@ -156,12 +156,9 @@ export const RULES = [
   ],
   [
     "candidates",
-    /^src\/lib\/pool-(contact|list|table)|^src\/server\/candidates\/(archive-import|candidate-profiles|concept-index|cv-facts|cv-language|identity|language-levels|pool-skill-search|versions)/,
+    /^src\/lib\/pool-(contact|list|table)|^src\/server\/candidates\/(archive-import|candidate-profiles|competencies|concept-index|cv-facts|cv-language|identity|language-levels|pool-skill-search|versions)/,
   ],
-  [
-    "matching",
-    /^src\/server\/thesaurus\/recall|^src\/server\/candidates\/(competencies|profile-match)/,
-  ],
+  ["matching", /^src\/server\/thesaurus\/recall|^src\/server\/candidates\/profile-match/],
   ["analytics", /^src\/server\/(insights|insight-window|ontology\/)/],
   ["voice", /^src\/lib\/voice-quality/],
 ];
