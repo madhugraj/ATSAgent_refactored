@@ -10,6 +10,6 @@
 import { registerLabourRulesPort } from "@ats/kernel/server";
 
 registerLabourRulesPort(async (orgId) => {
-  const { approvedRuleLines } = await import("./labour-policy.server");
+  const { approvedRuleLines } = await import("@ats/offers/server");
   return approvedRuleLines(orgId);
 });
