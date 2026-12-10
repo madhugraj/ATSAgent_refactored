@@ -30,6 +30,8 @@ import "./pipeline-ports.server";
 import "./lib/desk-roles.server";
 // Approved labour rules for @ats/org's organisation context (V3).
 import "./lib/labour-rules-port.server";
+// Production phone-screen grader prompt for @ats/ai's model safety check (V4).
+import "./lib/screening-prompt-port.server";
 import { afterSubjectsDeleted, cancelRun } from "./server/agents/runtime.server";
 
 // Load-once assertion for the platform packages (map §5 rule 10): importing

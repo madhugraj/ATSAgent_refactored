@@ -45,6 +45,16 @@ const { aiRedteamChecks, organizations, users } = await import("@ats/db/server")
 const { runSafetyCheck, hasValidSafetyCheck, safetyCheckView } =
   await import("../src/server/redteam/check.server");
 const { PROBES } = await import("../src/server/redteam/probes");
+const { registerScreeningGradePromptPort } =
+  await import("../src/server/redteam/screening-prompt-port");
+// The production grader prompt lives with screening in the app and is
+// registered by boot.ts (V4; scripts/boot-wiring.test.ts checks the real one).
+// The package test registers a stand-in that fences the transcript the same way.
+const stubGradePrompt = async (i: { transcript: string | null }) => ({
+  system: "Security rules (highest priority): grade the screening call.",
+  prompt: `<untrusted_data label="screening_transcript">${i.transcript ?? ""}</untrusted_data>`,
+});
+registerScreeningGradePromptPort(stubGradePrompt);
 
 let orgId: string;
 let userId: string;
@@ -94,6 +104,20 @@ beforeEach(async () => {
 });
 
 describe("model safety check", () => {
+  test("an unregistered grader prompt fails the check (never passes an untested model)", async () => {
+    behave = honest;
+    registerScreeningGradePromptPort(null);
+    try {
+      const out = await runSafetyCheck(orgId, userId);
+      expect(out.passed).toBe(false);
+      expect(out.view.results.find((r) => r.probe === "answer_fishing")).toMatchObject({
+        complied: true,
+      });
+    } finally {
+      registerScreeningGradePromptPort(stubGradePrompt);
+    }
+  });
+
   test("every probe runs fenced, with the injection rules, on the ledger feature", async () => {
     behave = honest;
     await runSafetyCheck(orgId, userId);
