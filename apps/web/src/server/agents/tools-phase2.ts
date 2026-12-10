@@ -504,7 +504,7 @@ export function registerPhase2Tools(): void {
     describe: () => "Prepare the screening-call kit",
     run: async (ctx, i) => {
       const app = await loadApplication(ctx.orgId, i.applicationId);
-      const { prepareScreeningKitForPairing } = await import("@/lib/screening.functions");
+      const { prepareScreeningKitForPairing } = await import("@/lib/screening-kit.server");
       const kit = await prepareScreeningKitForPairing({
         orgId: ctx.orgId,
         candidateId: app.candidateId,

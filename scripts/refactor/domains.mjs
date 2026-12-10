@@ -20,6 +20,15 @@
 // src/server.ts, start.ts          -> apps/web composition root
 // --------------------------------------------------------------------------
 
+/**
+ * Single files placed by the map itself. They win over every prefix rule below
+ * (PR #121 review: the `cv-` prefix rule was overriding map §4's
+ * "cv-intake (client helper → web)").
+ */
+export const EXPLICIT = {
+  "src/lib/cv-intake.ts": "web/client", // map §4: client helper → web
+};
+
 export const RULES = [
   // ---- APP composition roots and web-only code --------------------------
   ["web/src", /^src\/(components|routes|hooks|router|start|styles|routeTree|assets|stubs|types)/],
@@ -28,6 +37,12 @@ export const RULES = [
   ["web/entry", /^src\/(server\.ts|start\.ts|router\.tsx)$/],
   ["app/voice-worker", /^src\/server\/voice\/worker\.ts$/],
   ["app/parser-worker", /^src\/server\/parser\/(worker|sandbox)/],
+  // Ruling 31: the 9b matching shadow stays app-side until Phase 8 (dies at
+  // the 9c switch-over); internal-ai is the /api/internal/ai route support.
+  ["web/shadow-9b", /^src\/server\/matching\/shadow\.ts$/],
+  ["web/internal-route", /^src\/server\/internal-ai\.server\.ts$/],
+  // Ruling 32: a UI helper for three routes, stays in the app.
+  ["web/client", /^src\/lib\/shortlist\.ts$/],
 
   // ---- L0: foundation ---------------------------------------------------
   ["db", /^drizzle\/|^src\/server\/db\.ts$|^src\/lib\/database\.types/],
@@ -88,7 +103,7 @@ export const RULES = [
   ["pipeline", /^src\/lib\/(lifecycle|pipeline\.server|stage-events|assessment-timeline)/],
   [
     "matching",
-    /^src\/lib\/(matching|screening|autoscore|bias|shortlist|verification|expert-brief|weight-advice|screening-coverage|logistics)/,
+    /^src\/lib\/(matching|screening|autoscore|bias|verification|expert-brief|weight-advice|screening-coverage|logistics|shortlist-eval|career\.ts$)/,
   ],
   [
     "interviews",
@@ -111,15 +126,50 @@ export const RULES = [
     /^src\/server\/(desk|copilot\/|hiring-sla)|^src\/server\/desk\.server\.ts|^src\/lib\/(hiring-desk|desk-view|copilot|user-manual|manual-export|org-desk|hiring-oversight|demand-outlook|pool-coverage)/,
   ],
   ["voice", /^src\/server\/voice\/|^src\/lib\/(screening-calls|phone-screening|call-reviews)/],
-  ["analytics", /^src\/lib\/(roi|ontology\.|career|hr-performance|bias-report|reports)/],
+  ["analytics", /^src\/lib\/(roi|ontology\.|hr-performance|bias-report|reports)/],
   ["workspace", /^src\/lib\/(notifications|nudges)|^src\/lib\/platform/],
 
   // ---- catch-alls (must shrink to zero; inventory fails otherwise) ------
   ["org", /^src\/server\/org-|^src\/lib\/integrations/],
   ["std", /^src\/lib\/(interview-with|meeting-ref|career-ladder)/],
+
+  // ---- files new in live by SOURCE_SHA 60c03b7 that no rule matched (54 at
+  // the inventory refresh, 2026-12-10). PROPOSED for the reviewer: moved files
+  // follow their current home; the rest follow the owner of the tables they
+  // write (rulings 17, 24) or their single purpose. --------------------------
+  [
+    "ai",
+    /^src\/lib\/(ai-field-guard|ai-timeouts|sanitize-untrusted)|^src\/server\/ai-(field-issues|priority)/,
+  ],
+  ["kernel", /^src\/lib\/capabilities/], // ruling 16: capabilities → kernel
+  ["desk", /^src\/lib\/desk-roles\.server/], // app-side implementation of the desk-roles port (ruling 12)
+  ["std", /^src\/lib\/(batch-loader|docx-layout|experience-years)/],
+  ["web/src", /^src\/lib\/(home-prefetch|query-client|route-guard|search-query)/],
+  ["platform-http", /^src\/server\/compress/],
+  ["auth", /^src\/server\/password-lock/],
+  [
+    "requisitions",
+    /^src\/lib\/(jd-docx|jd-file|jd-import|jd-pdf|jd-quality|jd-requirements|scoring-template)/,
+  ],
+  [
+    // Ruling 33: the shared vocabulary (thesaurus core + concept index) is a
+    // new L2 package, @ats/knowledge. org-ontology (org, L2) imports
+    // thesaurus.server, so any L3 home would be an upward import. concept-index
+    // stays in candidates (it writes candidate_terms); only its labelMatcher /
+    // labelTokens move to knowledge, in Dev 2's move PR.
+    "knowledge",
+    /^src\/lib\/(thesaurus-|term-norm)|^src\/server\/thesaurus\/(thesaurus|packs|verify|meaning|semantic-search)\.server/,
+  ],
+  [
+    "candidates",
+    /^src\/lib\/pool-(contact|list|table)|^src\/server\/candidates\/(archive-import|candidate-profiles|competencies|concept-index|cv-facts|cv-language|identity|language-levels|pool-skill-search|versions)/,
+  ],
+  ["matching", /^src\/server\/thesaurus\/recall|^src\/server\/candidates\/profile-match/],
+  ["analytics", /^src\/server\/(insights|insight-window|ontology\/)/],
+  ["voice", /^src\/lib\/voice-quality/],
 ];
 
-export const domainOf = (f) => (RULES.find(([, r]) => r.test(f)) || ["UNMAPPED"])[0];
+export const domainOf = (f) => EXPLICIT[f] ?? (RULES.find(([, r]) => r.test(f)) || ["UNMAPPED"])[0];
 
 /**
  * Entry point per file: shared (browser-safe), server (server-only), web
@@ -129,6 +179,7 @@ export const domainOf = (f) => (RULES.find(([, r]) => r.test(f)) || ["UNMAPPED"]
  * node:/db/server-only (checked by inventory.mjs, refined per package).
  */
 export const entryOf = (f) => {
+  if (/^web\//.test(domainOf(f))) return "web"; // web-app code has no package entry
   if (/\.functions\.ts$/.test(f)) return "web";
   if (/^src\/(components|routes|hooks|router|styles|assets)/.test(f)) return "web";
   if (/^src\/(server\.ts|start\.ts)$/.test(f)) return "web";
