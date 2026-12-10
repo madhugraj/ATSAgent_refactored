@@ -265,6 +265,17 @@
         "@types/bun": "^1.3.14",
       },
     },
+    "packages/knowledge": {
+      "name": "@ats/knowledge",
+      "dependencies": {
+        "@ats/db": "workspace:*",
+        "@ats/kernel": "workspace:*",
+        "@ats/std": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.3.14",
+      },
+    },
     "packages/legal": {
       "name": "@ats/legal",
       "dependencies": {
@@ -443,6 +454,8 @@
     "@ats/interviews": ["@ats/interviews@workspace:packages/interviews"],
 
     "@ats/kernel": ["@ats/kernel@workspace:packages/kernel"],
+
+    "@ats/knowledge": ["@ats/knowledge@workspace:packages/knowledge"],
 
     "@ats/legal": ["@ats/legal@workspace:packages/legal"],
 
