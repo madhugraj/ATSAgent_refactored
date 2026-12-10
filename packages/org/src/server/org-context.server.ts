@@ -30,6 +30,7 @@ import {
 import { looksLikeInjection } from "@ats/ai/server";
 import { INJECTION_RULES, aiJson, untrusted, type AiDoc } from "@ats/ai/server";
 import { assertRole } from "@ats/auth/server";
+import { labourRulesPort } from "@ats/kernel/server";
 import { safeFetchText } from "@ats/security/server";
 import { putObject, deleteObject, safeFileName, contentTypeFor } from "@ats/storage/server";
 import {
@@ -143,14 +144,9 @@ export async function orgContextFor(input: {
       )[0]
     : undefined;
   // Labour and hiring rules the HR head approved (docs/labour-policy-agent-plan.md):
-  // every agent works within them, profile or not. Interim app import (like
-  // the L1 packages' interim paths): the labour-policy module moves to the
-  // offers package in Phase 6 — @/ resolves through the package tsconfig.
-  const {
-    approvedRuleLines,
-  } = // SHIM(upward): resolve in Phase 6 (offers)
-    await import("@/lib/labour-policy.server");
-  const labourRules = await approvedRuleLines(input.orgId);
+  // every agent works within them, profile or not. The labour-policy module
+  // owns them; the app registers it on the kernel labour-rules port (V3).
+  const labourRules = await labourRulesPort()(input.orgId);
   if (!version) {
     const blocks = labourRules.length
       ? `${NO_PROFILE_LINE}\n\nRules:\n${labourRules.map((l) => `- ${l.replace(/^• /, "")}`).join("\n")}`

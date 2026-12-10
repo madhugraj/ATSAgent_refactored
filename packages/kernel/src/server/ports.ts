@@ -220,3 +220,35 @@ export function registerScreeningKitPort(port: ScreeningKitPort | null): void {
 export function screeningKitPort(): ScreeningKitPort | null {
   return screeningKitImpl;
 }
+
+/**
+ * Labour rules (V3, depcruise-true-count.md; map §11 ruling 20): the approved
+ * labour and hiring rules every agent reads in the organisation context
+ * (@ats/org orgContextFor). The rules live with the labour-policy agent (the
+ * app today, @ats/offers in Phase 6); @ats/org is L2 and never imports the
+ * app, so the composition roots register the implementation
+ * (apps/web/src/lib/labour-rules-port.server.ts, imported by boot.ts and the
+ * voice worker entry).
+ */
+export type LabourRulesPort = (orgId: string) => Promise<string[]>;
+
+let labourRulesImpl: LabourRulesPort | null = null;
+
+export function registerLabourRulesPort(port: LabourRulesPort | null): void {
+  labourRulesImpl = port;
+}
+
+/**
+ * The registered port. Unregistered FAILS LOUD outside tests: it logs and
+ * throws, so no agent ever runs on an organisation context silently missing
+ * the rules the HR head approved. Under NODE_ENV=test an unwired module sees
+ * no rules.
+ */
+export function labourRulesPort(): LabourRulesPort {
+  if (labourRulesImpl) return labourRulesImpl;
+  if (process.env.NODE_ENV === "test") return async () => [];
+  return async (orgId) => {
+    log.error("kernel.labour_rules_port_unregistered", { org_id: orgId });
+    throw new Error("Labour rules port is not registered (import labour-rules-port.server)");
+  };
+}

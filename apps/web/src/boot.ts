@@ -28,6 +28,8 @@ import "./pipeline-ports.server";
 // Hiring-desk roles for the pipeline (kernel port, map §11 ruling 12); the
 // module registers at load.
 import "./lib/desk-roles.server";
+// Approved labour rules for @ats/org's organisation context (V3).
+import "./lib/labour-rules-port.server";
 import { afterSubjectsDeleted, cancelRun } from "./server/agents/runtime.server";
 
 // Load-once assertion for the platform packages (map §5 rule 10): importing

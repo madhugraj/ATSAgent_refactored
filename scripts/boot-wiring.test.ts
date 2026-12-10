@@ -180,6 +180,35 @@ test("the voice worker entry (no boot.ts) registers both pipeline/intake ports",
   expect(src).toContain('import "../../lib/desk-roles.server";');
   expect(src).toContain('import "../candidates/identity-effects.server";');
   expect(src).toContain('import "../../pipeline-ports.server";');
+  expect(src).toContain('import "../../lib/labour-rules-port.server";');
+});
+
+test("boot registers the labour-rules port; @ats/org reads approved rules through it (V3)", async () => {
+  await import(BOOT_MODULE);
+  const { sql } = await import("../apps/web/src/server/db");
+  const { labourRulesPort } = await import("../packages/kernel/src/server/ports");
+  const stamp = Date.now();
+  const [org] = (await sql`
+      insert into organizations (name, slug, status)
+      values ('Boot labour rules', ${`boot-lr-${stamp}`}, 'active') returning id`) as {
+    id: string;
+  }[];
+  try {
+    await sql`
+      insert into policy_findings (org_id, url, quote, area, summary, rule, status)
+      values (${org!.id}, 'https://www.lavoro.gov.it/x', 'q', 'contracts', 's',
+              'Boot rule text', 'approved')`;
+    // PERMANENT: this assertion guards the test-only [] fallback of
+    // labourRulesPort() (reviewer, #102). Under NODE_ENV=test an unregistered
+    // port returns no rules, so a line here proves boot registered the
+    // labour-policy implementation. Do not remove it while that fallback exists.
+    const lines = await labourRulesPort()(org!.id);
+    expect(lines).toEqual([
+      "• Labour rule (all locations — contracts): Boot rule text (source: www.lavoro.gov.it)",
+    ]);
+  } finally {
+    await sql`delete from organizations where id = ${org!.id}`;
+  }
 });
 
 test("boot registers @ats/pipeline's ports; an unregistered port fails safe", async () => {
