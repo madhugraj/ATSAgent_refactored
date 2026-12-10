@@ -17,6 +17,7 @@ import {
   afterSubjectsDeleted,
   cancelRun,
   cancelStaleRequests,
+  closeRoundRequests,
   startRun,
 } from "./server/agents/runtime.server";
 import { kickAgents } from "./server/agents/orchestrator.server";
@@ -28,6 +29,8 @@ export function registerAppAgentPort(): void {
       cancelStaleRequests(orgId, applicationId, fromStage, toStage),
     afterSubjectsDeleted: (orgId) => afterSubjectsDeleted(orgId),
     kick: (orgId) => kickAgents(orgId),
+    closeRoundRequests: (orgId, applicationId, level) =>
+      closeRoundRequests(orgId, applicationId, level),
   });
   registerOrgRunEffects({ cancelRun: (input) => cancelRun(input) });
 }

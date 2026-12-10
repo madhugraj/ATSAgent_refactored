@@ -7,17 +7,11 @@
  * starts from where the label came from and moves with the background check's
  * evidence (src/server/thesaurus/verify.server.ts).
  */
+import type { CheckSignals } from "@ats/db/server";
 
-export type CheckSignals = {
-  web?: {
-    standard: boolean;
-    category: "skill" | "experience" | "not_searchable";
-    otherMeanings: string[];
-  };
-  pool?: { fullCvs: number; abbrOnlyCvs: number; similarity: number | null };
-  jdMentions?: number;
-  review?: { rated: number; goodRate: number; baseRate: number } | null;
-};
+// CheckSignals moved to @ats/db/server (json-types/thesaurus-check.ts, A1).
+// Type-only: erased at build, so this module stays client-safe.
+export type { CheckSignals } from "@ats/db/server";
 
 export type ConfidenceLabel = {
   trust: string;

@@ -26,6 +26,8 @@ import {
   sourceIntegrations,
 } from "@db/schema";
 import { env } from "@ats/config/server";
+import { schedulingCallPort } from "@ats/kernel/server";
+import { log } from "@ats/observability/server";
 import { writeAudit } from "../server/audit";
 
 export const SLOT_OFFER = {
@@ -297,7 +299,17 @@ export async function contactCandidate(
   let call: { callId: string; dueAt: Date } | null = null;
   let callRefused: string | null = null;
   try {
-    const { requestSchedulingCall } = await import("../server/voice/scheduling-request.server");
+    // Voice places the call through the kernel port (interviews never imports
+    // voice). Unregistered throws here, so the link is e-mailed instead.
+    const requestSchedulingCall = schedulingCallPort();
+    if (!requestSchedulingCall) {
+      // A wiring bug, not a refusal: say so loudly before the e-mail fallback.
+      log.error("kernel.scheduling_call_port_unregistered", {
+        org_id: orgId,
+        offer_id: offerId,
+      });
+      throw new Error("scheduling call port not registered");
+    }
     const r = await requestSchedulingCall({
       orgId,
       applicationId: o.applicationId,

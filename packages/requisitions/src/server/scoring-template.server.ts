@@ -19,64 +19,20 @@ import {
   type LifecycleActor,
 } from "./requisitions.server";
 
-export type ScoringTemplate = {
-  skills: number;
-  experience: number;
-  career: number;
-  impact: number;
-  education: number;
-  social: number;
-  custom: { key: string; label: string; hint: string; weight: number }[];
-};
-
-/** The platform default split (the requisition column defaults). */
-export const PLATFORM_DEFAULT_TEMPLATE: ScoringTemplate = {
-  skills: 40,
-  experience: 15,
-  career: 10,
-  impact: 10,
-  education: 10,
-  social: 15,
-  custom: [],
-};
-
-export async function getScoringTemplate(
-  orgId: string,
-): Promise<{ template: ScoringTemplate; isDefault: boolean }> {
-  const [row] = await db
-    .select({ t: organizations.scoringTemplate })
-    .from(organizations)
-    .where(eq(organizations.id, orgId))
-    .limit(1);
-  return row?.t
-    ? { template: row.t, isDefault: false }
-    : { template: PLATFORM_DEFAULT_TEMPLATE, isDefault: true };
-}
-
-/** Requisition insert columns for the organisation's template (empty when none is set). */
-export async function templateColumns(orgId: string): Promise<
-  Partial<{
-    weightSkills: number;
-    weightExperience: number;
-    weightCareer: number;
-    weightImpact: number;
-    weightEducation: number;
-    weightSocial: number;
-    customWeights: ScoringTemplate["custom"];
-  }>
-> {
-  const { template, isDefault } = await getScoringTemplate(orgId);
-  if (isDefault) return {};
-  return {
-    weightSkills: template.skills,
-    weightExperience: template.experience,
-    weightCareer: template.career,
-    weightImpact: template.impact,
-    weightEducation: template.education,
-    weightSocial: template.social,
-    customWeights: template.custom,
-  };
-}
+// The read side lives in its own module so createRequisition
+// (requisitions.server) can use it without importing this file, which imports
+// requisitions.server back (depcruise-true-count.md, "3 inside one package").
+import {
+  PLATFORM_DEFAULT_TEMPLATE,
+  getScoringTemplate,
+  type ScoringTemplate,
+} from "./scoring-template-read.server";
+export {
+  PLATFORM_DEFAULT_TEMPLATE,
+  getScoringTemplate,
+  templateColumns,
+  type ScoringTemplate,
+} from "./scoring-template-read.server";
 
 /** Key-order-independent form (jsonb does not keep key order). */
 function canonical(t: ScoringTemplate): string {
