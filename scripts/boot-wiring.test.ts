@@ -275,6 +275,7 @@ test("boot registers @ats/pipeline's ports; an unregistered port fails safe", as
   ).text();
   expect(lp).not.toContain("server/agents/runtime.server");
   expect(lp).not.toContain("ensureAgentsRegistered");
+  expect(lp).not.toContain("server/agents/");
   expect(lp).toContain('log.error("kernel.agent_port_unregistered"');
   const ap = await Bun.file(
     joinPath(import.meta.dir, "../apps/web/src/agent-port.server.ts"),

@@ -27,7 +27,7 @@ import {
 } from "../../drizzle/schema";
 import { db } from "../server/db";
 import { writeAudit } from "../server/audit";
-import { agentPort } from "@ats/kernel/server";
+import { agentPort, loadPolicy } from "@ats/kernel/server";
 import { log } from "@ats/observability/server";
 
 export type PolicyActor = { orgId: string; userId: string; memberEmail: string };
@@ -887,7 +887,6 @@ export async function callRulesFor(orgId: string, zoneId: string | null) {
  */
 export async function checkNowCore(actor: PolicyActor): Promise<{ runId: string }> {
   await assertDecider(actor, "start a policy check");
-  const { loadPolicy } = await import("../server/agents/policy");
   if (!(await loadPolicy(actor.orgId, "labour_policy")).enabled)
     throw new Error("The Labour law & policy agent is off — switch it on under Agent settings.");
   const { agentRuns } = await import("../../drizzle/schema");
