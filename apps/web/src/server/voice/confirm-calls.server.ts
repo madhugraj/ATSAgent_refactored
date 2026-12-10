@@ -61,7 +61,7 @@ import {
   panelSystemPrompt,
   type PanelCheckFacts,
 } from "./confirm-call-prompts";
-import { dialNumber } from "./phone";
+import { dialNumber } from "@ats/std/shared";
 import { localNow, nextWindowStart } from "./schedule";
 import { FORMAT, ROUND, spokenWhen } from "./scheduling-brief.server";
 import { phoneScreeningPolicyOf, phoneScreeningReadiness } from "./settings.server";

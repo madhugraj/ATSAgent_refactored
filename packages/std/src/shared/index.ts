@@ -13,3 +13,4 @@ export * from "./map-with-limit";
 export * from "./wall-date";
 export * from "./experience-years";
 export * from "./ai-timeouts";
+export * from "./phone";

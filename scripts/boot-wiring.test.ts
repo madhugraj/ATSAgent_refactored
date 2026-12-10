@@ -180,6 +180,83 @@ test("the voice worker entry (no boot.ts) registers both pipeline/intake ports",
   expect(src).toContain('import "../../lib/desk-roles.server";');
   expect(src).toContain('import "../candidates/identity-effects.server";');
   expect(src).toContain('import "../../pipeline-ports.server";');
+  expect(src).toContain('import "../../lib/labour-rules-port.server";');
+  expect(src).toContain('import "./voice-ports.server";');
+});
+
+test("boot registers voice's scheduling-call port; slot offers fall back to e-mail without it", async () => {
+  await import(BOOT_MODULE);
+  const { schedulingCallPort } = await import("../packages/kernel/src/server/ports");
+  expect(typeof schedulingCallPort()).toBe("function");
+  // Unregistered (a process without boot.ts or voice-ports.server): slot-offers
+  // throws inside contactCandidate's try, so the candidate is e-mailed the link.
+  // Source check — the port cannot be unregistered in-process once boot ran.
+  const src = await Bun.file(
+    joinPath(import.meta.dir, "../apps/web/src/lib/slot-offers.server.ts"),
+  ).text();
+  expect(src).toContain('throw new Error("scheduling call port not registered")');
+  expect(src).toContain('log.error("kernel.scheduling_call_port_unregistered"');
+  expect(src).not.toContain("server/voice/");
+});
+
+test("boot registers the labour-rules port; @ats/org reads approved rules through it (V3)", async () => {
+  await import(BOOT_MODULE);
+  const { sql } = await import("../apps/web/src/server/db");
+  const { labourRulesPort } = await import("../packages/kernel/src/server/ports");
+  const stamp = Date.now();
+  const [org] = (await sql`
+      insert into organizations (name, slug, status)
+      values ('Boot labour rules', ${`boot-lr-${stamp}`}, 'active') returning id`) as {
+    id: string;
+  }[];
+  try {
+    await sql`
+      insert into policy_findings (org_id, url, quote, area, summary, rule, status)
+      values (${org!.id}, 'https://www.lavoro.gov.it/x', 'q', 'contracts', 's',
+              'Boot rule text', 'approved')`;
+    // PERMANENT: this assertion guards the test-only [] fallback of
+    // labourRulesPort() (reviewer, #102). Under NODE_ENV=test an unregistered
+    // port returns no rules, so a line here proves boot registered the
+    // labour-policy implementation. Do not remove it while that fallback exists.
+    const lines = await labourRulesPort()(org!.id);
+    expect(lines).toEqual([
+      "• Labour rule (all locations — contracts): Boot rule text (source: www.lavoro.gov.it)",
+    ]);
+  } finally {
+    await sql`delete from organizations where id = ${org!.id}`;
+  }
+});
+
+test("boot registers the production screening grader prompt for the model safety check (V4)", async () => {
+  await import(BOOT_MODULE);
+  const { screeningGradePromptPort } =
+    await import("../packages/ai/src/server/redteam/screening-prompt-port");
+  const { gradeScreeningPrompt } = await import("../apps/web/src/lib/screening.server");
+  const port = screeningGradePromptPort();
+  expect(typeof port).toBe("function");
+  const input = {
+    orgId: "00000000-0000-0000-0000-000000000000",
+    role: "AI Engineer",
+    jdText: "RAG",
+    mustHave: ["RAG"],
+    candidateName: "the candidate",
+    questions: [
+      {
+        id: "q1",
+        focus: "must_have_skill" as const,
+        question: "Q?",
+        reason: "R",
+        expected_answer: "E",
+        weak_answer: "W",
+        weight: 5,
+      },
+    ],
+    answers: [],
+    transcript: "Interviewer: hello",
+    mode: "spoken" as const,
+  };
+  // Same prompt the check used through the old direct import.
+  expect(await port!(input)).toEqual(gradeScreeningPrompt(input));
 });
 
 test("boot registers @ats/pipeline's ports; an unregistered port fails safe", async () => {
@@ -188,6 +265,8 @@ test("boot registers @ats/pipeline's ports; an unregistered port fails safe", as
   // Registered after boot: stage moves cancel stale agent requests, and the
   // assessment timeline refreshes the screening kit.
   expect(typeof agentPort()?.cancelStale).toBe("function");
+  // G1: interviews closes a decided round's agent requests through the port.
+  expect(typeof agentPort()?.closeRoundRequests).toBe("function");
   expect(typeof screeningKitPort()).toBe("function");
   // Unregistered (a process without boot.ts or pipeline-ports.server): each
   // call site throws inside its own try/catch and logs, so the stage move or
