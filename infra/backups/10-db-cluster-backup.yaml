@@ -4,8 +4,8 @@
 # ⚠️ PLAN ONLY. Applying needs the product owner's explicit OK (README).
 #
 # The live Cluster is RENDERED BY THE HELM CHART
-# (infra/helm/ats-agent/templates/postgres-cnpg.yaml; in this repo after the
-# sync: apps/web/infra/helm/ats-agent/). So backups go in through the chart,
+# (infra/helm/ats-agent/templates/postgres-cnpg.yaml, in this repo since #87).
+# So backups go in through the chart,
 # not a kubectl patch, which the next `helm upgrade` would not own. This file
 # is the block the chart template gains, guarded by `postgres.backup.enabled`
 # (default false). Insert it after `storage:` in postgres-cnpg.yaml:
