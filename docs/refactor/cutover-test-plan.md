@@ -136,12 +136,13 @@ in runbook §3.
 
 1. ✅ Product owner (2026-12-10): a copy of the production DB for local testing, under §0's rules.
 2. ⏳ **Product owner, through the reviewer:** ports **9001** and **9000** (§0b). Nothing starts until then.
-3. Product owner, optional: a fresher dump than 2026-12-04 (§B.2).
+3. ⏳ Product owner (the reviewer is asking): a fresh copy for the Mon 14 final rehearsal. The PO's §0.1 rule says the source is `gs://atsiq/backups/` only, not a dump from the cluster, so a streamed read-only `pg_dump` needs that rule changed explicitly.
+4. Not needed: anonymisation. The PO approved a real copy under §0's rules.
 
 ## H. Order and timing
 
-| Day                | Work                                                                        |
-| ------------------ | --------------------------------------------------------------------------- |
-| Thu 10 – Fri 11    | Write `e2e-flows.ts`, `compare.ts`, `anonymise.sql`; §A on the current main |
-| Mon 14             | RC frozen; §A, §E; §B + §D + §C on the copy (after the PO approvals in §G)  |
-| Tue 15 (or Wed 16) | Re-run §A and §E on the RC if anything changed; cut-over per the runbook    |
+| Day                | Work                                                                       |
+| ------------------ | -------------------------------------------------------------------------- |
+| Thu 10 – Fri 11    | Write `e2e-flows.ts`, `compare.ts`; §A on the current main                 |
+| Mon 14             | RC frozen; §A, §E; §B + §D + §C on the copy (after the PO approvals in §G) |
+| Tue 15 (or Wed 16) | Re-run §A and §E on the RC if anything changed; cut-over per the runbook   |
