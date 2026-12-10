@@ -37,6 +37,12 @@ export const RULES = [
   ["web/entry", /^src\/(server\.ts|start\.ts|router\.tsx)$/],
   ["app/voice-worker", /^src\/server\/voice\/worker\.ts$/],
   ["app/parser-worker", /^src\/server\/parser\/(worker|sandbox)/],
+  // Ruling 31: the 9b matching shadow stays app-side until Phase 8 (dies at
+  // the 9c switch-over); internal-ai is the /api/internal/ai route support.
+  ["web/shadow-9b", /^src\/server\/matching\/shadow\.ts$/],
+  ["web/internal-route", /^src\/server\/internal-ai\.server\.ts$/],
+  // Ruling 32: a UI helper for three routes, stays in the app.
+  ["web/client", /^src\/lib\/shortlist\.ts$/],
 
   // ---- L0: foundation ---------------------------------------------------
   ["db", /^drizzle\/|^src\/server\/db\.ts$|^src\/lib\/database\.types/],
@@ -97,7 +103,7 @@ export const RULES = [
   ["pipeline", /^src\/lib\/(lifecycle|pipeline\.server|stage-events|assessment-timeline)/],
   [
     "matching",
-    /^src\/lib\/(matching|screening|autoscore|bias|shortlist|verification|expert-brief|weight-advice|screening-coverage|logistics)/,
+    /^src\/lib\/(matching|screening|autoscore|bias|verification|expert-brief|weight-advice|screening-coverage|logistics|shortlist-eval|career\.ts$)/,
   ],
   [
     "interviews",
@@ -120,7 +126,7 @@ export const RULES = [
     /^src\/server\/(desk|copilot\/|hiring-sla)|^src\/server\/desk\.server\.ts|^src\/lib\/(hiring-desk|desk-view|copilot|user-manual|manual-export|org-desk|hiring-oversight|demand-outlook|pool-coverage)/,
   ],
   ["voice", /^src\/server\/voice\/|^src\/lib\/(screening-calls|phone-screening|call-reviews)/],
-  ["analytics", /^src\/lib\/(roi|ontology\.|career|hr-performance|bias-report|reports)/],
+  ["analytics", /^src\/lib\/(roi|ontology\.|hr-performance|bias-report|reports)/],
   ["workspace", /^src\/lib\/(notifications|nudges)|^src\/lib\/platform/],
 
   // ---- catch-alls (must shrink to zero; inventory fails otherwise) ------

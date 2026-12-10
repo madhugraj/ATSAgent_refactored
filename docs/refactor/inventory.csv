@@ -158,8 +158,8 @@ src/lib/capabilities.server.ts,kernel,server,planned,apps/web/src/lib/capabiliti
 src/lib/capabilities.ts,kernel,shared,moved,packages/kernel/src/shared/capabilities.ts
 src/lib/capture.functions.ts,web/server-fn,web,planned,apps/web/src/lib/capture.functions.ts
 src/lib/capture.server.ts,candidates,server,planned,apps/web/src/lib/capture.server.ts
-src/lib/career-ladder.ts,analytics,shared,planned,apps/web/src/lib/career-ladder.ts
-src/lib/career.ts,analytics,shared,planned,apps/web/src/lib/career.ts
+src/lib/career-ladder.ts,std,shared,planned,apps/web/src/lib/career-ladder.ts
+src/lib/career.ts,matching,shared,moved,packages/matching/src/shared/career.ts
 src/lib/catalogue-export.ts,web/client,web,planned,apps/web/src/lib/catalogue-export.ts
 src/lib/catalogue.functions.ts,web/server-fn,web,planned,apps/web/src/lib/catalogue.functions.ts
 src/lib/collaboration.functions.ts,web/server-fn,web,planned,apps/web/src/lib/collaboration.functions.ts
@@ -388,7 +388,7 @@ src/lib/screening.server.ts,matching,server,planned,apps/web/src/lib/screening.s
 src/lib/search-query.ts,web/src,web,planned,apps/web/src/lib/search-query.ts
 src/lib/shortlist-eval.ts,matching,shared,planned,apps/web/src/lib/shortlist-eval.ts
 src/lib/shortlist.functions.ts,web/server-fn,web,planned,apps/web/src/lib/shortlist.functions.ts
-src/lib/shortlist.ts,matching,shared,planned,apps/web/src/lib/shortlist.ts
+src/lib/shortlist.ts,web/client,web,planned,apps/web/src/lib/shortlist.ts
 src/lib/slot-offers.functions.ts,web/server-fn,web,planned,apps/web/src/lib/slot-offers.functions.ts
 src/lib/slot-offers.server.ts,interviews,server,planned,apps/web/src/lib/slot-offers.server.ts
 src/lib/social.server.ts,candidates,server,planned,apps/web/src/lib/social.server.ts
