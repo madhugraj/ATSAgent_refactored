@@ -62,6 +62,16 @@ const HELM_CONVERTED = {
   // "infra/k8s/cronjobs.yaml": ["infra/helm/ats-agent/templates/cronjobs.yaml"],
 };
 
+/**
+ * Ruling 28: objects running in ats-agent-prod that no live source file
+ * describes (applied by hand; found by the Phase 8 inventory, #109). Each
+ * names the chart template that must render it; it stays pending, and fails
+ * --cutover, until that template exists here.
+ */
+const PROD_ONLY_OBJECTS = {
+  "Deployment/ats-agent-minio": "infra/helm/ats-agent/templates/minio.yaml",
+};
+
 const missing = [];
 const reasons = new Set();
 const pendingHelm = [];
@@ -94,27 +104,32 @@ fs.writeFileSync(
   ].join("\n") + "\n",
 );
 
+const pendingProd = Object.entries(PROD_ONLY_OBJECTS)
+  .filter(([, template]) => !newFiles.has(template))
+  .map(([obj, template]) => `${obj} (prod-only, ruling 28) -> ${template}`);
+const pending = [...pendingHelm, ...pendingProd];
 console.log(
   `parity: ${sourceFiles.length} source files -> ` +
     `${sourceFiles.length - missing.length - reasons.size - pendingHelm.length} matched ` +
     `(${helmConverted} via Helm), ${reasons.size} excluded, ` +
-    `${pendingHelm.length} pending Helm conversion (Dev 3), ${missing.length} missing`,
+    `${pendingHelm.length} pending Helm conversion (Dev 3), ${pendingProd.length} prod-only objects pending, ` +
+    `${missing.length} missing`,
 );
-if (pendingHelm.length) {
+if (pending.length) {
   console.error("\nPENDING HELM CONVERSION (Dev 3, ruling 27; not deployed by the chart yet):");
-  for (const f of pendingHelm) console.error("  " + f);
+  for (const f of pending) console.error("  " + f);
 }
 if (missing.length) {
   console.error("\nMISSING (in source, not on the exclusion list, absent at the new path):");
   for (const m of missing) console.error("  " + m);
   process.exit(1);
 }
-if (CUTOVER && pendingHelm.length) {
-  console.error(`\ncut-over blocked: ${pendingHelm.length} live k8s manifest(s) not in the chart`);
+if (CUTOVER && pending.length) {
+  console.error(
+    `\ncut-over blocked: ${pending.length} live k8s object(s)/manifest(s) not in the chart`,
+  );
   process.exit(1);
 }
 console.log(
-  pendingHelm.length
-    ? "ok — parity (Helm conversions pending; --cutover fails)"
-    : "ok — full parity",
+  pending.length ? "ok — parity (Helm conversions pending; --cutover fails)" : "ok — full parity",
 );
