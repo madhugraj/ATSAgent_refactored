@@ -92,43 +92,9 @@ export async function currentConventions(orgId: string): Promise<PayConventions>
   });
 }
 
-/** Zones as the converter takes them (ids included). */
-export async function zonesOf(orgId: string): Promise<PayZone[]> {
-  const rows = await db.select().from(payZones).where(eq(payZones.orgId, orgId));
-  return rows.map((z) => ({
-    id: z.id,
-    name: z.name,
-    countries: z.countries,
-    cities: z.cities,
-    currency: z.currency,
-    basis: z.payBasis as PayZone["basis"],
-    paymentsPerYear: z.paymentsPerYear,
-    includes: z.includes as PayZone["includes"],
-    hoursPerWeek: Number(z.hoursPerWeek),
-    workingDaysPerYear: z.workingDaysPerYear,
-    kinds: z.kinds as PayZone["kinds"],
-    contractTypes: z.contractTypes,
-    entity: z.entity,
-    geoFactor: num(z.geoFactor),
-  }));
-}
-
-/** The latest rate per pair (newest first per pair), for the converter. */
-export async function ratesOf(orgId: string, limit = 200): Promise<ExchangeRate[]> {
-  const rows = await db
-    .select()
-    .from(exchangeRates)
-    .where(eq(exchangeRates.orgId, orgId))
-    .orderBy(desc(exchangeRates.rateAt))
-    .limit(limit);
-  return rows.map((r) => ({
-    from: r.fromCurrency,
-    to: r.toCurrency,
-    rate: Number(r.rate),
-    source: r.source,
-    at: r.rateAt.toISOString(),
-  }));
-}
+// zonesOf and ratesOf (the read side) moved to @ats/requisitions/server with
+// the role pay context (ruling 30); re-exported for existing importers.
+export { ratesOf, zonesOf } from "@ats/requisitions/server";
 
 /* ------------------------------------------------------------ proposals */
 

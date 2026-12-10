@@ -6,3 +6,5 @@ export * from "./jd-dedupe";
 export * from "./work-mode";
 export * from "./jd-quality";
 export * from "./pay-terms";
+export * from "./pay-convert";
+export * from "./logistics-types";
