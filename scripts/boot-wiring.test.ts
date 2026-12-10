@@ -211,6 +211,38 @@ test("boot registers the labour-rules port; @ats/org reads approved rules throug
   }
 });
 
+test("boot registers the production screening grader prompt for the model safety check (V4)", async () => {
+  await import(BOOT_MODULE);
+  const { screeningGradePromptPort } =
+    await import("../packages/ai/src/server/redteam/screening-prompt-port");
+  const { gradeScreeningPrompt } = await import("../apps/web/src/lib/screening.server");
+  const port = screeningGradePromptPort();
+  expect(typeof port).toBe("function");
+  const input = {
+    orgId: "00000000-0000-0000-0000-000000000000",
+    role: "AI Engineer",
+    jdText: "RAG",
+    mustHave: ["RAG"],
+    candidateName: "the candidate",
+    questions: [
+      {
+        id: "q1",
+        focus: "must_have_skill" as const,
+        question: "Q?",
+        reason: "R",
+        expected_answer: "E",
+        weak_answer: "W",
+        weight: 5,
+      },
+    ],
+    answers: [],
+    transcript: "Interviewer: hello",
+    mode: "spoken" as const,
+  };
+  // Same prompt the check used through the old direct import.
+  expect(await port!(input)).toEqual(gradeScreeningPrompt(input));
+});
+
 test("boot registers @ats/pipeline's ports; an unregistered port fails safe", async () => {
   await import(BOOT_MODULE);
   const { agentPort, screeningKitPort } = await import("../packages/kernel/src/server/ports");
