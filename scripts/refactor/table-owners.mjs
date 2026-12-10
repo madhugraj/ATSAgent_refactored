@@ -16,7 +16,7 @@ const tables = [...s.matchAll(/pgTable\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
 /** Owner map from boundary-map §7. */
 const OWNERS = {
   // — approved 2026-11-23 (phase-1 review): 22 tables new at dcb6a4b —
-  desk: ["demand_outlooks"],
+  // (desk is listed once, below: a second `desk:` key silently replaced this one)
   auth: ["users", "sessions", "platform_admins", "notification_states"],
   org: [
     "organizations",
@@ -133,9 +133,6 @@ const OWNERS = {
     "agent_runtime_heartbeat",
     "agent_telemetry_settings",
     "agent_cost_rates",
-    "hiring_conversations",
-    "hiring_messages",
-    "copilot_messages",
     "product_catalogue_commercials",
     // approved 2026-11-23 (phase-1 review): studio / workflow tables,
     // writers verified at dcb6a4b
@@ -149,7 +146,14 @@ const OWNERS = {
     "workflow_api_keys",
     "workflow_runs",
   ],
-  desk: ["demand_outlooks"],
+  desk: [
+    "demand_outlooks",
+    // ruling 24 (2026-12-09): the writer owns them — desk-core / desk write
+    // these, not agents (Phase 7 dry run).
+    "hiring_conversations",
+    "hiring_messages",
+    "copilot_messages",
+  ],
 };
 
 // — sync bca8574 -> 60c03b7 (2026-12-09): 32 tables new in live. Owners
