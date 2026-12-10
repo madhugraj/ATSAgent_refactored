@@ -102,10 +102,42 @@ recreated, and they are not in Git.
 
 ### Actions for cut-over
 
-1. Land #108, then adopt the four CronJobs into the release, or delete them just before the first upgrade.
+1. Land #108 and #113, then follow the adoption runbook below (adopt, never delete).
 2. Product owner / reviewer decision on **MinIO**: chart it, adopting the existing PVC, or keep it outside the chart and recorded. Either way, its PVC needs a backup plan, like the database (#66).
 3. `backfill-role-closed` was already removed from prod after a manual run. The live owner should confirm that run succeeded.
 4. Pre-flight: check that the 5 secrets in B exist with these key names.
+
+### Adoption runbook (Phase 10; for the first `helm upgrade` from this repo, needs the product owner's approval)
+
+The objects in A that the chart now renders, the 4 CronJobs (#108) and MinIO's PVC, Service and Deployment
+(#113), already exist outside the release. Helm refuses to create over them ("exists and cannot be imported"),
+and they must **never** be deleted and recreated: the PVC is the stored data. Adopt them in place:
+
+```bash
+N=ats-agent-prod
+for o in pvc/ats-agent-minio svc/ats-agent-minio deploy/ats-agent-minio \
+         cronjob/ats-agent-agent-tick cronjob/ats-agent-cv-processing \
+         cronjob/ats-agent-process-email-outbox cronjob/ats-agent-inbox-sync; do
+  kubectl -n $N label    "$o" app.kubernetes.io/managed-by=Helm --overwrite
+  kubectl -n $N annotate "$o" meta.helm.sh/release-name=ats-agent \
+                              meta.helm.sh/release-namespace=$N --overwrite
+done
+```
+
+Then, **before** the real upgrade, every one of these is required:
+
+1. Check the labels and annotations: every object above shows `managed-by=Helm` and `release-name=ats-agent`
+   (`kubectl -n $N get <o> -o jsonpath='{.metadata.labels.app\.kubernetes\.io/managed-by} {.metadata.annotations.meta\.helm\.sh/release-name}'`).
+2. Server-side dry run: `helm upgrade ats-agent infra/helm/ats-agent -n $N -f values-prod.yaml --set image.tag=<sha>
+--set bootProof.imageDigest=<sha256:…> --dry-run=server` must succeed. Any object not adopted makes it fail
+   with "cannot be imported".
+3. Zero creates for existing objects: `helm diff upgrade` (same arguments) must show **no** `has been added` line
+   for `PersistentVolumeClaim ats-agent-minio` or any of the other six objects. They may show only `has changed`
+   (labels and metadata). A `has been added` on the PVC means **stop**.
+4. Only then run `scripts/deploy-helm.sh --cutover-approved`.
+
+Rollback for adoption alone: remove the label and the two annotations again. Nothing else changes, because
+adoption does not touch the spec.
 
 ## 1. What production runs
 
