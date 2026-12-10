@@ -152,6 +152,17 @@ jobs:
           for j in agent-tick cv-processing process-email-outbox inbox-sync; do
             grep -q "name: ats-agent-$j\$" /tmp/render-values-prod.yaml || { echo "::error::prod render lacks CronJob ats-agent-$j"; exit 1; }
           done
+          # Backups (#66): OFF in both value sets, so the prod render (and the CNPG
+          # Cluster spec) is unchanged; on, they render; the mc image is digest-pinned.
+          ! grep -qE "barmanObjectStore|kind: ScheduledBackup|minio-backup" /tmp/render-values.yaml /tmp/render-values-prod.yaml \
+            || { echo "::error::backups render while disabled"; exit 1; }
+          $HELM template ats-agent $C -f $C/values-prod.yaml --set image.tag=ci00000 --set bootProof.imageDigest=$D \
+            --set postgres.backup.enabled=true --set minio.backup.enabled=true --set minio.backup.image.digest=$D > /tmp/render-backups-on.yaml
+          for k in barmanObjectStore "kind: ScheduledBackup" "name: ats-agent-minio-backup"; do
+            grep -q "$k" /tmp/render-backups-on.yaml || { echo "::error::backups-on render lacks $k"; exit 1; }
+          done
+          ! $HELM template ats-agent $C -f $C/values-prod.yaml --set image.tag=ci00000 --set bootProof.imageDigest=$D \
+            --set minio.backup.enabled=true >/dev/null 2>&1 || { echo "::error::minio backup renders without an mc digest"; exit 1; }
           # MinIO (ruling 28): off by default; in prod, the PVC must be kept by Helm.
           ! grep -q "name: ats-agent-minio" /tmp/render-values.yaml || { echo "::error::MinIO renders with default values"; exit 1; }
           grep -q "helm.sh/resource-policy: keep" /tmp/render-values-prod.yaml || { echo "::error::MinIO PVC is not resource-policy: keep"; exit 1; }
