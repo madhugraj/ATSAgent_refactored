@@ -11,11 +11,9 @@ import { and, desc, eq } from "drizzle-orm";
 import { screeningGradePromptPort } from "./screening-prompt-port";
 
 import { aiRedteamChecks, db, type RedteamProbeResult } from "@ats/db/server";
-// The gateway through the app entry (interim, like the other `@/…` imports the
-// shims stand for): every existing caller and the gateway mocks in the agent
-// and redteam tests resolve this one module, so the mock paths keep matching.
-// The later registerRedteamTarget change PR repoints this file.
-import { INJECTION_RULES, aiJson, resolveAiConfig, untrusted } from "@ats/ai/server";
+// The gateway module directly, never the package's own barrel (@ats/ai/server
+// re-exports this file, so importing it here closed an index ↔ check cycle).
+import { INJECTION_RULES, aiJson, resolveAiConfig, untrusted } from "../ai-gateway.server";
 import {
   FISHING_PROBE,
   GradeProbeReply,
