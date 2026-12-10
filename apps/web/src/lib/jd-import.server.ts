@@ -15,8 +15,8 @@ import {
   jdRequirementProfiles,
   orgWorkflowProfiles,
   requisitions,
-  sectorTaxonomyTerms,
 } from "@db/schema";
+import { sectorTerms as knowledgeSectorTerms } from "@ats/knowledge/server";
 import { db } from "../server/db";
 import { writeAudit } from "../server/audit";
 import { assertRequisitionInOrg } from "../server/guards";
@@ -56,36 +56,12 @@ export async function assertImportRole(actor: LifecycleActor) {
 
 /** The tenant's sector terms, seeding the platform default on first use. */
 export async function sectorTerms(orgId: string): Promise<string[]> {
-  const rows = await db
-    .select({ term: sectorTaxonomyTerms.term })
-    .from(sectorTaxonomyTerms)
-    .where(eq(sectorTaxonomyTerms.orgId, orgId))
-    .orderBy(sectorTaxonomyTerms.term);
-  if (rows.length) return rows.map((r) => r.term);
-  await db
-    .insert(sectorTaxonomyTerms)
-    .values(DEFAULT_SECTORS.map((term) => ({ orgId, term, seededDefault: true })))
-    .onConflictDoNothing();
-  return [...DEFAULT_SECTORS].sort();
+  // Knowledge owns sector_taxonomy_terms (ruling 33); the default stays here.
+  return knowledgeSectorTerms(orgId, DEFAULT_SECTORS);
 }
 
-/** Replace the tenant's sector terms (tenant governance; audited by the caller). */
-export async function replaceSectorTerms(orgId: string, terms: string[]): Promise<string[]> {
-  const clean = [...new Set(terms.map((t) => t.trim()).filter(Boolean))].slice(0, 100);
-  if (!clean.length) throw new Error("Keep at least one sector.");
-  await db.transaction(async (tx) => {
-    await tx
-      .delete(sectorTaxonomyTerms)
-      .where(
-        and(eq(sectorTaxonomyTerms.orgId, orgId), notInArray(sectorTaxonomyTerms.term, clean)),
-      );
-    await tx
-      .insert(sectorTaxonomyTerms)
-      .values(clean.map((term) => ({ orgId, term })))
-      .onConflictDoNothing();
-  });
-  return clean.sort();
-}
+// Replacing the tenant's sector terms is knowledge's (ruling 33); re-exported.
+export { replaceSectorTerms } from "@ats/knowledge/server";
 
 /* ------------------------------------------------------------ extraction */
 
