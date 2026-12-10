@@ -6,43 +6,73 @@ Python services stay in **shadow** (the Phase 9 switch-over is deferred).
 **Written:** 2026-12-10, Dev 3. **Release candidate (RC):** one refactor `main` SHA, frozen for the whole plan.
 Every section below runs against that SHA, and each result goes in `evidence/cutover-tests-<RC>.md`.
 
-## 0. Machine rules (read before running anything)
+## 0. Production-data handling rules (product owner, 2026-12-10)
 
-| Constraint                                                     | How this plan meets it                                                                                                                                                                                                                                                                                   |
-| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Only ports **9000 and 9001** may listen (product owner's rule) | Refactored app on **9001**; the live app (for §D only) on **9000**. Postgres on a **Unix socket only** (`listen_addresses=''`), so no TCP port. Python services run **in-process** (FastAPI `TestClient`), not on a port. Anything else that would listen runs **in CI only** and is marked **CI** below |
-| No Docker; about **3.9 GB** disk free                          | One Postgres instance in `/tmp/cutover-pg` (not the shared dev DB on 54377). It is deleted after every run (§F). The DB copy size is checked **before** restoring (§B.1); if the copy plus indexes needs more than about 2.5 GB, stop and ask                                                            |
-| One Postgres instance                                          | Live and refactored share the **same** restored copy in §D, using read-only requests, with agent ticks and outboxes off during §D                                                                                                                                                                        |
-| Every listening port needs the reviewer's OK                   | **The ports to approve are listed in §G**                                                                                                                                                                                                                                                                |
+The product owner approved using **one copy of the production DB** for local testing, under these rules. Every
+run follows them, and the test report confirms each one:
+
+1. **Source:** the latest dump in `gs://atsiq/backups/`, read-only. **No direct dump from the prod cluster.**
+   Checked 2026-12-10: the newest `scouts` dump is `scouts-before-manning-cleanup-20261204-1201.dump`
+   (76 MB, 2026-12-04 06:31 UTC, taken before a data cleanup, so it is 6 days old and pre-cleanup). The other
+   dumps there are of the old `atsiq` DB and are not used.
+2. **One local DB with an unmistakable name:** `atsagent_cutover_test`, on the **existing** local Postgres
+   (54377). **No new server.** Never the shared dev DB itself.
+3. **Disk first:** abort if free disk is under **2× the dump size** (also counting the restored size). At 76 MB
+   against 3.9 GB free, this passes today; it is re-checked every run.
+4. **Nothing leaves the laptop:** no data in commits, PRs, CI, logs pasted into messages, or screenshots. Reports
+   show **counts, IDs and diffs only**, never names, emails, phone numbers or CV text. The scripts print IDs only.
+5. **No outbound side effects:**
+   - email, SMS, voice, calendar and webhooks use **stub transports** (`SMTP_URL` unset, so the outbox stays
+     queued; no SIP; calendar and webhook senders stubbed);
+   - AI goes only through the gateway with an explicit **test flag**, or is stubbed;
+   - the agent tick **must not contact candidates** (run it with the stub transports, then assert 0 outbound
+     sends).
+6. **Delete immediately after testing**, and in any case **before cut-over**:
+   `dropdb atsagent_cutover_test` and `rm` of the downloaded dump. Record the deletion (time, plus `\l` and
+   `ls` showing they are gone) in the test report.
+
+## 0b. Machine rules: ports and disk
+
+**Ports the refactored stack needs (product owner OK required before anything starts):**
+
+| Port     | What                                                                                    | When                         |
+| -------- | --------------------------------------------------------------------------------------- | ---------------------------- |
+| **9001** | the refactored app (web server, which also serves the cron routes the agent tick calls) | §B, §C                       |
+| **9000** | the **live** app at its frozen SHA                                                      | **§D only** (the comparison) |
+| 54377    | the **existing** local Postgres (already running; nothing new listens)                  | all                          |
+
+Nothing else listens:
+
+- The Python services run **in-process** (FastAPI `TestClient`).
+- The agent tick is `curl` to 9001.
+- The voice worker opens a SIP UDP port, so it is **CI only**, with a call stub in §C.
+- `scripts/voice.test.ts`, the dev-server boot and the worker boot smoke are **CI only**.
+- Before each run, `lsof -iTCP -sTCP:LISTEN` is checked again.
 
 ## A. Automated suites and the full gate (RC)
 
 | Check                                                                                                                  | Where                                                             | Pass       |
 | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------- |
 | `verify` + `python-services` (lint, types, depcruise ratchet, unit, contract, prettier, Helm checks, image boot proof) | **CI** on the RC                                                  | green      |
-| `bun run test` per file against the own socket DB (`DATABASE_URL=postgresql:///cutover_test?host=/tmp/cutover-pg`)     | local; **skip `scripts/voice.test.ts`** (it opens a port; **CI**) | 0 failures |
+| `bun run test` per file against an own `*_test` DB on 54377 (not the cut-over copy)                                    | local; **skip `scripts/voice.test.ts`** (it opens a port; **CI**) | 0 failures |
 | `uv run pytest` for `parser`, `matching-ml`, `analytics-ml`, `_template`                                               | local (no ports)                                                  | green      |
 | Dev-server boot, worker boot smoke, bundle guard                                                                       | **CI** (they listen)                                              | green      |
 | `node scripts/refactor/parity.mjs <live@frozen SHA> --cutover`                                                         | local                                                             | exit 0     |
 
 ## B. Local full stack of the refactored app on a production copy
 
-1. **Size check (read-only):** `pg_database_size('scouts')` from the CNPG primary, using a read-only `psql`. That
-   `kubectl exec` is a production read, so **the product owner approves it first**.
-2. **The copy, 🔒 PO decision (production data contains candidate PII):** there is **no prod backup** today
-   (inventory §0b; #66 is not applied). Options:
-   - **B2a (recommended):** once #66 is applied, restore the newest base backup + WAL with `barman-cloud-restore`
-     into `/tmp/cutover-pg`. It is a real backup, so the drill proves #66 too.
-   - **B2b:** `pg_dump -Fc` over `kubectl port-forward` **is not allowed** (it opens a local port). Instead run
-     `kubectl exec … pg_dump -Fc scouts > /tmp/scouts.dump` (a streamed copy, no port), then `pg_restore`.
-   - Either way the copy lives only in `/tmp`, is **never** committed, and is deleted in §F the same day. The
-     product owner decides whether a laptop may hold the PII, or whether the copy must be anonymised first
-     (`scripts/refactor/anonymise.sql`, to be written: hash names, emails and phone numbers, blank CV text).
+1. **Fetch and restore (rules §0):** check the disk; download
+   `gs://atsiq/backups/scouts-before-manning-cleanup-20261204-1201.dump` (read-only) to `/tmp/`;
+   `createdb atsagent_cutover_test`; then `pg_restore --no-owner --no-acl -d atsagent_cutover_test` on 54377.
+   Record row counts per table (counts only).
+2. Note: the dump is **pre-cleanup** (2026-12-04). The §D diff accounts for it, because both apps read the same
+   copy. If the product owner wants a fresher copy, the source is a new dump into `gs://atsiq/backups/` by the
+   live owner, or the first #66 base backup. Never a dump that this rig takes itself.
 3. **Migrations on real data:** run `packages/db/scripts/migrate-pg.mjs` against the copy. Record the newest
    `pg_migrations` row before and after, the time taken, and any lock waits. **Pass:** all pending migrations apply
    with 0 errors, and the app boots on the result.
 4. **Start (port 9001 only):** `.output/server/index.mjs` from `bun run build`, with `PORT=9001` and
-   `DATABASE_URL` pointing at the socket. Use local `.env.local` values. **Never production secrets:** AI keys are
+   `DATABASE_URL` pointing at `atsagent_cutover_test` on 54377. Use local `.env.local` values. **Never production secrets:** AI keys are
    your own dev key, and SMTP goes to a sink (`SMTP_URL=` unset, so the outbox stays queued).
 5. **Agent tick:** `scripts/local-agent-tick.sh <checkout> 9001` drives the tick and the outbox by hand. This
    matches the 4 production CronJobs.
@@ -97,18 +127,16 @@ ats-agent`. Every difference is explained (expected: the image, the hook, the 4 
 4. `helm diff upgrade` (plugin) lists the 7 as "has been added". That is the before-state the runbook expects to
    become "has changed" after adoption.
 
-## F. Clean-up after every run
+## F. Clean-up after every run (rules §0.6)
 
-`pg_ctl -D /tmp/cutover-pg stop && rm -rf /tmp/cutover-pg /tmp/scouts.dump`, kill both apps, and check
-`lsof -iTCP -sTCP:LISTEN` shows nothing on our side. Then `df -h /` returns to its starting value.
+`dropdb atsagent_cutover_test`; `rm /tmp/scouts-*.dump`; stop both apps; `lsof -iTCP -sTCP:LISTEN` shows only 54377. Record the time and the proof (`\l`, `ls`) in the report. **Final deletion before cut-over** is a gate
+in runbook §3.
 
-## G. Approvals needed before running
+## G. Approvals
 
-1. **Reviewer:** ports **9000** (the live app, §D only) and **9001** (the refactored app). No others: Postgres is
-   on a Unix socket, Python is in-process, and the voice worker, dev server and port tests are CI-only.
-2. **🔒 PO:** the read-only size check (§B.1); whether a production copy (PII) may be on this laptop, and in
-   which form (§B.2: real backup or `pg_dump`, anonymised or not).
-3. **🔒 PO:** applying #66 first (makes §B.2a possible and gives cut-over its fresh backup).
+1. ✅ Product owner (2026-12-10): a copy of the production DB for local testing, under §0's rules.
+2. ⏳ **Product owner, through the reviewer:** ports **9001** and **9000** (§0b). Nothing starts until then.
+3. Product owner, optional: a fresher dump than 2026-12-04 (§B.2).
 
 ## H. Order and timing
 
