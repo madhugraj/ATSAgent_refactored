@@ -24,7 +24,13 @@ import { kickAgents } from "./server/agents/orchestrator.server";
 
 export function registerAppAgentPort(): void {
   registerAgentPort({
-    enqueue: (input) => startRun(input),
+    // Registers the built-in agents first (idempotent): a run started from a
+    // page process must find its agent (labour-policy checkNowCore, G2).
+    enqueue: async (input) => {
+      const { ensureAgentsRegistered } = await import("./server/agents");
+      ensureAgentsRegistered();
+      return startRun(input);
+    },
     cancelStale: (orgId, applicationId, fromStage, toStage) =>
       cancelStaleRequests(orgId, applicationId, fromStage, toStage),
     afterSubjectsDeleted: (orgId) => afterSubjectsDeleted(orgId),
