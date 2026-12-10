@@ -20,7 +20,14 @@ const L0 = [
   "@ats/audit", // ruling 25: imports only @ats/db; observability may audit directly
 ];
 const L1 = ["@ats/auth", "@ats/platform-http", "@ats/ai", "@ats/kernel"];
-const L2 = ["@ats/org", "@ats/legal", "@ats/comms", "@ats/integrations", "@ats/desk-core"];
+const L2 = [
+  "@ats/org",
+  "@ats/legal",
+  "@ats/comms",
+  "@ats/integrations",
+  "@ats/desk-core",
+  "@ats/knowledge", // ruling 33: shared vocabulary (thesaurus + concept index)
+];
 const L3 = [
   "@ats/requisitions",
   "@ats/candidates",

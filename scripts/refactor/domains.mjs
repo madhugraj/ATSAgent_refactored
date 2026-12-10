@@ -146,12 +146,17 @@ export const RULES = [
     /^src\/lib\/(jd-docx|jd-file|jd-import|jd-pdf|jd-quality|jd-requirements|scoring-template)/,
   ],
   [
-    // Dev 2 on #121: the thesaurus core and concept index are read by
-    // candidates (cv-facts, cv-language, language-levels, profiles, pool
-    // search), so they live in candidates and matching reads them downward
-    // (L3 chain). PROPOSED, ruling pending (it moves ruling 17's table owners).
+    // Ruling 33: the shared vocabulary (thesaurus core + concept index) is a
+    // new L2 package, @ats/knowledge. org-ontology (org, L2) imports
+    // thesaurus.server, so any L3 home would be an upward import. concept-index
+    // stays in candidates (it writes candidate_terms); only its labelMatcher /
+    // labelTokens move to knowledge, in Dev 2's move PR.
+    "knowledge",
+    /^src\/lib\/(thesaurus-|term-norm)|^src\/server\/thesaurus\/(thesaurus|packs|verify|meaning|semantic-search)\.server/,
+  ],
+  [
     "candidates",
-    /^src\/lib\/pool-(contact|list|table)|^src\/lib\/(thesaurus-|term-norm)|^src\/server\/thesaurus\/(thesaurus|packs|verify|meaning|semantic-search)\.server|^src\/server\/candidates\/(archive-import|candidate-profiles|concept-index|cv-facts|cv-language|identity|language-levels|pool-skill-search|versions)/,
+    /^src\/lib\/pool-(contact|list|table)|^src\/server\/candidates\/(archive-import|candidate-profiles|concept-index|cv-facts|cv-language|identity|language-levels|pool-skill-search|versions)/,
   ],
   [
     "matching",
