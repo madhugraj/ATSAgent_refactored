@@ -1,0 +1,64 @@
+{{- /*
+Scheduled jobs (ruling 27). Ported from live infra/k8s/cronjobs.yaml, which is
+applied by hand with kubectl outside the chart. Each job POSTs one cron route
+on the app Service, authenticated with CRON_SECRET from env.existingSecret.
+Disabled by default; values-prod.yaml enables them to match live exactly.
+*/ -}}
+{{- if .Values.cronJobs.enabled }}
+{{- $root := . }}
+{{- range $name, $job := .Values.cronJobs.jobs }}
+{{- if $job.enabled }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "atsagent.fullname" $root }}-{{ $name }}
+  labels:
+    {{- include "atsagent.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: scheduler
+spec:
+  schedule: {{ required (printf "cronJobs.jobs.%s.schedule is required" $name) $job.schedule | quote }}
+  concurrencyPolicy: {{ $root.Values.cronJobs.concurrencyPolicy }}
+  successfulJobsHistoryLimit: {{ $root.Values.cronJobs.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ $root.Values.cronJobs.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: {{ $job.activeDeadlineSeconds }}
+      backoffLimit: 0
+      ttlSecondsAfterFinished: {{ $root.Values.cronJobs.ttlSecondsAfterFinished }}
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: {{ include "atsagent.name" $root }}
+            app.kubernetes.io/component: scheduler
+        spec:
+          restartPolicy: Never
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          {{- with $root.Values.cronJobs.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: {{ $job.containerName | default $name }}
+              image: {{ $root.Values.cronJobs.image }}
+              command:
+                - sh
+                - -c
+                - {{ printf "curl -fsS -m %d -X POST -H \"Authorization: Bearer $CRON_SECRET\" http://%s-app/api/public/%s" (int $job.curlTimeoutSeconds) (include "atsagent.fullname" $root) ($job.route | default $name) | squote }}
+              env:
+                - name: CRON_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $root.Values.env.existingSecret }}
+                      key: CRON_SECRET
+              resources:
+                {{- toYaml $root.Values.cronJobs.resources | nindent 16 }}
+              securityContext:
+                capabilities:
+                  drop:
+                    - NET_RAW
+{{- end }}
+{{- end }}
+{{- end }}

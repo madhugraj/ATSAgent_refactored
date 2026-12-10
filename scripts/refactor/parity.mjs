@@ -59,7 +59,7 @@ const EXCLUDED = {
  * reported separately, and fails --cutover.
  */
 const HELM_CONVERTED = {
-  // "infra/k8s/cronjobs.yaml": ["infra/helm/ats-agent/templates/cronjobs.yaml"],
+  "infra/k8s/cronjobs.yaml": ["infra/helm/ats-agent/templates/cronjobs.yaml"], // #108
 };
 
 /**
