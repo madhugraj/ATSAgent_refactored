@@ -15,8 +15,13 @@ run follows them, and the test report confirms each one:
    Checked 2026-12-10: the newest `scouts` dump is `scouts-before-manning-cleanup-20261204-1201.dump`
    (76 MB, 2026-12-04 06:31 UTC, taken before a data cleanup, so it is 6 days old and pre-cleanup). The other
    dumps there are of the old `atsiq` DB and are not used.
-2. **One local DB with an unmistakable name:** `atsagent_cutover_test`, on the **existing** local Postgres
-   (54377). **No new server.** Never the shared dev DB itself.
+2. **One temporary PG16 instance, on a socket only:** production runs PG 16.4 and the shared local server
+   (54377) is 14.19, so the restore and migration proof use a **temporary PG16** (`/opt/homebrew/opt/postgresql@16/bin`)
+   with its data dir in `/tmp/cutover-pg16`, started with **`listen_addresses=''`** (a Unix socket in that dir, so
+   **no TCP port**). It holds one DB, `atsagent_cutover_test`. It is stopped with its own `pg_ctl` and its data dir is
+   deleted after each run. Both steps are recorded in the report. Start it only once a **complete** dump exists.
+   (The reviewer changed this from "the existing 54377, no new server" on 2026-12-10; the product owner's port rules
+   still hold, because no port opens.) The §A suites keep using their own `*_test` DBs on 54377.
 3. **Disk first:** abort if free disk is under **2× the dump size** (also counting the restored size). At 76 MB
    against 3.9 GB free, this passes today; it is re-checked every run.
 4. **Nothing leaves the laptop:** no data in commits, PRs, CI, logs pasted into messages, or screenshots. Reports
@@ -31,6 +36,16 @@ run follows them, and the test report confirms each one:
    `dropdb atsagent_cutover_test` and `rm` of the downloaded dump. Record the deletion (time, plus `\l` and
    `ls` showing they are gone) in the test report.
 
+## 0a. Finding: production has NO usable backup (2026-12-10)
+
+The only production (`scouts`) dump in `gs://atsiq/backups/`, `scouts-before-manning-cleanup-20261204-1201.dump`, is
+**truncated**: the bucket object itself ends inside `training_inferences` (the download matches its MD5).
+136 of 142 tables' data restore; `users`, `user_roles`, `training_settings`, `voice_worker_heartbeat`,
+`workflow_api_keys` and `workflow_runs` are missing, so 48 FKs fail. It is unusable for testing **and as a
+backup**. With no CNPG backups either (#66 not applied), **production currently has no usable backup.** The copy
+restored for this check was deleted at 2026-12-10 17:30:32 UTC (the DB was dropped and confirmed gone; the dump
+and logs were removed).
+
 ## 0b. Machine rules: ports and disk
 
 **Ports the refactored stack needs (product owner OK required before anything starts):**
@@ -39,7 +54,8 @@ run follows them, and the test report confirms each one:
 | -------- | --------------------------------------------------------------------------------------- | ---------------------------- |
 | **9001** | the refactored app (web server, which also serves the cron routes the agent tick calls) | §B, §C                       |
 | **9000** | the **live** app at its frozen SHA                                                      | **§D only** (the comparison) |
-| 54377    | the **existing** local Postgres (already running; nothing new listens)                  | all                          |
+| 54377    | the **existing** local Postgres (already running): §A suite DBs only                    | §A                           |
+| none     | temporary PG16 for the prod copy: **Unix socket only** (`listen_addresses=''`)          | §B, §D                       |
 
 Nothing else listens:
 
@@ -61,25 +77,28 @@ Nothing else listens:
 
 ## B. Local full stack of the refactored app on a production copy
 
-1. **Fetch and restore (rules §0):** check the disk; download
-   `gs://atsiq/backups/scouts-before-manning-cleanup-20261204-1201.dump` (read-only) to `/tmp/`;
-   `createdb atsagent_cutover_test`; then `pg_restore --no-owner --no-acl -d atsagent_cutover_test` on 54377.
-   Record row counts per table (counts only).
-2. Note: the dump is **pre-cleanup** (2026-12-04). The §D diff accounts for it, because both apps read the same
-   copy. If the product owner wants a fresher copy, the source is a new dump into `gs://atsiq/backups/` by the
-   live owner, or the first #66 base backup. Never a dump that this rig takes itself.
-3. **Migrations on real data:** run `packages/db/scripts/migrate-pg.mjs` against the copy. Record the newest
+1. **Fetch, verify, restore (rules §0):**
+   1. Check the disk against the dump size.
+   2. Fetch the **complete** dump to `/tmp/cutover/` (chmod 600). The 4 Dec dump is truncated (§0a), so the source
+      is pending: a streamed read-only `pg_dump`, which needs the product owner's OK through the reviewer.
+   3. **Verify it before restoring:** `pg_restore -f /dev/null <dump>` must read the **whole** file with exit 0, and
+      `pg_restore -l` must list every `TABLE DATA` entry. If either fails, stop: delete it and report.
+   4. Start the temporary PG16 (§0.2): `initdb -D /tmp/cutover-pg16`, then `pg_ctl -D /tmp/cutover-pg16 start -o
+"-c listen_addresses='' -k /tmp/cutover-pg16"`.
+   5. `createdb atsagent_cutover_test` and `pg_restore --no-owner --no-acl` over the socket. Pass: 0 errors.
+   6. Record row counts per table (counts only).
+2. **Migrations on real data:** run `packages/db/scripts/migrate-pg.mjs` against the copy. Record the newest
    `pg_migrations` row before and after, the time taken, and any lock waits. **Pass:** all pending migrations apply
    with 0 errors, and the app boots on the result.
-4. **Start (port 9001 only):** `.output/server/index.mjs` from `bun run build`, with `PORT=9001` and
-   `DATABASE_URL` pointing at `atsagent_cutover_test` on 54377. Use local `.env.local` values. **Never production secrets:** AI keys are
+3. **Start (port 9001 only):** `.output/server/index.mjs` from `bun run build`, with `PORT=9001` and
+   `DATABASE_URL` pointing at `atsagent_cutover_test` over the PG16 socket (`?host=/tmp/cutover-pg16`). Use local `.env.local` values. **Never production secrets:** AI keys are
    your own dev key, and SMTP goes to a sink (`SMTP_URL=` unset, so the outbox stays queued).
-5. **Agent tick:** `scripts/local-agent-tick.sh <checkout> 9001` drives the tick and the outbox by hand. This
+4. **Agent tick:** `scripts/local-agent-tick.sh <checkout> 9001` drives the tick and the outbox by hand. This
    matches the 4 production CronJobs.
-6. **Voice worker:** it opens a SIP UDP port (`SIP_PORT`), so it does **not** run locally. The local stand-in is
+5. **Voice worker:** it opens a SIP UDP port (`SIP_PORT`), so it does **not** run locally. The local stand-in is
    the voice call **stub** in §C (the call path down to the SIP line, faked). The real boot is covered by the
    **CI** worker smoke and by the image boot proof.
-7. **Python services:** in shadow, they are fed through `TestClient` with the same requests the app's shadow
+6. **Python services:** in shadow, they are fed through `TestClient` with the same requests the app's shadow
    clients send (captured from the §C run). Diff rates are logged (numbers only), with no network.
 
 ## C. Scripted end-to-end walk of every hiring flow (refactored app on 9001)
@@ -129,7 +148,7 @@ ats-agent`. Every difference is explained (expected: the image, the hook, the 4 
 
 ## F. Clean-up after every run (rules §0.6)
 
-`dropdb atsagent_cutover_test`; `rm /tmp/scouts-*.dump`; stop both apps; `lsof -iTCP -sTCP:LISTEN` shows only 54377. Record the time and the proof (`\l`, `ls`) in the report. **Final deletion before cut-over** is a gate
+`pg_ctl -D /tmp/cutover-pg16 stop`; delete `/tmp/cutover-pg16` and the dump; stop both apps **by PID**; `lsof -iTCP -sTCP:LISTEN` shows nothing of ours. Record the time and the proof (`\l`, `ls`) in the report. **Final deletion before cut-over** is a gate
 in runbook §3.
 
 ## G. Approvals
