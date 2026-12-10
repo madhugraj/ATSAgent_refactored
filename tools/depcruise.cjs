@@ -17,8 +17,9 @@ const L0 = [
   "@ats/security",
   "@ats/storage",
   "@ats/db",
+  "@ats/audit", // ruling 25: imports only @ats/db; observability may audit directly
 ];
-const L1 = ["@ats/audit", "@ats/auth", "@ats/platform-http", "@ats/ai", "@ats/kernel"];
+const L1 = ["@ats/auth", "@ats/platform-http", "@ats/ai", "@ats/kernel"];
 const L2 = ["@ats/org", "@ats/legal", "@ats/comms", "@ats/integrations", "@ats/desk-core"];
 const L3 = [
   "@ats/requisitions",
