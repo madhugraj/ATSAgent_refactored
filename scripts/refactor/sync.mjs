@@ -409,6 +409,21 @@ const reportPath = `docs/refactor/sync-reports/${short(FROM)}..${short(TO)}.md`;
 if (!DRY) {
   write(reportPath, lines.join("\n"));
   fs.writeFileSync(shaFile, TO + "\n");
+  // Keep the inventory honest: rebuild graph.json from live at TO (an archive
+  // export; the live repo is read-only) and regenerate inventory.csv from it
+  // and this tree. inventory-fresh.test.ts fails CI if the two ever drift.
+  const snap = fs.mkdtempSync("/tmp/ats-sync-graph-");
+  execFileSync("sh", ["-c", `git -C "${LIVE}" archive ${TO} src drizzle | tar -x -C "${snap}"`]);
+  execFileSync("node", [path.join(ROOT, "scripts/refactor/graph.mjs"), snap], {
+    cwd: path.join(ROOT, "scripts/refactor"),
+    stdio: "ignore",
+  });
+  const inv = spawnSync("node", [path.join(ROOT, "scripts/refactor/inventory.mjs")], {
+    cwd: ROOT,
+    encoding: "utf8",
+  });
+  fs.rmSync(snap, { recursive: true, force: true });
+  console.log((inv.stdout + inv.stderr).trim());
 }
 // A dry run writes nothing, so it prints the whole report (conflicts and
 // placements included); a real run prints the summary and writes the file.

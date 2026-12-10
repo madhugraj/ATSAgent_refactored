@@ -1,0 +1,40 @@
+# Production database protection: backups for the `ats-agent-db` CNPG Cluster
+# (namespace ats-agent-prod, Helm release ats-agent; prod-catch-up.md §0).
+#
+# ⚠️ PLAN ONLY. Applying needs the product owner's explicit OK (README).
+#
+# The live Cluster is RENDERED BY THE HELM CHART
+# (infra/helm/ats-agent/templates/postgres-cnpg.yaml, in this repo since #87).
+# So backups go in through the chart,
+# not a kubectl patch, which the next `helm upgrade` would not own. This file
+# is the block the chart template gains, guarded by `postgres.backup.enabled`
+# (default false). Insert it after `storage:` in postgres-cnpg.yaml:
+#
+#   {{- if .Values.postgres.backup.enabled }}
+#   backup:
+#     barmanObjectStore:
+#       destinationPath: {{ .Values.postgres.backup.destinationPath | quote }}
+#       googleCredentials:
+#         secret:
+#           name: {{ .Values.postgres.backup.credentialsSecret }}
+#           key: gcsCredentials
+#       wal:  { compression: gzip }
+#       data: { compression: gzip }
+#     retentionPolicy: {{ .Values.postgres.backup.retentionPolicy | quote }}
+#   {{- end }}
+#
+# Already live, NOT part of this change: instances 2 (primary + standby,
+# 14 days), PG 16.4, 10Gi standard-rwo, primaryUpdateStrategy unsupervised.
+#
+# Values (values.yaml defaults; values-prod.yaml turns it on at apply time):
+postgres:
+  backup:
+    enabled: false
+    # Bucket to be confirmed by the product owner. gs://atsiq served the old
+    # namespace; a per-cluster prefix keeps the two apart either way.
+    destinationPath: "gs://atsiq/cnpg/ats-agent-db"
+    credentialsSecret: ats-agent-db-backup-gcs
+    # Retention stays UNLOCKED on purpose: candidate erasure (plan rule 7) must
+    # be able to delete objects (prod-catch-up.md §5).
+    retentionPolicy: "30d"
+    schedule: "0 0 3 * * *" # CNPG 6-field cron: 03:00 UTC = 08:30 IST

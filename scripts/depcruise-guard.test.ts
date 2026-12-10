@@ -7,7 +7,8 @@
  * rule paths that never matched), and nothing noticed.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
@@ -26,6 +27,12 @@ const PROBES: { file: string; body: string; rule: string }[] = [
     file: `packages/audit/src/server/${TAG}_audit.ts`,
     body: 'import "@ats/auth/server";\n', // L0 audit → L1
     rule: "layers-no-upward-imports-L0",
+  },
+  {
+    // ruling 33: @ats/knowledge is L2 (org imports it), so it may not import L3.
+    file: `packages/knowledge/src/server/${TAG}_knowledge.ts`,
+    body: 'import "@ats/candidates/server";\n', // L2 knowledge → L3
+    rule: "layers-no-upward-imports-L2",
   },
   {
     file: `packages/org/src/server/${TAG}_app.ts`,
@@ -54,13 +61,25 @@ const PROBES: { file: string; body: string; rule: string }[] = [
   },
 ];
 
+const createdDirs: string[] = [];
+
 type Violation = { from: string; rule: { name: string } };
 
 test(
   "every depcruise rule fires on a known-bad probe (resolved through @ats/* exports)",
   () => {
     try {
-      for (const p of PROBES) writeFileSync(join(ROOT, p.file), p.body);
+      for (const p of PROBES) {
+        const dir = dirname(join(ROOT, p.file));
+        // A package that has not landed yet (e.g. knowledge before its skeleton):
+        // create its src dir for the probe and remove it afterwards.
+        if (!existsSync(dir)) {
+          const top = join(ROOT, p.file.split("/").slice(0, 2).join("/"));
+          if (!existsSync(top)) createdDirs.push(top);
+          mkdirSync(dir, { recursive: true });
+        }
+        writeFileSync(join(ROOT, p.file), p.body);
+      }
       const out = execFileSync(
         "bunx",
         [
@@ -93,6 +112,7 @@ test(
         const f = join(ROOT, p.file);
         if (existsSync(f)) rmSync(f);
       }
+      for (const d of createdDirs) rmSync(d, { recursive: true, force: true });
     }
   },
   { timeout: 120_000 },

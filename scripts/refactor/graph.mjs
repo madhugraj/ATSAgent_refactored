@@ -41,7 +41,8 @@ for (const f of files) {
   while ((m = re.exec(s))) {
     const spec = m[1] || m[2] || m[3];
     const r = resolve(f, spec);
-    if (r) deps.add(path.relative(ROOT, r));
+    // UNRESOLVED markers stay as-is; path.relative would bake in the cwd.
+    if (r) deps.add(r.startsWith("UNRESOLVED:") ? r : path.relative(ROOT, r));
     else
       ext.add(
         spec

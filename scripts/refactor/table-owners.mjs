@@ -171,32 +171,39 @@ const SYNC_60C03B7 = {
     "candidate_archive_items",
     "candidate_formatted_cvs",
     "candidate_facts", // writer: server/candidates/cv-facts.server
+    // ruling 33: per-entity tables stay with their entity
+    "candidate_terms",
+    "candidate_term_runs",
+    "candidate_concepts",
+    // writer competencies.server is candidates too (ruling 33, revised)
+    "candidate_competencies",
+    "candidate_competency_runs",
   ],
   matching: [
-    // thesaurus + concept index (writers: server/thesaurus/*, candidates/concept-index)
+    // per-entity match tables stay with matching (ruling 33)
+    "profile_match_scores",
+    "profile_match_runs",
+  ],
+  requisitions: ["jd_requirement_profiles", "jd_import_items", "requirement_concepts"], // requirement_concepts: ruling 33
+  // Ruling 33 (2026-12-10): shared vocabulary → the new L2 @ats/knowledge;
+  // per-entity tables stay with their entity.
+  knowledge: [
     "thesaurus_concepts",
     "thesaurus_labels",
     "thesaurus_relations",
     "thesaurus_documents",
+    // sector_taxonomy_terms is vocabulary: jd-import (requisitions) writes it
+    // through a knowledge-owned function (a downward call), ruling 33 (1)
     "sector_taxonomy_terms",
-    "candidate_competencies",
-    "candidate_competency_runs",
-    "candidate_terms",
-    "candidate_term_runs",
-    "candidate_concepts",
-    "requirement_concepts",
     "term_vectors",
     "concept_vectors",
     "term_concept_links",
-    "profile_match_scores",
-    "profile_match_runs",
   ],
-  requisitions: ["jd_requirement_profiles", "jd_import_items"],
   ai: ["ai_field_issues"],
   agents: ["org_agent_grants", "org_workflow_profiles"],
   analytics: ["org_insight_builds"],
 };
-for (const [owner, list] of Object.entries(SYNC_60C03B7)) OWNERS[owner].push(...list);
+for (const [owner, list] of Object.entries(SYNC_60C03B7)) (OWNERS[owner] ??= []).push(...list);
 
 /**
  * Empty by design: every proposal from the phase-1 review has been approved
