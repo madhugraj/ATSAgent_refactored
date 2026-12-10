@@ -30,7 +30,7 @@ const SCHEMA_TYPE_EXEMPT = [
   '$type<import("../../../../apps/web/src/lib/demand-outlook").DemandOutlook>()',
   '$type<import("../../../../apps/web/src/lib/pay-settings").PayConventions>()',
 ];
-const MAX_ALIAS_IMPORTS = 7; // A1/A2 (2026-12-10): −2, CheckSignals and RequirementProfile moved to packages/db json-types, so schema.ts no longer imports the app. Before: 9 — ruling 21: +2 now that schema.ts is scanned line by line — the type-only $type<import(".../apps/web/src/lib/thesaurus-confidence")> (:2303) and (".../jd-requirements") (:5784) lines that came with sync 60c03b7 and hid under the whole-file exemption. Both move their type to packages/db json-types (owners in depcruise-true-count.md). Before: 7 — TRUE total: 5 alias + 2 relative (counted now). Drop plans in the header — relative: −1 matching Phase 6, −1 interviews Phase 6. 0 by Phase 8.
+const MAX_ALIAS_IMPORTS = 5; // V7 (2026-12-10): −2, meeting-ref and parseVtt moved to @ats/std/shared, so integrations' meeting-transcripts no longer imports the app. Before: 7 — A1/A2 (2026-12-10): −2, CheckSignals and RequirementProfile moved to packages/db json-types, so schema.ts no longer imports the app. Before: 9 — ruling 21: +2 now that schema.ts is scanned line by line — the type-only $type<import(".../apps/web/src/lib/thesaurus-confidence")> (:2303) and (".../jd-requirements") (:5784) lines that came with sync 60c03b7 and hid under the whole-file exemption. Both move their type to packages/db json-types (owners in depcruise-true-count.md). Before: 7 — TRUE total: 5 alias + 2 relative (counted now). Drop plans in the header — relative: −1 matching Phase 6, −1 interviews Phase 6. 0 by Phase 8.
 
 function sourceFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];

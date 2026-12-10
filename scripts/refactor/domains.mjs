@@ -27,6 +27,7 @@
  */
 export const EXPLICIT = {
   "src/lib/cv-intake.ts": "web/client", // map §4: client helper → web
+  "src/lib/vtt.ts": "std", // runbook V7: pure parseVtt → @ats/std/shared
 };
 
 export const RULES = [
