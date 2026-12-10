@@ -7,6 +7,119 @@ the real file paths — not by substring grep. Map references: `01-module-bounda
 §4 L3, §5 events, §10/§11 rulings; evidence: `inline-server-fns.md`, `stage-writers.md`,
 `findings-domains-ui.md`, `phase5-runbook.md` (format model).
 
+## 0. Refresh at `main` `527f809` (2026-12-10, Dev 2): read this first
+
+The sections below were written at `5bd3e08` (2026-11-26). This section restates what
+changed since then and adds the Phase 6 gaps G1–G4 from Dev 1's Phase 7 runbook
+(`phase7-runbook.md` §2.0, ruling 23). Where it conflicts with §1–§6, this section wins. Every
+call site here was re-read at `527f809`.
+
+### 0a. Start condition is met
+
+- **Phase 5 is signed off** (gate `84f57d3`, C1). `@ats/pipeline` has landed (#96), which
+  closes R1. The cores now live in `packages/pipeline/src/server/`:
+  - `moveStageCore` (with `cause`, `source:"ai"`, `byAgent`)
+  - `moveStagesCore`
+  - `recordOfferStageCore`
+  - `addApplicationsCore` (with `skipReusable` and `entryStage`)
+  - `openScreeningCall`, `screeningOnRecord`, `PRE_INTERVIEW`
+
+  `apps/web/src/lib/pipeline.server.ts` is now a shim.
+
+- **The stage-writer re-points are done, not Phase 6 work.** `interviews.functions`
+  (`saveAiInterview`, `submitScorecardCore`, `scheduleInterviewCore`), `matching.functions`
+  (`persistMatchResult`), `autoscore`, `shortlist.functions`, `jd-import` and
+  `lifecycle.functions` all call the cores. `KNOWN_STAGE_WRITERS`
+  (`scripts/pipeline.test.ts`) is final: `pipeline.server.ts`, `stage-events.server.ts`,
+  `identity.server.ts` (a permanent exception, ruling 13) and `training-data.test.ts`.
+  §3's "model-bearing writes FIRST" rows for these files are done. §6 lists them as
+  superseded.
+- **The desk-roles port is in the kernel** (ruling 12): `deskRolesPort()`, registered from
+  `lib/desk-roles.server.ts` by `boot.ts` and the voice worker. A matching or interviews core
+  that needs "is this a desk role" calls the port, never the desk.
+
+### 0b. Boundary breaks already landed (do not redo)
+
+The widened depcruise check (ruling 20, #100) scans `packages/*/src` too. Its count was 408 at
+`84f57d3`. On `main` it is now **85** (81 `no-cycles` + 4 `packages-never-import-the-app`),
+which is `WARN_MAX`:
+
+| Item    | PR               | What moved                                                                                                                                          |
+| ------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| V1/V2   | #101             | `@ats/audit` is L0 (ruling 25)                                                                                                                      |
+| V3      | #102             | `@ats/org` reads approved labour rules through the kernel `labourRulesPort()`; `lib/labour-rules-port.server.ts` registers it (boot + voice worker) |
+| V4      | #103             | `@ats/ai` red-team check reads the grader prompt through `registerScreeningGradePromptPort` (in `@ats/ai`; boot registers it)                       |
+| barrels | #103, #104, #105 | ai, requisitions (scoring-template read side split) and comms in-package cycles                                                                     |
+| A1/A2   | #106             | `CheckSignals` and `RequirementProfile`/`Pay` moved to `packages/db/src/server/json-types/`; alias-ratchet cap 7                                    |
+
+**Consequence for the offers move:** when `labour-policy.server` moves to `@ats/offers`,
+`lib/labour-rules-port.server.ts` moves with it, as
+`packages/offers/src/server/labour-rules-port.server.ts`. It still registers at load, and
+`boot.ts` and the voice worker keep importing it (now from `@ats/offers/server`). Likewise,
+when `screening.server` moves to `@ats/matching`, `lib/screening-prompt-port.server.ts` moves
+with it. Leave the boot-wiring assertions (`scripts/boot-wiring.test.ts`, V3/V4) as they
+are. The V3 assertion is **permanent**: it guards the port's test-only `[]` fallback.
+
+### 0c. Phase 6 gaps G1–G4 (ruling 23: G1 and G2 get ports in Phase 6, not deferred)
+
+| #   | Edge at `527f809`                                                                                                                                                                                | Fix in Phase 6                                                                                                                                                                                                                                                                                                                    | Lands in                                            |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| G1  | `lib/interviews.functions.ts:768-769` → `server/agents/runtime.server` `closeRoundRequests` (dyn)                                                                                                | Add `closeRoundRequests(orgId, applicationId, level)` to the kernel `AgentPort`. `agent-port.server.ts` implements it with the runtime function. Call `agentPort()?.closeRoundRequests(…)` with the `stage-events` fail-safe: a missing port logs and the decision still completes. Boot-wiring asserts the method is registered. | its own PR **before** the interviews move           |
+| G2  | `lib/labour-policy.server.ts:911-914` → `server/agents` `ensureAgentsRegistered` + `runtime.server` `startRun` (dyn)                                                                             | Replace with `agentPort()?.enqueue(…)` (same run input). The implementer calls `ensureAgentsRegistered()` before `startRun`. If unregistered, `checkNowCore` throws "agent runtime not available" (a check the HR head asked for must not silently do nothing).                                                                   | its own PR **before** the offers move               |
+| G3  | `lib/panelists.server.ts:379`, `lib/panelist-mobile.server.ts:80` → `server/voice/phone` `dialNumber` (dyn)                                                                                      | `server/voice/phone.ts` is pure (no imports). Move it to `@ats/std/shared` (`phone.ts`), leave a `// SHIM` re-export at the old path, and import it from there in panelists and voice.                                                                                                                                            | with the interviews↔voice break (§0d), or before it |
+| G4  | Agents `tools*`/`runtime`/`panel-gate` → `lib/{matching,interviews,offers,onboarding,shortlist,screening,assessment}.functions` cores (the ten L3 sites in `phase7-runbook.md` §2 agents item 3) | Unchanged from §4 (R5): each move PR re-points those agents callers to `@ats/<l3>/server`. At each package's exit, confirm the list is empty for that package with `rg` over `apps/web/src/server/agents`.                                                                                                                        | each move PR                                        |
+
+### 0d. First Phase 6 PR: break interviews ↔ voice
+
+At `527f809` interviews → voice has exactly **two** edges. voice → interviews (14 sites in
+`scheduling-*`, `confirm-call*`, `negotiation-brief`) is legal once interviews is L3 and
+voice L4, so it stays.
+
+1. `lib/slot-offers.server.ts:300` `contactCandidate` → `server/voice/scheduling-request.server`
+   `requestSchedulingCall` (dyn). **Fix:** add a kernel `SchedulingCallPort` (the
+   `requestSchedulingCall` input and result). A `voice-ports.server.ts` registers it at load,
+   and `boot.ts` and the voice worker import that file. `contactCandidate` already wraps the
+   call in `try/catch` and falls back to e-mailing the link. An unregistered port therefore
+   throws inside that `try` and the candidate gets the e-mail, with
+   `callRefused: "scheduling call port not registered"`. This is behaviour-safe, and no test
+   fallback is needed. Tests:
+   - a kernel port test;
+   - boot-wiring: registered after boot, and the worker source imports the file;
+   - `slot-offers` / `scheduling-call` suites unchanged.
+2. G3 (`dialNumber`): the pure move to `@ats/std/shared`, in the same PR or just before it.
+
+Measure the widened count before and after, and set `WARN_MAX` to the measured value
+(reviewer-gated, as for V3/V4).
+
+### 0e. Remaining package → app edges owned by Phase 6
+
+| #   | Edge                                                                                     | Fix                                                                                | When            |
+| --- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | --------------- |
+| V5  | `candidates/src/server/capture.server.ts` → `lib/autoscore.server` (dyn)                 | Kernel domain event `candidate.captured`; matching handles it (registered at load) | matching move   |
+| V6  | `candidates/src/server/capture.server.ts` → `lib/verification.server` (dyn)              | Same event as V5                                                                   | matching move   |
+| V7  | `integrations/src/server/meeting-transcripts.server.ts` → `lib/vtt.ts` (+ `meeting-ref`) | Move the pure `parseVtt` and `meeting-ref` to `@ats/std/shared`                    | interviews move |
+| V8  | `observability/src/server/alerts.server.ts` → `lib/agents.catalog.ts`                    | Dev 1, Phase 7                                                                     | not Phase 6     |
+
+The alias ratchet (cap 7) drops by 1 for each of V5–V7 (the `meeting-ref` line counts with
+V7).
+
+### 0f. Order
+
+1. interviews↔voice break (§0d, with G3)
+2. G1 port
+3. G2 port
+4. The four skeletons (§4.0)
+5. matching move (V5/V6, G4 matching sites)
+6. interviews move (V7, G4)
+7. offers move (G4; the labour-rules port file moves with it)
+8. onboarding move (G4)
+
+Each PR: reviewer-gated, green CI, `WARN_MAX` lowered to the measured widened count.
+§1's importer counts are from `5bd3e08`. Re-run the resolver at each move PR's start, because
+Phase 5 changed many call sites (the pipeline shims and the core re-points).
+
+---
+
 **Start condition:** Phase 5's writer series is merged — `respondReferral` onto
 `addApplicationsCore` (#56), `createCandidate`/`attachApplication` (#57, `entryStage`
 

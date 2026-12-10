@@ -376,7 +376,7 @@ export async function setPanelistPhone(
   id: string,
   phone: string | null,
 ): Promise<{ phoneLast4: string | null }> {
-  const { dialNumber } = await import("../server/voice/phone");
+  const { dialNumber } = await import("@ats/std/shared");
   const clean = phone?.trim() || null;
   const n = clean ? dialNumber(clean) : null;
   if (clean && !n) throw new Error("Enter an Indian mobile number (10 digits, optionally +91).");
