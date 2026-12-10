@@ -35,3 +35,16 @@ voiceWorker:
   enabled: true
   resources:
     requests: { cpu: 1, memory: 1Gi }
+
+# Scheduled jobs: same four CronJobs as live infra/k8s/cronjobs.yaml
+# (ats-agent-{agent-tick,cv-processing,process-email-outbox,inbox-sync}).
+# At cut-over the hand-applied copies must be adopted by the release (helm
+# ownership label + annotations) or deleted first, or the upgrade fails with
+# "exists and cannot be imported".
+cronJobs:
+  enabled: true
+
+# MinIO: the live ats-agent-minio Deployment/Service/PVC (20Gi, standard-rwo).
+# Cut-over ADOPTS the existing objects (never recreate: the PVC is the data).
+minio:
+  enabled: true
