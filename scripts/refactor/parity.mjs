@@ -72,6 +72,19 @@ const PROD_ONLY_OBJECTS = {
   "Deployment/ats-agent-minio": "infra/helm/ats-agent/templates/minio.yaml",
 };
 
+/**
+ * Prod objects intentionally NOT carried into the chart (PR #114 review).
+ * Each records why. `ackedBy` stays empty until the product owner confirms the
+ * decision, and --cutover fails while any entry is unacknowledged, so nothing
+ * is dropped silently.
+ */
+const EXCLUDED_PROD_OBJECTS = {
+  "CronJob/backfill-role-closed": {
+    reason: "one-shot backfill; deleted from prod before inventory; run outcome unconfirmed",
+    ackedBy: "", // product owner: name + date once the backfill is confirmed successful
+  },
+};
+
 const missing = [];
 const reasons = new Set();
 const pendingHelm = [];
@@ -122,6 +135,17 @@ if (pending.length) {
 if (missing.length) {
   console.error("\nMISSING (in source, not on the exclusion list, absent at the new path):");
   for (const m of missing) console.error("  " + m);
+  process.exit(1);
+}
+const unacked = Object.entries(EXCLUDED_PROD_OBJECTS)
+  .filter(([, e]) => !e.ackedBy.trim())
+  .map(([obj, e]) => `${obj}: ${e.reason}`);
+if (unacked.length) {
+  console.error("\nPROD OBJECTS NOT CARRIED, awaiting product-owner acknowledgement (ackedBy):");
+  for (const u of unacked) console.error("  " + u);
+}
+if (CUTOVER && unacked.length) {
+  console.error(`\ncut-over blocked: ${unacked.length} prod exclusion(s) not acknowledged`);
   process.exit(1);
 }
 if (CUTOVER && pending.length) {
