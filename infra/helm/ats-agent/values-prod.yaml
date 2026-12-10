@@ -43,3 +43,8 @@ voiceWorker:
 # "exists and cannot be imported".
 cronJobs:
   enabled: true
+
+# MinIO: the live ats-agent-minio Deployment/Service/PVC (20Gi, standard-rwo).
+# Cut-over ADOPTS the existing objects (never recreate: the PVC is the data).
+minio:
+  enabled: true

@@ -152,6 +152,9 @@ jobs:
           for j in agent-tick cv-processing process-email-outbox inbox-sync; do
             grep -q "name: ats-agent-$j\$" /tmp/render-values-prod.yaml || { echo "::error::prod render lacks CronJob ats-agent-$j"; exit 1; }
           done
+          # MinIO (ruling 28): off by default; in prod, the PVC must be kept by Helm.
+          ! grep -q "name: ats-agent-minio" /tmp/render-values.yaml || { echo "::error::MinIO renders with default values"; exit 1; }
+          grep -q "helm.sh/resource-policy: keep" /tmp/render-values-prod.yaml || { echo "::error::MinIO PVC is not resource-policy: keep"; exit 1; }
           ! $HELM template ats-agent $C -f $C/values-prod.yaml --set image.tag=ci00000 >/dev/null 2>&1 \
             || { echo "::error::chart renders without bootProof.imageDigest"; exit 1; }
 

@@ -191,3 +191,21 @@ cronJobs:
       schedule: "*/5 * * * *"
       activeDeadlineSeconds: 190
       curlTimeoutSeconds: 170
+
+# MinIO object storage (templates/minio.yaml, ruling 28). Ported from the
+# hand-applied live objects in ats-agent-prod. Off by default; values-prod.yaml
+# turns it on. Credentials: secret minio.existingSecret (MINIO_ROOT_USER /
+# MINIO_ROOT_PASSWORD), created by hand. The PVC is kept on helm uninstall.
+# NO BACKUP today. That decision is with the product owner, alongside #66.
+minio:
+  enabled: false
+  image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+  existingSecret: ats-agent-minio
+  persistence:
+    size: 20Gi
+    storageClassName: standard-rwo
+  tolerations:
+    - { effect: NoSchedule, key: kubernetes.io/arch, operator: Equal, value: amd64 }
+  resources:
+    requests: { cpu: 250m, memory: 512Mi, ephemeral-storage: 1Gi }
+    limits: { memory: 1Gi, ephemeral-storage: 1Gi }
