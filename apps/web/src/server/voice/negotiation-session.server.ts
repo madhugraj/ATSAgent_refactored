@@ -58,7 +58,7 @@ import {
 } from "./negotiation-call-tools";
 import { amountsIn } from "./negotiation-graders";
 import { negotiationSystemPrompt, negotiationFirstWords } from "./negotiation-prompt";
-import { dialNumber } from "./phone";
+import { dialNumber } from "@ats/std/shared";
 import { Resampler } from "./resample";
 import { localNow, retryAt } from "./schedule";
 import { phoneScreeningPolicyOf } from "./settings.server";

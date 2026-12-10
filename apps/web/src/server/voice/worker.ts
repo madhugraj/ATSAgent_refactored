@@ -27,6 +27,7 @@ import "../../lib/desk-roles.server";
 import "../candidates/identity-effects.server";
 import "../../pipeline-ports.server";
 import "../../lib/labour-rules-port.server";
+import "./voice-ports.server";
 
 const POLL_MS = 15_000;
 

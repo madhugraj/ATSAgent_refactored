@@ -49,7 +49,7 @@ import { ECHO_TAIL_MS, TurnDetector } from "./turn-detector";
 import { readsOutWorkings, WORKINGS_CORRECTION } from "./spoken-guard";
 import { GREETING_WAIT_MS, greetingCue, ReadyGreeting } from "./greeting";
 import { TURN_TIMING, TurnKeeper } from "./turns";
-import { dialNumber } from "./phone";
+import { dialNumber } from "@ats/std/shared";
 import { Resampler } from "./resample";
 import { afterAttempt, callbackAt, localNow } from "./schedule";
 import { phoneScreeningPolicyOf } from "./settings.server";
