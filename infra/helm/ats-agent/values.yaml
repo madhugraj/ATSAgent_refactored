@@ -151,3 +151,43 @@ bootProof:
   resources:
     requests: { cpu: 500m, memory: 1Gi }
     limits: { cpu: "1", memory: 2Gi }
+
+# Scheduled jobs (templates/cronjobs.yaml, ruling 27). Ported from live
+# infra/k8s/cronjobs.yaml (applied by hand outside the chart today). Off by
+# default; values-prod.yaml turns them on to match live exactly. Each job POSTs
+# http://<fullname>-app/api/public/<route> with CRON_SECRET from env.existingSecret.
+cronJobs:
+  enabled: false
+  image: curlimages/curl:8.10.1
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  ttlSecondsAfterFinished: 600
+  tolerations:
+    - { effect: NoSchedule, key: kubernetes.io/arch, operator: Equal, value: amd64 }
+  resources:
+    requests: { cpu: 50m, memory: 64Mi, ephemeral-storage: 1Gi }
+    limits: { ephemeral-storage: 1Gi }
+  jobs:
+    agent-tick:
+      enabled: true
+      schedule: "*/1 * * * *"
+      activeDeadlineSeconds: 190
+      curlTimeoutSeconds: 170
+      containerName: curl
+    cv-processing:
+      enabled: true
+      schedule: "*/2 * * * *"
+      activeDeadlineSeconds: 190
+      curlTimeoutSeconds: 170
+    process-email-outbox:
+      enabled: true
+      schedule: "*/5 * * * *"
+      activeDeadlineSeconds: 120
+      curlTimeoutSeconds: 100
+      containerName: curl
+    inbox-sync: # Microsoft 365 careers mailbox
+      enabled: true
+      schedule: "*/5 * * * *"
+      activeDeadlineSeconds: 190
+      curlTimeoutSeconds: 170

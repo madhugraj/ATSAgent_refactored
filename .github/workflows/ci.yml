@@ -147,6 +147,11 @@ jobs:
             grep -q "$e" /tmp/render-values-prod.yaml || { echo "::error::chart does not run $e"; exit 1; }
             grep -q "${e#.output/}" scripts/image-boot-proof.mjs || { echo "::error::boot proof does not cover $e"; exit 1; }
           done
+          # CronJobs (ruling 27): off by default, the four live ones in prod.
+          ! grep -q "kind: CronJob" /tmp/render-values.yaml || { echo "::error::CronJobs render with default values"; exit 1; }
+          for j in agent-tick cv-processing process-email-outbox inbox-sync; do
+            grep -q "name: ats-agent-$j\$" /tmp/render-values-prod.yaml || { echo "::error::prod render lacks CronJob ats-agent-$j"; exit 1; }
+          done
           ! $HELM template ats-agent $C -f $C/values-prod.yaml --set image.tag=ci00000 >/dev/null 2>&1 \
             || { echo "::error::chart renders without bootProof.imageDigest"; exit 1; }
 
