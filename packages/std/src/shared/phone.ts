@@ -1,5 +1,6 @@
 /**
- * The number the voice worker dials for a candidate, from the free text the
+ * (Moved from apps/web/src/server/voice/phone.ts, Phase 6 gap G3: pure, used
+ * by voice and interviews.) The number the voice worker dials for a candidate, from the free text the
  * candidate (or a job board) gave. v1 dials Indian mobiles only, in the
  * 10-digit national form the PBX dial plan expects; anything else is refused
  * and the candidate gets the e-mailed assessment instead. Phone numbers never

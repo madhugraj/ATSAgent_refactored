@@ -77,7 +77,7 @@ export async function saveMobileByLink(
 ): Promise<{ ok: true; phoneLast4: string | null } | { ok: false; error: string }> {
   const r = await byToken(token);
   if (!r) return { ok: false, error: "This link is not valid." };
-  const { dialNumber } = await import("../server/voice/phone");
+  const { dialNumber } = await import("@ats/std/shared");
   const clean = input.phone?.trim() || null;
   const n = clean ? dialNumber(clean) : null;
   if (clean && !n)

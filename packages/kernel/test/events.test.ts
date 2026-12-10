@@ -143,6 +143,7 @@ describe("ports registries", () => {
       cancelStale: async () => 0,
       afterSubjectsDeleted: async () => {},
       kick: () => {},
+      closeRoundRequests: async () => 0,
     };
     registerAgentPort(port);
     expect(agentPort()).toBe(port);

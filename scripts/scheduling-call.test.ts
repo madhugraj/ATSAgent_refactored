@@ -40,6 +40,9 @@ const tools = await import("../apps/web/src/server/voice/scheduling-call-tools")
 const brief = await import("../apps/web/src/server/voice/scheduling-brief.server");
 const prompt = await import("../apps/web/src/server/voice/scheduling-prompt");
 const request = await import("../apps/web/src/server/voice/scheduling-request.server");
+// slot-offers asks voice for the call through the kernel scheduling-call port
+// (phase6-runbook §0d); boot.ts registers it in the app, this test wires it.
+await import("../apps/web/src/server/voice/voice-ports.server");
 const outcome = await import("../apps/web/src/server/voice/scheduling-outcome.server");
 const settings = await import("../apps/web/src/server/voice/settings.server");
 const gw = await import("../apps/web/src/lib/ai-gateway.server");

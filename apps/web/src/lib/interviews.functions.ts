@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { agentPort } from "@ats/kernel/server";
 import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
 
@@ -765,8 +766,15 @@ export const recordMissedRound = createServerOnlyFn(async function recordMissedR
     detail: { outcome, note: note || null, level: r.level },
   });
   if (outcome !== "candidate_no_show") await apologiseToCandidate(orgId, r);
-  const { closeRoundRequests } = await import("../server/agents/runtime.server");
-  await closeRoundRequests(orgId, r.applicationId, r.level);
+  // runtime.closeRoundRequests through the kernel agent port (G1: interviews
+  // never imports the agents runtime). Unregistered (no boot.ts): logged, and
+  // the decision still stands, as stage-events does for cancelStale.
+  const port = agentPort();
+  if (port) await port.closeRoundRequests(orgId, r.applicationId, r.level);
+  else
+    console.error(
+      "[interviews] agent port not registered (boot.ts / agent-port.server): round requests left open",
+    );
   // A panellist who did not join and gave no notice: warned, escalated to the
   // HR heads, and replaced by a stand-in before new times go to the candidate.
   const missed =
