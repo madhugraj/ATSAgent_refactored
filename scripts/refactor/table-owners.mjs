@@ -175,11 +175,12 @@ const SYNC_60C03B7 = {
     "candidate_terms",
     "candidate_term_runs",
     "candidate_concepts",
-    "candidate_competencies",
-    "candidate_competency_runs",
   ],
   matching: [
-    // per-entity match tables stay with matching (ruling 33)
+    // per-entity match tables stay with matching (ruling 33); the writer of
+    // candidate_competencies* is candidates/competencies.server → matching
+    "candidate_competencies",
+    "candidate_competency_runs",
     "profile_match_scores",
     "profile_match_runs",
   ],
@@ -191,6 +192,8 @@ const SYNC_60C03B7 = {
     "thesaurus_labels",
     "thesaurus_relations",
     "thesaurus_documents",
+    // sector_taxonomy_terms is vocabulary: jd-import (requisitions) writes it
+    // through a knowledge-owned function (a downward call), ruling 33 (1)
     "sector_taxonomy_terms",
     "term_vectors",
     "concept_vectors",
