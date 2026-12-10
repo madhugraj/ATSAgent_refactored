@@ -396,6 +396,8 @@ if (!DRY) {
   write(reportPath, lines.join("\n"));
   fs.writeFileSync(shaFile, TO + "\n");
 }
-console.log(lines.slice(0, 15).join("\n"));
+// A dry run writes nothing, so it prints the whole report (conflicts and
+// placements included); a real run prints the summary and writes the file.
+console.log((DRY ? lines : lines.slice(0, 15)).join("\n"));
 console.log(DRY ? "(dry run: nothing written)" : `report: ${reportPath}`);
 if (owners.status !== 0) console.log("table owners: MISSING owners, see report");
