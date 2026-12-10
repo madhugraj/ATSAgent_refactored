@@ -268,9 +268,13 @@
     "packages/knowledge": {
       "name": "@ats/knowledge",
       "dependencies": {
+        "@ats/ai": "workspace:*",
         "@ats/db": "workspace:*",
         "@ats/kernel": "workspace:*",
+        "@ats/observability": "workspace:*",
         "@ats/std": "workspace:*",
+        "drizzle-orm": "^0.45.4",
+        "zod": "^4.6.7",
       },
       "devDependencies": {
         "@types/bun": "^1.3.14",

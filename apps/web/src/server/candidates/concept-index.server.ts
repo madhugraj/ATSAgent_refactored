@@ -18,7 +18,9 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { normTerm } from "@/lib/term-norm";
+import { labelMatcher, labelTokens, normTerm } from "@ats/knowledge/shared";
+// labelTokens/labelMatcher moved to @ats/knowledge/shared (ruling 33); re-exported for importers.
+export { labelMatcher, labelTokens };
 import {
   candidateClaims,
   candidateCvVersions,
@@ -27,8 +29,7 @@ import {
 } from "@db/schema";
 import { db } from "../db";
 import { log } from "../log";
-import { MEANING } from "../thesaurus/meaning.server";
-import { rowsOf } from "../thesaurus/thesaurus.server";
+import { MEANING, refreshMeaningLinks, rowsOf } from "@ats/knowledge/server";
 
 /** Claims sent to the AI per CV. */
 export const AI_CLAIMS_PER_CV = 100;
@@ -325,50 +326,6 @@ export async function rebuildIndex(orgId: string, candidateIds?: string[]) {
   await buildFacts(orgId, candidateIds);
 }
 
-/** Words of a text as label-comparable tokens (keeps C++, CI/CD, Node.js whole). */
-export function labelTokens(text: string): string[] {
-  return (
-    text
-      .normalize("NFD")
-      .replace(/\p{M}+/gu, "")
-      .match(/[\p{L}\p{N}][\p{L}\p{N}+#./&-]*/gu) ?? []
-  ).map((t) => t.replace(/[./&-]+$/, ""));
-}
-
-/** Concepts whose label appears as a whole phrase in a text (the given labels only). */
-export function labelMatcher(
-  labels: { concept_id: string; text: string; case_sensitive: boolean }[],
-): (text: string) => Set<string> {
-  const ci = new Map<string, Set<string>>();
-  const cs = new Map<string, Set<string>>();
-  let maxN = 1;
-  for (const l of labels) {
-    const toks = labelTokens(l.text);
-    if (!toks.length) continue;
-    maxN = Math.max(maxN, toks.length);
-    const map = l.case_sensitive ? cs : ci;
-    const key = l.case_sensitive ? toks.join(" ") : toks.join(" ").toLowerCase();
-    const set = map.get(key) ?? new Set<string>();
-    set.add(l.concept_id);
-    map.set(key, set);
-  }
-  maxN = Math.min(maxN, 6);
-  return (text) => {
-    const out = new Set<string>();
-    const whole = labelTokens(text);
-    const parts = whole.flatMap((t) => t.split(/[/&]+/).filter(Boolean));
-    for (const toks of parts.length === whole.length ? [whole] : [whole, parts]) {
-      const lower = toks.map((t) => t.toLowerCase());
-      for (let i = 0; i < toks.length; i++)
-        for (let n = 1; n <= maxN && i + n <= toks.length; n++) {
-          for (const id of cs.get(toks.slice(i, i + n).join(" ")) ?? []) out.add(id);
-          for (const id of ci.get(lower.slice(i, i + n).join(" ")) ?? []) out.add(id);
-        }
-    }
-    return out;
-  };
-}
-
 /**
  * Any usable concept's own label found as a whole phrase in a claim of the
  * latest accepted CV — what words would find, without AI. Every concept, not
@@ -567,4 +524,36 @@ export async function conceptsFor(orgId: string, candidateIds: string[]) {
       });
   }
   return out;
+}
+
+/**
+ * Embed what is new, relink, and rebuild the organisation's concept index.
+ * Knowledge (L2) embeds and relinks (refreshMeaningLinks); the concept index is
+ * candidates' (it writes candidate_terms/candidate_concepts), so the rebuild
+ * is composed here, downward (ruling 33). Behaviour as before the split.
+ */
+export async function refreshMeaning(orgId: string, opts: { conceptsChanged?: boolean } = {}) {
+  const r = await refreshMeaningLinks(orgId, opts);
+  if (!r.ok) return { ok: false as const, concepts: r.concepts, terms: r.terms };
+  if (r.scope === "all") {
+    await rebuildIndex(orgId);
+    return {
+      ok: true as const,
+      concepts: r.concepts,
+      terms: r.terms,
+      links: r.links,
+      scope: "all",
+    };
+  }
+  if (r.scope === "none")
+    return { ok: true as const, concepts: 0, terms: 0, links: 0, scope: "none" };
+  const keys = r.termKeys;
+  const ids = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      select distinct candidate_id as id from candidate_terms
+      where org_id = ${orgId}::uuid
+        and term_norm = any(${`{${keys.map((x) => `"${x.replace(/["\\]/g, "\\$&")}"`).join(",")}}`}::text[])`),
+  ).map((x) => x.id);
+  if (ids.length) await rebuildIndex(orgId, ids);
+  return { ok: true as const, concepts: 0, terms: r.terms, links: r.links, scope: "new" };
 }
