@@ -198,8 +198,10 @@ test("boot registers the labour-rules port; @ats/org reads approved rules throug
       insert into policy_findings (org_id, url, quote, area, summary, rule, status)
       values (${org!.id}, 'https://www.lavoro.gov.it/x', 'q', 'contracts', 's',
               'Boot rule text', 'approved')`;
-    // Under NODE_ENV=test an unregistered port returns no rules, so a line
-    // here proves boot registered the labour-policy implementation.
+    // PERMANENT: this assertion guards the test-only [] fallback of
+    // labourRulesPort() (reviewer, #102). Under NODE_ENV=test an unregistered
+    // port returns no rules, so a line here proves boot registered the
+    // labour-policy implementation. Do not remove it while that fallback exists.
     const lines = await labourRulesPort()(org!.id);
     expect(lines).toEqual([
       "• Labour rule (all locations — contracts): Boot rule text (source: www.lavoro.gov.it)",
