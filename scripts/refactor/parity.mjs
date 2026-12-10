@@ -55,6 +55,12 @@ for (const f of sourceFiles) {
     reasons.add(f);
     continue;
   }
+  // Ruling 27: live's raw k8s manifests are deployed through the Helm chart
+  // (infra/helm/ats-agent; Dev 3 converts them), never copied as files.
+  if (f.startsWith("infra/k8s/")) {
+    reasons.add(f);
+    continue;
+  }
   const target = mapPath(f);
   if (!target || !newFiles.has(target)) missing.push(`${f}  ->  ${target ?? "(dropped)"}`);
 }

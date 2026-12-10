@@ -67,7 +67,7 @@ export const RULES = [
   ["legal", /^src\/lib\/legal\/|^src\/(lib|server)\/org-agreements/],
   [
     "comms",
-    /^src\/lib\/(email-templates|send-email|email-outbox|email-settings|email-brand|ics|local-inbox)|^src\/server\/email-brand/,
+    /^src\/lib\/(email-templates|send-email|email-outbox|email-settings|email-brand|ics|local-inbox|m365-mailbox)|^src\/server\/email-brand/, // m365-mailbox: ruling 26
   ],
   [
     "integrations",
