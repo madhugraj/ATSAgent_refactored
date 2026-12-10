@@ -16,7 +16,7 @@ Sources: `phase8-helm-deploy-plan.md`, `evidence/prod-catch-up.md` §0 / §0b (i
   (`cnpg-system`) is scaled to zero 9 PM–8 AM IST and at weekends, and `deploy-helm.sh` refuses to run outside
   those hours. Allow 3 hours: the voice worker's 1900 s grace period alone can take about 32 min to roll out.
 - People: one operator at the keyboard, the reviewer, and the product owner reachable for the 🔒 steps.
-- Record here: the window, the operator, the live release revision at the start (`helm -n ats-agent-prod history
+- Record here: the window, the operator, the state of the three live workflows before §1b (for rollback), the live release revision at the start (`helm -n ats-agent-prod history
 ats-agent --max 1`; it was 98 on 2026-12-10), and the refactor SHA being deployed.
 
 ## 1. Freeze and final sync (T−3 to T−1 days)
@@ -25,6 +25,26 @@ ats-agent --max 1`; it was 98 on 2026-12-10), and the refactor SHA being deploye
    and no manual `kubectl apply` or `helm upgrade` against `ats-agent-prod`. Announce it to everyone who deploys.
 2. Dev 1: the final catch-up sync (`scripts/refactor/sync.mjs`) to the frozen live SHA. Record that SHA.
 3. The refactor's `main` is green (`verify`, `python-services`) at the SHA to deploy.
+
+## 1b. Switch off the live automated deploys (🔒 PO; at the START of the window, before §4)
+
+The freeze stops merges, but not a cron or a manual `workflow_dispatch`. Between adoption (§5) and the end of
+the window, any run of these could redeploy the **live** chart over the refactored release, or "fix drift"
+back to live. So all three are disabled **first**, before anything touches the release:
+
+```bash
+L=madhugraj/ATSAgent   # the live repo
+gh -R $L workflow list --all --json path,state -q '.[] | "\(.path) \(.state)"'   # RECORD this in §0
+for w in deploy-gke.yml deploy.yml fix-drift.yml; do gh -R $L workflow disable "$w"; done
+gh -R $L workflow list --all --json path,state -q '.[] | "\(.path) \(.state)"'   # all three: disabled_manually
+gh -R $L run list --status in_progress --limit 20        # must be empty for these three; wait or cancel
+```
+
+- Record each workflow's state from before in §0. Read-only check on 2026-12-10: all three were `active`. §10 rollback restores exactly those states.
+- Also tell everyone with cluster access: no manual `helm upgrade` or `kubectl apply` in `ats-agent-prod` until
+  sign-off.
+- The disable is reversible. Permanent retirement (deleting the files, superseding the docs) is §9, after
+  sign-off.
 
 ## 2. Gate: parity (must be green)
 
@@ -118,18 +138,19 @@ Record the new revision number.
    CV opens.
 5. The DB has not changed: `Cluster` is healthy with 2 instances, and the WAL archive is still advancing.
 
-## 9. Switch off the live deploy paths (🔒 PO)
+## 9. Retire the live deploy paths for good (🔒 PO; after §8 and sign-off)
 
-From this point the refactor repo is the only deployer. In the live repo (live main `65e851d`):
+The three workflows have been **disabled** since §1b. This step makes the switch-off permanent, in the live
+repo (live main `65e851d`):
 
-| Path                                                                      | Action                                                                        |
-| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `.github/workflows/deploy-gke.yml` (push to `main`, plus manual dispatch) | Disable the workflow (`gh workflow disable`), or delete it in a final live PR |
-| `.github/workflows/deploy.yml` (Cloud Run, push to `main`)                | Disable it (the legacy target)                                                |
-| `.github/workflows/fix-drift.yml` (daily cron)                            | Disable it, or confirm it never touches `ats-agent-prod`                      |
-| Manual Kaniko + `helm upgrade` from `dev/combined` (deployment doc §L.1)  | Mark the doc superseded and point it at this runbook                          |
-| Manual `kubectl apply -f infra/k8s/cronjobs.yaml`                         | Mark the file "Helm-owned, do not apply", or delete it                        |
-| `scripts/deploy.sh` here (legacy `atsiq`)                                 | Product owner decides on retiring `atsiq` (#81 §5.3), then delete it          |
+| Path                                                                      | Action                                                                                         |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `.github/workflows/deploy-gke.yml` (push to `main`, plus manual dispatch) | Disabled in §1b; delete it in a final live PR                                                  |
+| `.github/workflows/deploy.yml` (Cloud Run, push to `main`)                | Disabled in §1b; delete it (the legacy target)                                                 |
+| `.github/workflows/fix-drift.yml` (daily cron)                            | Disabled in §1b; delete it, or confirm it never touches `ats-agent-prod` before re-enabling it |
+| Manual Kaniko + `helm upgrade` from `dev/combined` (deployment doc §L.1)  | Mark the doc superseded and point it at this runbook                                           |
+| Manual `kubectl apply -f infra/k8s/cronjobs.yaml`                         | Mark the file "Helm-owned, do not apply", or delete it                                         |
+| `scripts/deploy.sh` here (legacy `atsiq`)                                 | Product owner decides on retiring `atsiq` (#81 §5.3), then delete it                           |
 
 Then archive the live repo, or make it read-only, when the product owner says so.
 
