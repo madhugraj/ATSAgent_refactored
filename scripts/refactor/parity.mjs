@@ -3,11 +3,14 @@
 // new path, or appear on the written exclusion list
 // (docs/refactor/sync-exclusions.txt). Exits 1 on any gap.
 //
-// Usage: node parity.mjs <source-checkout>
+// Usage: node parity.mjs <source-checkout> [--cutover]
+//   --cutover (Phase 10 gate): also fails while any live infra/k8s manifest
+//   is still pending Helm conversion (ruling 27).
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 
-const SRC = process.argv[2];
+const SRC = process.argv.slice(2).find((a) => !a.startsWith("--"));
+const CUTOVER = process.argv.includes("--cutover");
 if (!SRC) {
   console.error("usage: node parity.mjs <source-checkout-at-SOURCE_SHA>");
   process.exit(2);
@@ -48,11 +51,34 @@ const EXCLUDED = {
     "refactor rule 5: never copy test_data/; fixture, unreferenced by the suite (89/89 green without it)",
 };
 
+/**
+ * Ruling 27: live's raw k8s manifests are deployed through the Helm chart,
+ * never copied. A manifest counts only once Dev 3's conversion has landed:
+ * list it here with the chart templates that render it (each must exist).
+ * Every other live infra/k8s file is "pending Helm conversion (Dev 3)",
+ * reported separately, and fails --cutover.
+ */
+const HELM_CONVERTED = {
+  // "infra/k8s/cronjobs.yaml": ["infra/helm/ats-agent/templates/cronjobs.yaml"],
+};
+
 const missing = [];
 const reasons = new Set();
+const pendingHelm = [];
+let helmConverted = 0;
 for (const f of sourceFiles) {
   if (EXCLUDED[f]) {
     reasons.add(f);
+    continue;
+  }
+  if (f.startsWith("infra/k8s/")) {
+    const templates = HELM_CONVERTED[f];
+    if (!templates) pendingHelm.push(f);
+    else {
+      const absent = templates.filter((t) => !newFiles.has(t));
+      if (absent.length) missing.push(`${f}  ->  Helm templates absent: ${absent.join(", ")}`);
+      else helmConverted++;
+    }
     continue;
   }
   const target = mapPath(f);
@@ -69,12 +95,26 @@ fs.writeFileSync(
 );
 
 console.log(
-  `parity: ${sourceFiles.length} source files -> ${sourceFiles.length - missing.length - reasons.size} matched, ` +
-    `${reasons.size} excluded, ${missing.length} missing`,
+  `parity: ${sourceFiles.length} source files -> ` +
+    `${sourceFiles.length - missing.length - reasons.size - pendingHelm.length} matched ` +
+    `(${helmConverted} via Helm), ${reasons.size} excluded, ` +
+    `${pendingHelm.length} pending Helm conversion (Dev 3), ${missing.length} missing`,
 );
+if (pendingHelm.length) {
+  console.error("\nPENDING HELM CONVERSION (Dev 3, ruling 27; not deployed by the chart yet):");
+  for (const f of pendingHelm) console.error("  " + f);
+}
 if (missing.length) {
   console.error("\nMISSING (in source, not on the exclusion list, absent at the new path):");
   for (const m of missing) console.error("  " + m);
   process.exit(1);
 }
-console.log("ok — full parity");
+if (CUTOVER && pendingHelm.length) {
+  console.error(`\ncut-over blocked: ${pendingHelm.length} live k8s manifest(s) not in the chart`);
+  process.exit(1);
+}
+console.log(
+  pendingHelm.length
+    ? "ok — parity (Helm conversions pending; --cutover fails)"
+    : "ok — full parity",
+);

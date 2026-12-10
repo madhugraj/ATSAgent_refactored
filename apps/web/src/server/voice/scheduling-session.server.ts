@@ -34,7 +34,7 @@ import {
   openingWatch,
   setCall,
 } from "./call-session.server";
-import { dialNumber } from "./phone";
+import { dialNumber } from "@ats/std/shared";
 import { Resampler } from "./resample";
 import { CallStatsTracker } from "./call-stats";
 import { voiceDebug } from "./debug";

@@ -234,6 +234,7 @@ const R = {
   deleted: [],
   skipped: [],
   unresolved: [],
+  helm: [],
 };
 const tmp = fs.mkdtempSync("/tmp/ats-sync-");
 const blob = (sha, f) => gitBuf(LIVE, "show", `${sha}:${f}`);
@@ -246,6 +247,13 @@ const write = (p, buf) => {
 for (const [status, f] of changes) {
   if (excluded(f)) {
     R.skipped.push(`${f} (excluded)`);
+    continue;
+  }
+  // Ruling 27: live's raw k8s manifests are deployed here through the Helm
+  // chart (infra/helm/ats-agent). Never place them in the tree; Dev 3
+  // converts each change into chart templates + values-prod.
+  if (f.startsWith("infra/k8s/")) {
+    R.helm.push({ f, status });
     continue;
   }
   const target = resolve(bootstrapPath(f));
@@ -365,6 +373,7 @@ const lines = [
   `| conflicts | ${R.conflicts.length} |`,
   `| unresolved paths | ${R.unresolved.length} |`,
   `| excluded | ${R.skipped.length} |`,
+  `| Helm conversions for Dev 3 (infra/k8s) | ${R.helm.length} |`,
   `| scripts/ with ../src specifiers rewritten | ${rewritten.length} |`,
   "",
   "## Conflicts: domain logic (Developer 2)",
@@ -378,6 +387,11 @@ const lines = [
   "",
   "## New files (placed app-side unless their directory moved; `domain` per domains.mjs)",
   ...R.added.map((a) => `- \`${a.target}\` (${a.domain})`),
+  "",
+  "## Helm: Dev 3 converts (live infra/k8s/*, ruling 27; not placed)",
+  ...R.helm.map(
+    (h) => `- \`${h.f}\` (${h.status}) → templates in \`infra/helm/ats-agent\`, on in values-prod`,
+  ),
   "",
   "## Deleted",
   ...R.deleted.map((d) => `- \`${d.target}\``),
@@ -396,6 +410,8 @@ if (!DRY) {
   write(reportPath, lines.join("\n"));
   fs.writeFileSync(shaFile, TO + "\n");
 }
-console.log(lines.slice(0, 15).join("\n"));
+// A dry run writes nothing, so it prints the whole report (conflicts and
+// placements included); a real run prints the summary and writes the file.
+console.log((DRY ? lines : lines.slice(0, 16)).join("\n"));
 console.log(DRY ? "(dry run: nothing written)" : `report: ${reportPath}`);
 if (owners.status !== 0) console.log("table owners: MISSING owners, see report");
