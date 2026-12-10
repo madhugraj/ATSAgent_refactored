@@ -1,0 +1,100 @@
+{{- /*
+MinIO object storage (ruling 28): CV vault, templates, brand logos. The app
+reaches it through S3_* in env.existingSecret. Ported from the live objects
+in ats-agent-prod, which were applied by hand outside the release. Off by
+default; values-prod.yaml turns it on to match live.
+
+The PVC holds the stored objects. It is never deleted by Helm
+(resource-policy: keep). At cut-over, ADOPT the existing PVC, Deployment and
+Service into the release (helm ownership label and annotations). Never delete
+and recreate them. The Deployment selector (app: <fullname>-minio) is
+immutable and equals live's.
+*/ -}}
+{{- if .Values.minio.enabled }}
+{{- $name := printf "%s-minio" (include "atsagent.fullname" .) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "atsagent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: object-storage
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.minio.persistence.storageClassName }}
+  resources:
+    requests:
+      storage: {{ .Values.minio.persistence.size }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "atsagent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: object-storage
+spec:
+  type: ClusterIP
+  selector:
+    app: {{ $name }}
+  ports:
+    - port: 9000
+      targetPort: 9000
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "atsagent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: object-storage
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # RWO volume: never two pods at once
+  selector:
+    matchLabels:
+      app: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app: {{ $name }}
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.minio.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: minio
+          image: {{ .Values.minio.image }}
+          args: [server, /data, --address, ":9000"]
+          envFrom:
+            - secretRef:
+                name: {{ .Values.minio.existingSecret }}
+          ports:
+            - containerPort: 9000
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /minio/health/ready
+              port: 9000
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.minio.resources | nindent 12 }}
+          securityContext:
+            capabilities:
+              drop: [NET_RAW]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ $name }}
+{{- end }}
