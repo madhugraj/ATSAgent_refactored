@@ -82,6 +82,15 @@ postgres:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
 
+  # Backups (#66; ruling 28). OFF here and in values-prod: turning them on is a
+  # product-owner step (bucket, IAM, secret first: infra/backups/README.md).
+  backup:
+    enabled: false
+    destinationPath: "gs://atsiq/cnpg/ats-agent-db"
+    credentialsSecret: ats-agent-db-backup-gcs # key gcsCredentials
+    retentionPolicy: "30d" # unlocked: candidate erasure must stay possible
+    schedule: "0 0 3 * * *" # CNPG 6-field cron: 03:00 UTC = 08:30 IST
+
 app:
   replicas: 2
   serviceAccount:
@@ -209,3 +218,17 @@ minio:
   resources:
     requests: { cpu: 250m, memory: 512Mi, ephemeral-storage: 1Gi }
     limits: { memory: 1Gi, ephemeral-storage: 1Gi }
+  # Nightly mirror to GCS (#66 MinIO plan A; templates/minio-backup.yaml). OFF
+  # here and in values-prod; a product-owner step turns it on.
+  backup:
+    enabled: false
+    schedule: "30 3 * * *" # 03:30 UTC, after the DB base backup
+    destination: atsiq/minio/ # <bucket>/<prefix>/ on storage.googleapis.com
+    credentialsSecret: ats-agent-minio-backup # GCS_ACCESS_KEY, GCS_SECRET_KEY (HMAC)
+    activeDeadlineSeconds: 3600
+    image:
+      repository: minio/mc
+      digest: "" # required when enabled: sha256:… of the pinned mc release
+    resources:
+      requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 256Mi }
+      limits: { memory: 512Mi, ephemeral-storage: 256Mi }
