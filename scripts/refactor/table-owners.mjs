@@ -171,16 +171,14 @@ const SYNC_60C03B7 = {
     "candidate_archive_items",
     "candidate_formatted_cvs",
     "candidate_facts", // writer: server/candidates/cv-facts.server
-  ],
-  matching: [
-    // thesaurus + concept index (writers: server/thesaurus/*, candidates/concept-index)
+    // PR #121 (Dev 2; ruling pending, revises ruling 17): the thesaurus core
+    // and concept index move to candidates, so the tables they alone write
+    // move with them (writers: server/thesaurus/{thesaurus,verify,meaning},
+    // candidates/concept-index).
     "thesaurus_concepts",
     "thesaurus_labels",
     "thesaurus_relations",
     "thesaurus_documents",
-    "sector_taxonomy_terms",
-    "candidate_competencies",
-    "candidate_competency_runs",
     "candidate_terms",
     "candidate_term_runs",
     "candidate_concepts",
@@ -188,6 +186,14 @@ const SYNC_60C03B7 = {
     "term_vectors",
     "concept_vectors",
     "term_concept_links",
+  ],
+  matching: [
+    // competencies + profile match (writers: candidates/{competencies,profile-match}).
+    // sector_taxonomy_terms: its only writer is lib/jd-import (requisitions);
+    // owner left here pending the reviewer (PR #121).
+    "sector_taxonomy_terms",
+    "candidate_competencies",
+    "candidate_competency_runs",
     "profile_match_scores",
     "profile_match_runs",
   ],
