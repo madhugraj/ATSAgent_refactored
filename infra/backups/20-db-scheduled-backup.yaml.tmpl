@@ -1,0 +1,21 @@
+# Nightly base backup of ats-agent-db. As a chart template
+# (templates/postgres-scheduled-backup.yaml), rendered only when backups are on.
+# Apply (helm upgrade) ONLY after WAL archiving is confirmed (README §3).
+# Base backup + archived WAL = point-in-time recovery across the 30d window.
+{{- if and .Values.postgres.enabled .Values.postgres.backup.enabled }}
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ .Values.postgres.clusterName }}-nightly
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "atsagent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres-backup
+spec:
+  schedule: {{ .Values.postgres.backup.schedule | quote }}
+  backupOwnerReference: self
+  cluster:
+    name: {{ .Values.postgres.clusterName }}
+  # First base backup at once, so protection does not wait for the night.
+  immediate: true
+{{- end }}
