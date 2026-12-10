@@ -34,6 +34,8 @@ import "./lib/labour-rules-port.server";
 import "./lib/screening-prompt-port.server";
 // @ats/matching: claim-verification port, candidate.captured handler, 9b shadow hook.
 import "./matching-ports.server";
+// @ats/std: the 9b parser shadow hook.
+import "./std-ports.server";
 // Voice's implementations of the ports interviews calls (scheduling call).
 import "./server/voice/voice-ports.server";
 import { afterSubjectsDeleted, cancelRun } from "./server/agents/runtime.server";
