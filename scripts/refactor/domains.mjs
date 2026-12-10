@@ -117,6 +117,35 @@ export const RULES = [
   // ---- catch-alls (must shrink to zero; inventory fails otherwise) ------
   ["org", /^src\/server\/org-|^src\/lib\/integrations/],
   ["std", /^src\/lib\/(interview-with|meeting-ref|career-ladder)/],
+
+  // ---- files new in live by SOURCE_SHA 60c03b7 that no rule matched (54 at
+  // the inventory refresh, 2026-12-10). PROPOSED for the reviewer: moved files
+  // follow their current home; the rest follow the owner of the tables they
+  // write (rulings 17, 24) or their single purpose. --------------------------
+  [
+    "ai",
+    /^src\/lib\/(ai-field-guard|ai-timeouts|sanitize-untrusted)|^src\/server\/ai-(field-issues|priority)/,
+  ],
+  ["kernel", /^src\/lib\/capabilities/], // ruling 16: capabilities → kernel
+  ["desk", /^src\/lib\/desk-roles\.server/], // app-side implementation of the desk-roles port (ruling 12)
+  ["std", /^src\/lib\/(batch-loader|docx-layout|experience-years)/],
+  ["web/src", /^src\/lib\/(home-prefetch|query-client|route-guard|search-query)/],
+  ["platform-http", /^src\/server\/compress/],
+  ["auth", /^src\/server\/password-lock/],
+  [
+    "requisitions",
+    /^src\/lib\/(jd-docx|jd-file|jd-import|jd-pdf|jd-quality|jd-requirements|scoring-template)/,
+  ],
+  [
+    "candidates",
+    /^src\/lib\/pool-(contact|list|table)|^src\/server\/candidates\/(archive-import|candidate-profiles|cv-facts|cv-language|identity|language-levels|pool-skill-search|versions)/,
+  ],
+  [
+    "matching",
+    /^src\/lib\/(thesaurus-|term-norm)|^src\/server\/thesaurus\/|^src\/server\/candidates\/(competencies|concept-index|profile-match)/,
+  ],
+  ["analytics", /^src\/server\/(insights|insight-window|ontology\/)/],
+  ["voice", /^src\/lib\/voice-quality/],
 ];
 
 export const domainOf = (f) => (RULES.find(([, r]) => r.test(f)) || ["UNMAPPED"])[0];
