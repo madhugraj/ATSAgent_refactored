@@ -239,6 +239,17 @@
         "@types/bun": "^1.3.14",
       },
     },
+    "packages/interviews": {
+      "name": "@ats/interviews",
+      "dependencies": {
+        "@ats/db": "workspace:*",
+        "@ats/kernel": "workspace:*",
+        "@ats/std": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.3.14",
+      },
+    },
     "packages/kernel": {
       "name": "@ats/kernel",
       "dependencies": {
@@ -266,8 +277,41 @@
         "@types/bun": "^1.3.14",
       },
     },
+    "packages/matching": {
+      "name": "@ats/matching",
+      "dependencies": {
+        "@ats/db": "workspace:*",
+        "@ats/kernel": "workspace:*",
+        "@ats/std": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.3.14",
+      },
+    },
     "packages/observability": {
       "name": "@ats/observability",
+      "devDependencies": {
+        "@types/bun": "^1.3.14",
+      },
+    },
+    "packages/offers": {
+      "name": "@ats/offers",
+      "dependencies": {
+        "@ats/db": "workspace:*",
+        "@ats/kernel": "workspace:*",
+        "@ats/std": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.3.14",
+      },
+    },
+    "packages/onboarding": {
+      "name": "@ats/onboarding",
+      "dependencies": {
+        "@ats/db": "workspace:*",
+        "@ats/kernel": "workspace:*",
+        "@ats/std": "workspace:*",
+      },
       "devDependencies": {
         "@types/bun": "^1.3.14",
       },
@@ -396,11 +440,19 @@
 
     "@ats/integrations": ["@ats/integrations@workspace:packages/integrations"],
 
+    "@ats/interviews": ["@ats/interviews@workspace:packages/interviews"],
+
     "@ats/kernel": ["@ats/kernel@workspace:packages/kernel"],
 
     "@ats/legal": ["@ats/legal@workspace:packages/legal"],
 
+    "@ats/matching": ["@ats/matching@workspace:packages/matching"],
+
     "@ats/observability": ["@ats/observability@workspace:packages/observability"],
+
+    "@ats/offers": ["@ats/offers@workspace:packages/offers"],
+
+    "@ats/onboarding": ["@ats/onboarding@workspace:packages/onboarding"],
 
     "@ats/org": ["@ats/org@workspace:packages/org"],
 
