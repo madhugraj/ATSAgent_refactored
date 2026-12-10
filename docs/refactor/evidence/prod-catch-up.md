@@ -109,6 +109,18 @@ recreated, and they are not in Git.
 
 ### Adoption runbook (Phase 10; for the first `helm upgrade` from this repo, needs the product owner's approval)
 
+> **This is a production change.** Relabelling and annotating live objects changes production. It happens
+> **only inside the cut-over window the product owner approved**, immediately before
+> `scripts/deploy-helm.sh --cutover-approved`. Never do it in advance.
+>
+> **One owner only.** After adoption, Helm owns these 7 objects. The live repo must stop applying them, or two
+> owners fight over the same objects. Checked on live main `65e851d`: no script or workflow applies
+> `infra/k8s/cronjobs.yaml`. It is only ever applied by hand, as its header says
+> (`kubectl -n ats-agent-prod apply -f infra/k8s/cronjobs.yaml`), and nothing in the live repo applies MinIO.
+> At cut-over: (1) tell the live owner to stop that manual `kubectl apply`; (2) retire the live file, or mark
+> it "Helm-owned, do not apply". From then on, live changes to it reach Dev 3 through the sync report
+> ("Helm: Dev 3 converts").
+
 The objects in A that the chart now renders, the 4 CronJobs (#108) and MinIO's PVC, Service and Deployment
 (#113), already exist outside the release. Helm refuses to create over them ("exists and cannot be imported"),
 and they must **never** be deleted and recreated: the PVC is the stored data. Adopt them in place:
