@@ -21,7 +21,16 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 const PACKAGES = join(import.meta.dir, "..", "packages");
-const MAX_ALIAS_IMPORTS = 7; // TRUE total: 5 alias + 2 relative (counted now). Drop plans in the header — relative: −1 matching Phase 6, −1 interviews Phase 6. 0 by Phase 8.
+/**
+ * Ruling 21: the schema exemption covers exactly these two type-only
+ * `$type<import(...)>` lines (matched by line content), not the whole file.
+ * Any other upward import in schema.ts counts.
+ */
+const SCHEMA_TYPE_EXEMPT = [
+  '$type<import("../../../../apps/web/src/lib/demand-outlook").DemandOutlook>()',
+  '$type<import("../../../../apps/web/src/lib/pay-settings").PayConventions>()',
+];
+const MAX_ALIAS_IMPORTS = 9; // ruling 21: +2 now that schema.ts is scanned line by line — the type-only $type<import(".../apps/web/src/lib/thesaurus-confidence")> (:2303) and (".../jd-requirements") (:5784) lines that came with sync 60c03b7 and hid under the whole-file exemption. Both move their type to packages/db json-types (owners in depcruise-true-count.md). Before: 7 — TRUE total: 5 alias + 2 relative (counted now). Drop plans in the header — relative: −1 matching Phase 6, −1 interviews Phase 6. 0 by Phase 8.
 
 function sourceFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -32,27 +41,26 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-test("packages import the app only through the marked upward shims (cap 7, dropping)", () => {
+test("packages import the app only through the marked upward shims (cap 9, dropping)", () => {
   const offenders: string[] = [];
   const total = sourceFiles(PACKAGES).reduce<string[]>((acc, f) => {
     const rel = f.slice(PACKAGES.length + 1);
     const text = readFileSync(f, "utf8");
-    const isDbSchemaTypeImport =
-      rel === "db/src/server/schema.ts" &&
-      (text.includes('$type<import("../../../../apps/web/src/lib/demand-outlook")') ||
-        text.includes('$type<import("../../../../apps/web/src/lib/pay-settings")'));
-    if (isDbSchemaTypeImport) return acc; // Phase 2 deviation 3: type-only, exempt
     for (const m of text.matchAll(
       /from ["'](@\/|@db\/|(?:\.\.\/)+apps\/)[^"']+["']|import\(["'](@\/|@db\/|(?:\.\.\/)+apps\/)[^"']+["']\)/g,
     )) {
       // A marked line is a known, tracked inversion — still counted, but
       // reported with its marker so the list and the count stay in step.
       const lineNo = text.slice(0, m.index ?? 0).split("\n").length;
+      const line = text.split("\n")[lineNo - 1] ?? "";
+      if (rel === "db/src/server/schema.ts" && SCHEMA_TYPE_EXEMPT.some((e) => line.includes(e)))
+        continue; // Phase 2 deviation 3: these two type-only lines only (ruling 21)
       acc.push(
         `${rel}:${lineNo} (${text.split("\n")[lineNo - 2]?.includes("SHIM(upward)") ? "marked" : "UNMARKED"})`,
       );
     }
     return acc;
   }, offenders);
+  if (offenders.length > MAX_ALIAS_IMPORTS) console.error(offenders.join("\n"));
   expect(offenders.length).toBeLessThanOrEqual(MAX_ALIAS_IMPORTS);
 });
