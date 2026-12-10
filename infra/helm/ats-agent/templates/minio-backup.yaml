@@ -1,0 +1,72 @@
+{{- /*
+Nightly MinIO -> GCS mirror (#66 MinIO plan A; ruling 28). Rendered only when
+minio.enabled AND minio.backup.enabled (both values files: false).
+`mc mirror --overwrite --remove` propagates deletions, so candidate erasure
+reaches the copy. The bucket's versioning + 30-day noncurrent lifecycle (a
+product-owner step in #66) keeps a bad deletion recoverable for 30 days.
+*/ -}}
+{{- if and .Values.minio.enabled .Values.minio.backup.enabled }}
+{{- $name := printf "%s-minio" (include "atsagent.fullname" .) }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}-backup
+  labels:
+    {{- include "atsagent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: object-storage-backup
+spec:
+  schedule: {{ .Values.minio.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: {{ .Values.minio.backup.activeDeadlineSeconds }}
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: {{ include "atsagent.name" . }}
+            app.kubernetes.io/component: object-storage-backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          {{- with .Values.minio.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: mirror
+              image: "{{ .Values.minio.backup.image.repository }}@{{ required "minio.backup.image.digest is required (sha256:…)" .Values.minio.backup.image.digest }}"
+              env:
+                - { name: HOME, value: /tmp } # mc writes its config under $HOME
+                - { name: DEST, value: {{ required "minio.backup.destination is required" .Values.minio.backup.destination | quote }} }
+              envFrom:
+                - secretRef: { name: {{ .Values.minio.existingSecret }} } # MINIO_ROOT_USER / _PASSWORD
+                - secretRef: { name: {{ .Values.minio.backup.credentialsSecret }} } # GCS_ACCESS_KEY / _SECRET_KEY (HMAC)
+              command:
+                - sh
+                - -ec
+                - |
+                  mc alias set src http://{{ $name }}:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null
+                  mc alias set dst https://storage.googleapis.com "$GCS_ACCESS_KEY" "$GCS_SECRET_KEY" >/dev/null
+                  mc mirror --overwrite --remove --quiet src/ "dst/$DEST"
+              resources:
+                {{- toYaml .Values.minio.backup.resources | nindent 16 }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: tmp
+              emptyDir: { sizeLimit: 256Mi }
+{{- end }}

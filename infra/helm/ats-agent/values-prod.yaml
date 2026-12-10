@@ -27,6 +27,8 @@ app:
 # 512Mi crashed the primary during a Talent Brain rebuild (2026-12-07); insight
 # building (concept index, vector inserts) needs the headroom.
 postgres:
+  backup:
+    enabled: false # #66: a product-owner step turns it on (infra/backups/README.md)
   resources:
     requests: { memory: 2Gi }
     limits: { memory: 2Gi }
@@ -48,3 +50,5 @@ cronJobs:
 # Cut-over ADOPTS the existing objects (never recreate: the PVC is the data).
 minio:
   enabled: true
+  backup:
+    enabled: false # #66: a product-owner step turns it on (bucket, HMAC secret, mc digest)

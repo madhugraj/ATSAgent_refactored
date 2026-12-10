@@ -35,4 +35,18 @@ spec:
   {{- if gt (int .Values.postgres.instances) 1 }}
   maxSyncReplicas: {{ .Values.postgres.maxSyncReplicas }}
   {{- end }}
+  {{- if .Values.postgres.backup.enabled }}
+  # WAL archiving + base backups (#66; ruling 28). Off by default: when off,
+  # nothing here renders and the Cluster spec is unchanged (no pod roll).
+  backup:
+    barmanObjectStore:
+      destinationPath: {{ required "postgres.backup.destinationPath is required" .Values.postgres.backup.destinationPath | quote }}
+      googleCredentials:
+        secret:
+          name: {{ .Values.postgres.backup.credentialsSecret }}
+          key: gcsCredentials
+      wal: { compression: gzip }
+      data: { compression: gzip }
+    retentionPolicy: {{ .Values.postgres.backup.retentionPolicy | quote }}
+  {{- end }}
 {{- end }}

@@ -1,0 +1,22 @@
+{{- /*
+Nightly base backup of the CNPG Cluster (#66). Rendered only when backups are
+on. Turn it on (values-prod) ONLY after WAL archiving is confirmed
+(infra/backups/README.md §3). Base backup + archived WAL = point-in-time
+recovery across the retention window.
+*/ -}}
+{{- if and .Values.postgres.enabled .Values.postgres.backup.enabled }}
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ .Values.postgres.clusterName }}-nightly
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "atsagent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres-backup
+spec:
+  schedule: {{ .Values.postgres.backup.schedule | quote }}
+  backupOwnerReference: self
+  cluster:
+    name: {{ .Values.postgres.clusterName }}
+  immediate: true # first base backup at once, not the next night
+{{- end }}
