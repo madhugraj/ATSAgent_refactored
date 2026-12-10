@@ -6,12 +6,13 @@ import { Building2 } from "lucide-react";
 
 import {
   applicationsQuery,
-  candidatesQuery,
+  candidateDirectoryQuery,
   departmentsQuery,
   requisitionsQuery,
 } from "@/lib/data";
+import { requireRouteCapability } from "@/lib/route-guard";
 import { applyInternally } from "@/lib/requisitions.functions";
-import { EmptyState, PageHeader, SkillPills, inr } from "@/components/ats";
+import { EmptyState, PageHeader, SkillPills, money } from "@/components/ats";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,6 +27,7 @@ import {
 } from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/ijp")({
+  beforeLoad: requireRouteCapability,
   head: () => ({
     meta: [
       { title: "Internal Job Postings (IJP) — Talent Acquisition" },
@@ -52,7 +54,7 @@ function Ijp() {
   const reqs = useQuery(requisitionsQuery);
   const depts = useQuery(departmentsQuery);
   const apps = useQuery(applicationsQuery);
-  const cands = useQuery(candidatesQuery);
+  const cands = useQuery(candidateDirectoryQuery);
 
   const [openReq, setOpenReq] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -147,7 +149,8 @@ function Ijp() {
                     <h3 className="truncate font-semibold">{r.title}</h3>
                     <p className="num text-xs text-muted-foreground">
                       {dept?.name ?? "Unassigned"} · {r.location ?? "—"} · {r.experience_min}–
-                      {r.experience_max} yrs · {inr(Number(r.budget_ctc))}
+                      {r.experience_max} yrs ·{" "}
+                      {money(Number(r.budget_ctc), (r as { pay_currency?: string }).pay_currency)}
                     </p>
                   </div>
                   <Button size="sm" onClick={() => setOpenReq(r.id)}>

@@ -14,7 +14,7 @@ import { and, eq, ilike } from "drizzle-orm";
 import type { AppRole } from "@ats/auth/server";
 import { registrableDomain, workEmailProblem } from "@ats/auth/shared";
 
-const ROLE_LABELS: Record<AppRole, string> = {
+export const ROLE_LABELS: Record<AppRole, string> = {
   recruiter: "Recruiter",
   hiring_manager: "Hiring manager",
   department_head: "Department head",
@@ -50,6 +50,7 @@ export async function notifyInvitedMember(args: {
         inviteeName: args.inviteeName ?? undefined,
         inviterName: args.inviterName ?? undefined,
         email: args.email,
+        siteUrl: (await import("@ats/config/server")).env.PUBLIC_SITE_URL.replace(/\/$/, ""),
       },
     });
   } catch (e) {

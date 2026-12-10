@@ -137,7 +137,8 @@ function importLines(used) {
     .map(([module, members]) => `from ${module} import ${[...members].sort().join(", ")}`);
   const stdlib = [...plain.sort(), ...fromLines.filter((l) => !l.startsWith("from pydantic"))];
   const thirdParty = fromLines.filter((l) => l.startsWith("from pydantic"));
-  return thirdParty.length ? [...stdlib, "", ...thirdParty] : stdlib;
+  if (!thirdParty.length) return stdlib;
+  return stdlib.length ? [...stdlib, "", ...thirdParty] : thirdParty;
 }
 
 function capitalize(s) {

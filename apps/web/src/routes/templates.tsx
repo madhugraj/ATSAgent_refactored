@@ -1,12 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Star } from "lucide-react";
 import { JobCard, ZoneOverlay, type JobCardZone } from "@/components/job-card";
 
 import { templatesQuery, type TemplateWire } from "@/lib/data";
 import { errorToastMessage } from "@/lib/errors";
+import { getEmailBrand } from "@/lib/email-brand.functions";
 import {
   analyzeTemplateFile,
   deleteTemplate,
@@ -17,6 +18,7 @@ import {
   uploadTemplateSource,
 } from "@/lib/templates.functions";
 import { extractResumeText } from "@/lib/cv-extract";
+import { readDocxLayoutFromFile, type DocxLayout, type ProfileRow } from "@/lib/docx-layout";
 import { PageHeader } from "@/components/ats";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -54,7 +56,7 @@ const KINDS = [
   {
     kind: "jd" as const,
     title: "Job description templates",
-    hint: "Section headings, order and boilerplate for AI-drafted JDs.",
+    hint: "Section headings, order, boilerplate, accent, letterhead and footer for AI-drafted JDs.",
   },
   {
     kind: "job_card" as const,
@@ -65,6 +67,11 @@ const KINDS = [
     kind: "offer_letter" as const,
     title: "Offer letter templates",
     hint: "Letter structure, clauses and conventions for offer letters.",
+  },
+  {
+    kind: "cv" as const,
+    title: "CV templates",
+    hint: "Section order, letterhead, footer and anonymising for candidate CVs you send on.",
   },
 ];
 
@@ -88,13 +95,25 @@ type EditorState = {
   disclaimer: string;
   sectionHeadings: string;
   boilerplate: string;
-  /** offer_letter — fixed furniture captured verbatim. */
+  /** offer_letter and jd — fixed letterhead/footer furniture captured verbatim. */
   letterHeader: string;
   letterFooter: string;
+  /** offer_letter only. */
   letterSalutation: string;
   letterRefFormat: string;
   signatoryName: string;
   signatoryDesignation: string;
+  /** jd only — tone rules for the JD writer (template data, rendered fenced). */
+  writingStyle: string;
+  /** jd only — export typography. */
+  fontFamily: "system" | "serif" | "mono";
+  /** cv only — initials, no contact details. */
+  anonymise: boolean;
+  /** cv only — profile table rows, one per line: `Label` or `Label = fixed value` (" / " = line break). */
+  profileRows: string;
+  tableFill: string;
+  headerNote: string;
+  footerNote: string;
   accentColor: string;
   layout: "banner" | "side";
   overlayOpacity: number;
@@ -131,6 +150,13 @@ function emptyEditor(kind: (typeof KINDS)[number]["kind"]): EditorState {
     letterRefFormat: "",
     signatoryName: "",
     signatoryDesignation: "",
+    writingStyle: "",
+    fontFamily: "system",
+    anonymise: false,
+    profileRows: "",
+    tableFill: "",
+    headerNote: "",
+    footerNote: "",
     accentColor: "#4f46e5",
     layout: "banner",
     overlayOpacity: 38,
@@ -158,6 +184,58 @@ async function fileToBase64(file: File) {
   return dataUrl.split(",")[1] ?? "";
 }
 
+function profileRowsText(v: unknown): string {
+  return ((v as ProfileRow[] | undefined) ?? [])
+    .map((r) => (r.value ? `${r.label} = ${r.value.split("\n").join(" / ")}` : r.label))
+    .join("\n");
+}
+
+function profileRowsConfig(text: string): ProfileRow[] {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const i = line.indexOf(" = ");
+      return i < 0
+        ? { label: line, value: null }
+        : {
+            label: line.slice(0, i).trim(),
+            value:
+              line
+                .slice(i + 3)
+                .trim()
+                .split(" / ")
+                .join("\n") || null,
+          };
+    });
+}
+
+/** A Word sample's own layout (table, shading, header/footer notices) beats the text analysis. */
+function applyDocxLayout(state: EditorState, l: DocxLayout): EditorState {
+  const inTable = new Set(
+    l.profileTable
+      .flatMap((r) => [r.label, ...(r.value ?? "").split("\n")])
+      .map((x) => x.replace(/:\s*$/, "").trim().toLowerCase()),
+  );
+  return {
+    ...state,
+    ...(l.profileTable.length
+      ? {
+          profileRows: profileRowsText(l.profileTable),
+          letterHeader: state.letterHeader
+            .split("\n")
+            .filter((x) => !inTable.has(x.replace(/:\s*$/, "").trim().toLowerCase()))
+            .join("\n"),
+        }
+      : {}),
+    ...(l.tableFill ? { tableFill: l.tableFill } : {}),
+    ...(l.headingColor ? { accentColor: l.headingColor } : {}),
+    ...(l.headerNote ? { headerNote: l.headerNote } : {}),
+    ...(l.footerNote ? { footerNote: l.footerNote } : {}),
+  };
+}
+
 function applyAnalysis(state: EditorState, s: TemplateAnalysis): EditorState {
   const cfg = (s.config ?? {}) as Record<string, unknown>;
   const name = state.name.trim() || s.name;
@@ -173,7 +251,7 @@ function applyAnalysis(state: EditorState, s: TemplateAnalysis): EditorState {
       disclaimer: (cfg["disclaimer"] as string) ?? state.disclaimer,
     };
   }
-  if (state.kind === "jd" || state.kind === "offer_letter") {
+  if (state.kind === "jd" || state.kind === "offer_letter" || state.kind === "cv") {
     return {
       ...state,
       name,
@@ -197,6 +275,16 @@ function applyAnalysis(state: EditorState, s: TemplateAnalysis): EditorState {
               state.signatoryDesignation,
           }
         : {}),
+      // jd — the accent colour is never taken from the sample's text; the
+      // picker keeps the org's brand colour (see the editor's prefill).
+      ...(state.kind === "jd" || state.kind === "cv"
+        ? {
+            letterHeader: ((cfg["headerLines"] as string[]) ?? []).join("\n"),
+            letterFooter: ((cfg["footerLines"] as string[]) ?? []).join("\n"),
+            writingStyle: (cfg["writingStyle"] as string) ?? state.writingStyle,
+          }
+        : {}),
+      ...(state.kind === "cv" ? { anonymise: cfg["anonymise"] === true } : {}),
     };
   }
   const zones = (cfg["zones"] as JobCardZone[]) ?? [];
@@ -225,7 +313,7 @@ function configFromEditor(e: EditorState) {
       disclaimer: e.disclaimer.trim() || undefined,
     };
   }
-  if (e.kind === "jd" || e.kind === "offer_letter") {
+  if (e.kind === "jd" || e.kind === "offer_letter" || e.kind === "cv") {
     const signatory =
       e.signatoryName.trim() && e.signatoryDesignation.trim()
         ? { name: e.signatoryName.trim(), designation: e.signatoryDesignation.trim() }
@@ -253,6 +341,30 @@ function configFromEditor(e: EditorState) {
             signatory,
           }
         : {}),
+      ...(e.kind === "jd" || e.kind === "cv"
+        ? {
+            accentColor: e.accentColor,
+            headerLines: e.letterHeader
+              .split("\n")
+              .map((s) => s.trim())
+              .filter(Boolean),
+            footerLines: e.letterFooter
+              .split("\n")
+              .map((s) => s.trim())
+              .filter(Boolean),
+            writingStyle: e.writingStyle.trim() || null,
+            fontFamily: e.fontFamily,
+          }
+        : {}),
+      ...(e.kind === "cv"
+        ? {
+            anonymise: e.anonymise,
+            profileTable: profileRowsConfig(e.profileRows),
+            tableFill: e.tableFill || null,
+            headerNote: e.headerNote.trim() || null,
+            footerNote: e.footerNote.trim() || null,
+          }
+        : {}),
     };
   }
   return {
@@ -278,7 +390,7 @@ function editorFromTemplate(t: TemplateWire): EditorState {
       disclaimer: (cfg["disclaimer"] as string) ?? "",
     };
   }
-  if (t.kind === "jd" || t.kind === "offer_letter") {
+  if (t.kind === "jd" || t.kind === "offer_letter" || t.kind === "cv") {
     return {
       ...base,
       id: t.id,
@@ -298,6 +410,24 @@ function editorFromTemplate(t: TemplateWire): EditorState {
             signatoryName: ((cfg["signatory"] as { name?: string } | null)?.name as string) ?? "",
             signatoryDesignation:
               ((cfg["signatory"] as { designation?: string } | null)?.designation as string) ?? "",
+          }
+        : {}),
+      ...(t.kind === "jd" || t.kind === "cv"
+        ? {
+            accentColor: (cfg["accentColor"] as string) ?? "#4f46e5",
+            letterHeader: ((cfg["headerLines"] as string[]) ?? []).join("\n"),
+            letterFooter: ((cfg["footerLines"] as string[]) ?? []).join("\n"),
+            writingStyle: (cfg["writingStyle"] as string) ?? "",
+            fontFamily: (cfg["fontFamily"] as EditorState["fontFamily"] | undefined) ?? "system",
+          }
+        : {}),
+      ...(t.kind === "cv"
+        ? {
+            anonymise: cfg["anonymise"] === true,
+            profileRows: profileRowsText(cfg["profileTable"]),
+            tableFill: (cfg["tableFill"] as string | null) ?? "",
+            headerNote: (cfg["headerNote"] as string | null) ?? "",
+            footerNote: (cfg["footerNote"] as string | null) ?? "",
           }
         : {}),
     };
@@ -323,6 +453,30 @@ function TemplateEditor({ editor, onClose }: { editor: EditorState; onClose: () 
   const [selectedZone, setSelectedZone] = useState<number | null>(null);
   const set = <K extends keyof EditorState>(key: K, value: EditorState[K]) =>
     setState((s) => ({ ...s, [key]: value }));
+
+  // jd — the accent picker starts from the organisation's brand colour (the
+  // same setting the e-mail branding card edits); it stays the app indigo
+  // until that is set. Only a new template is prefilled — an existing one
+  // keeps whatever was saved.
+  const brand = useQuery({
+    queryKey: ["email_brand"],
+    queryFn: () => getEmailBrand(),
+    enabled: (state.kind === "jd" || state.kind === "cv") && !state.id,
+  });
+  const brandPrefilled = useRef(false);
+  useEffect(() => {
+    if (
+      (state.kind !== "jd" && state.kind !== "cv") ||
+      state.id ||
+      brandPrefilled.current ||
+      !brand.data
+    )
+      return;
+    brandPrefilled.current = true;
+    const color = brand.data.color?.toLowerCase();
+    if (color && /^#[0-9a-fA-F]{6}$/.test(color))
+      setState((s) => (s.accentColor === "#4f46e5" ? { ...s, accentColor: color } : s));
+  }, [brand.data, state.kind, state.id]);
 
   function updateZone(i: number, patch: Partial<JobCardZone>) {
     setState((s) => ({
@@ -370,7 +524,14 @@ function TemplateEditor({ editor, onClose }: { editor: EditorState; onClose: () 
           data: { kind: state.kind, fileName: file.name, text },
         });
       }
-      setState((s) => applyAnalysis(s, suggestion));
+      const layout =
+        state.kind === "cv" && file.name.toLowerCase().endsWith(".docx")
+          ? await readDocxLayoutFromFile(await file.arrayBuffer()).catch(() => null)
+          : null;
+      setState((s) => {
+        const next = applyAnalysis(s, suggestion);
+        return layout ? applyDocxLayout(next, layout) : next;
+      });
       setAnalysisNote(
         suggestion.summary || "Template analysed — review the prefilled fields before saving.",
       );
@@ -462,7 +623,9 @@ function TemplateEditor({ editor, onClose }: { editor: EditorState; onClose: () 
         <DialogTitle>
           {state.id
             ? "Edit template"
-            : `New ${KINDS.find((k) => k.kind === state.kind)?.title.toLowerCase()}`}
+            : state.kind === "cv"
+              ? "New CV template"
+              : `New ${KINDS.find((k) => k.kind === state.kind)?.title.toLowerCase()}`}
         </DialogTitle>
       </DialogHeader>
       <div className="grid gap-4">
@@ -567,7 +730,7 @@ function TemplateEditor({ editor, onClose }: { editor: EditorState; onClose: () 
           </>
         )}
 
-        {(state.kind === "jd" || state.kind === "offer_letter") && (
+        {(state.kind === "jd" || state.kind === "offer_letter" || state.kind === "cv") && (
           <>
             <div>
               <Label className="mb-1.5 block text-xs text-muted-foreground">
@@ -577,18 +740,166 @@ function TemplateEditor({ editor, onClose }: { editor: EditorState; onClose: () 
                 rows={5}
                 value={state.sectionHeadings}
                 onChange={(e) => set("sectionHeadings", e.target.value)}
-                placeholder={"About the team\nWhat you'll do\nWhat we look for\nPerks & benefits"}
+                placeholder={
+                  state.kind === "cv"
+                    ? "Profile summary\nKey skills\nProfessional experience\nEducation"
+                    : "About the team\nWhat you'll do\nWhat we look for\nPerks & benefits"
+                }
               />
             </div>
             <div>
               <Label className="mb-1.5 block text-xs text-muted-foreground">
-                Boilerplate (included verbatim)
+                {state.kind === "cv"
+                  ? "Closing note (included verbatim)"
+                  : "Boilerplate (included verbatim)"}
               </Label>
               <Textarea
                 rows={3}
                 value={state.boilerplate}
                 onChange={(e) => set("boilerplate", e.target.value)}
-                placeholder="Our benefits, EOE statement, office address…"
+                placeholder={
+                  state.kind === "cv"
+                    ? "Submitted by …"
+                    : "Our benefits, EOE statement, office address…"
+                }
+              />
+            </div>
+          </>
+        )}
+
+        {(state.kind === "jd" || state.kind === "cv") && (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <Label className="mb-1.5 block text-xs text-muted-foreground">
+                  Brand accent (section headings)
+                </Label>
+                <input
+                  type="color"
+                  className="h-9 w-full cursor-pointer rounded-md border bg-background px-1"
+                  value={state.accentColor}
+                  onChange={(e) => set("accentColor", e.target.value)}
+                />
+              </div>
+              <div>
+                <Label className="mb-1.5 block text-xs text-muted-foreground">
+                  Org logo (PNG / JPEG / WebP, ≤1 MB)
+                </Label>
+                <Input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={(e) => set("logoFile", e.target.files?.[0] ?? null)}
+                />
+              </div>
+            </div>
+            <div>
+              <Label className="mb-1.5 block text-xs text-muted-foreground">
+                Letterhead lines (rendered under the company name)
+              </Label>
+              <Textarea
+                rows={3}
+                value={state.letterHeader}
+                onChange={(e) => set("letterHeader", e.target.value)}
+                placeholder={"4th Floor, Tower B, Bengaluru 560001\nPhone: +91 …  ·  Web: …"}
+              />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <Label className="mb-1.5 block text-xs text-muted-foreground">
+                  Writing style (≤500 characters)
+                </Label>
+                <Textarea
+                  rows={3}
+                  maxLength={500}
+                  value={state.writingStyle}
+                  onChange={(e) => set("writingStyle", e.target.value)}
+                  placeholder={
+                    "Third person, present tense. Direct address to the reader. Short sentences."
+                  }
+                />
+              </div>
+              <div>
+                <Label className="mb-1.5 block text-xs text-muted-foreground">Font</Label>
+                <select
+                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                  value={state.fontFamily}
+                  onChange={(e) => set("fontFamily", e.target.value as EditorState["fontFamily"])}
+                >
+                  <option value="system">System</option>
+                  <option value="serif">Serif</option>
+                  <option value="mono">Monospace</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <Label className="mb-1.5 block text-xs text-muted-foreground">
+                Page footer lines (every page)
+              </Label>
+              <Textarea
+                rows={2}
+                value={state.letterFooter}
+                onChange={(e) => set("letterFooter", e.target.value)}
+                placeholder={"This communication is confidential…\nRegistered Office: …"}
+              />
+            </div>
+          </>
+        )}
+
+        {state.kind === "cv" && (
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={state.anonymise}
+              onChange={(e) => set("anonymise", e.target.checked)}
+            />
+            Anonymise (initials, no contact details)
+          </label>
+        )}
+
+        {state.kind === "cv" && (
+          <>
+            <div>
+              <Label className="mb-1.5 block text-xs text-muted-foreground">
+                Profile table (one row per line · Label = fixed value)
+              </Label>
+              <Textarea
+                rows={Math.min(10, Math.max(3, state.profileRows.split("\n").length + 1))}
+                value={state.profileRows}
+                onChange={(e) => set("profileRows", e.target.value)}
+                placeholder={"Name\nCurrent Location\nVisa Status\nNotice Period"}
+              />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <Label className="mb-1.5 block text-xs text-muted-foreground">
+                  Table label shading
+                </Label>
+                <input
+                  type="color"
+                  className="h-9 w-full cursor-pointer rounded-md border bg-background px-1"
+                  value={state.tableFill || "#ffffff"}
+                  onChange={(e) => set("tableFill", e.target.value)}
+                />
+              </div>
+            </div>
+            <div>
+              <Label className="mb-1.5 block text-xs text-muted-foreground">
+                Page header notice
+              </Label>
+              <Textarea
+                rows={3}
+                value={state.headerNote}
+                onChange={(e) => set("headerNote", e.target.value)}
+              />
+            </div>
+            <div>
+              <Label className="mb-1.5 block text-xs text-muted-foreground">
+                Page footer notice
+              </Label>
+              <Textarea
+                rows={3}
+                value={state.footerNote}
+                onChange={(e) => set("footerNote", e.target.value)}
               />
             </div>
           </>
@@ -877,34 +1188,36 @@ function TemplateEditor({ editor, onClose }: { editor: EditorState; onClose: () 
           </>
         )}
 
-        <div>
-          <Label className="mb-1.5 block text-xs text-muted-foreground">
-            Extra instructions for the AI
-          </Label>
-          <div className="mb-2 flex flex-wrap gap-1.5">
-            {PLACEHOLDER_CHIPS.map((chip) => (
-              <button
-                key={chip}
-                type="button"
-                className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:bg-accent"
-                onClick={() =>
-                  set(
-                    "instructions",
-                    `${state.instructions}${state.instructions ? " " : ""}${chip}`,
-                  )
-                }
-              >
-                {chip}
-              </button>
-            ))}
+        {state.kind !== "cv" && (
+          <div>
+            <Label className="mb-1.5 block text-xs text-muted-foreground">
+              Extra instructions for the AI
+            </Label>
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {PLACEHOLDER_CHIPS.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:bg-accent"
+                  onClick={() =>
+                    set(
+                      "instructions",
+                      `${state.instructions}${state.instructions ? " " : ""}${chip}`,
+                    )
+                  }
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+            <Textarea
+              rows={4}
+              value={state.instructions}
+              onChange={(e) => set("instructions", e.target.value)}
+              placeholder="e.g. Always mention the {{salary}} band if present. Never use the word 'rockstar'. Close with a question to drive comments."
+            />
           </div>
-          <Textarea
-            rows={4}
-            value={state.instructions}
-            onChange={(e) => set("instructions", e.target.value)}
-            placeholder="e.g. Always mention the {{salary}} band if present. Never use the word 'rockstar'. Close with a question to drive comments."
-          />
-        </div>
+        )}
       </div>
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>

@@ -18,8 +18,42 @@ const script: AgentStepResult[] = [];
 const usage = { promptTokens: 10, completionTokens: 5, totalTokens: 15 };
 let aiAgentStepCalls = 0;
 const realGateway = await import("../apps/web/src/lib/ai-gateway.server");
+/**
+ * The hiring desk's turn for a workflow run's intake: by default the need
+ * gives every required detail (so a flow goes straight to its agent); a test
+ * sets `deskSlots` to leave details out and `deskReply` for the question.
+ */
+let hmEmail = "";
+let deskSlots: Record<string, unknown> | null = null;
+let deskReply = "";
+const completeSlots = () => ({
+  roleTitle: "AI Engineer",
+  location: "Chennai",
+  workMode: "hybrid",
+  experienceMin: 3,
+  experienceMax: 6,
+  openings: 2,
+  mustHaveSkills: ["Python"],
+  hiringManager: hmEmail,
+});
 mock.module("@ats/ai/server", () => ({
   ...realGateway,
+  aiJson: async (opts: { feature: string }) =>
+    opts.feature === "hiring_desk"
+      ? {
+          ok: true,
+          data: {
+            slots: deskSlots ?? completeSlots(),
+            command: { type: "none" },
+            reply: deskReply,
+            understood: "",
+            needs: [],
+          },
+          model: "m",
+          provider: "openai",
+          usage: null,
+        }
+      : realGateway.aiJson(opts as never),
   aiAgentStep: async () => {
     aiAgentStepCalls += 1;
     return script.shift() ?? { ok: true, text: "Done.", toolCalls: [], stopReason: "end", usage };
@@ -234,6 +268,23 @@ describe("access", () => {
     expect(fns).toBeGreaterThan(6);
     expect(src.match(/\.middleware\(\[requirePlatformAdmin\]\)/g)?.length ?? 0).toBe(fns);
     expect(src).not.toMatch(/requireOrg\b|requireRole\(/);
+  });
+
+  test("a workflow run's thread is read-only except what the person hands the agents", () => {
+    const src = readFileSync("apps/web/src/lib/hiring-desk.functions.ts", "utf8");
+    // accessible() refuses kind 'workflow' unless asked for a read; only the
+    // conversation view reads.
+    // The one exception: answers to the run's intake while the thread gathers the hiring details.
+    expect(src).toContain(
+      'if (!opts.read && !opts.agentInput && !(opts.intake && conv.status === "gathering"))',
+    );
+    // An agent's scope is the same in a workflow: attaching your own JD, scoring uploaded CVs.
+    expect(src.match(/agentInput: true/g)?.length ?? 0).toBe(2);
+    // Replies, the hiring-manager pick, market research and accepting it.
+    expect(src.match(/intake: true/g)?.length ?? 0).toBe(4);
+    const reads = src.match(/accessible\(context, id, \{ read: true \}\)/g)?.length ?? 0;
+    expect(reads).toBe(2);
+    expect(src.match(/accessible\([^)]*read: true/g)?.length ?? 0).toBe(reads);
   });
 });
 
@@ -510,6 +561,57 @@ describe("engine", () => {
     expect(after.history.map((h) => h.note).join(" ")).toContain("starting this step's own run");
   });
 
+  test("a run the flow joins moves into the flow's thread with its open requests", async () => {
+    const [r6] = await db
+      .insert(requisitions)
+      .values({
+        orgId,
+        code: `WFJ-${stamp}`,
+        title: "Joined",
+        status: "approved",
+        createdBy: userId,
+      } as never)
+      .returning({ id: requisitions.id });
+    const [early] = await db
+      .insert(agentRuns)
+      .values({
+        orgId,
+        agentType: "jd",
+        status: "awaiting_human",
+        subjectType: "requisition",
+        subjectId: r6!.id,
+        goal: "Started by the same event",
+        principalUserId: userId,
+      } as never)
+      .returning({ id: agentRuns.id });
+    await db.insert(agentTasks).values({
+      orgId,
+      runId: early!.id,
+      kind: "approval",
+      status: "open",
+      title: "Approve the JD draft",
+      body: "Draft ready.",
+      assigneeRole: "hr_head",
+    } as never);
+    await emit(orgId, r6!.id);
+    await processAgentEvents({ orgId });
+    const [joined] = await db.select().from(agentRuns).where(eq(agentRuns.id, early!.id));
+    const { hiringConversations, hiringMessages } = await import("../apps/web/drizzle/schema");
+    const [thread] = await db
+      .select()
+      .from(hiringConversations)
+      .where(eq(hiringConversations.id, joined!.conversationId!));
+    expect(thread!.kind).toBe("workflow");
+    expect(thread!.requisitionId).toBe(r6!.id);
+    const msgs = await db
+      .select()
+      .from(hiringMessages)
+      .where(eq(hiringMessages.conversationId, thread!.id));
+    expect(msgs.some((m) => (m.card as { type?: string } | null)?.type === "task")).toBe(true);
+    const { cancelRun } = await import("../apps/web/src/server/agents/runtime.server");
+    await cancelRun({ orgId, runId: early!.id, userId });
+  });
+
   test("a missed finish signal: the tick's sweep moves the flow on", async () => {
     const [r6] = await db
       .insert(requisitions)
@@ -667,6 +769,11 @@ describe("hiring need, waits and reports", () => {
       .returning({ id: organizations.id });
     orgId = orgs[0]!.id;
     otherOrgId = orgs[1]!.id;
+    // The hiring manager the intake resolves (a registered member).
+    hmEmail = `wfn-hm-${stamp}@test.local`;
+    await db
+      .insert(orgMembers)
+      .values({ orgId, email: hmEmail, fullName: "Hema Lead", status: "active" } as never);
     registry.registerTool({
       name: "wfn_probe",
       description: "Probe",
@@ -781,6 +888,20 @@ describe("hiring need, waits and reports", () => {
     const reqRun = wr!.waitingRunId!;
     const [run] = await db.select().from(agentRuns).where(eq(agentRuns.id, reqRun));
     expect(run!.goal).toContain("Two AI engineers in Chennai");
+    // The run's own thread: the agent posts its cards there, like the chat.
+    const { hiringConversations, hiringMessages } = await import("../apps/web/drizzle/schema");
+    const [thread] = await db
+      .select()
+      .from(hiringConversations)
+      .where(eq(hiringConversations.workflowRunId, wrId));
+    expect(thread!.kind).toBe("workflow");
+    expect(thread!.orgId).toBe(orgId);
+    expect(run!.conversationId).toBe(thread!.id);
+    const [first] = await db
+      .select()
+      .from(hiringMessages)
+      .where(eq(hiringMessages.conversationId, thread!.id));
+    expect(first!.body).toBe("Two AI engineers in Chennai");
 
     // The Requisition agent drafts a role (its own event links the flow to it).
     const [req] = await db
@@ -815,6 +936,21 @@ describe("hiring need, waits and reports", () => {
     const [jdRun] = await db.select().from(agentRuns).where(eq(agentRuns.id, wr!.waitingRunId!));
     expect(jdRun!.subjectId).toBe(req!.id);
     expect(jdRun!.goal).toContain("Write the JD for: Two AI engineers in Chennai");
+    // Same thread for every step, now linked to the role — yet invisible to the
+    // chat's drivers, so the desk never starts agents beside the workflow.
+    expect(jdRun!.conversationId).toBe(thread!.id);
+    const [linked] = await db
+      .select()
+      .from(hiringConversations)
+      .where(eq(hiringConversations.id, thread!.id));
+    expect(linked!.requisitionId).toBe(req!.id);
+    const { conversationForRequisition } = await import("../apps/web/src/server/desk/desk.server");
+    expect(await conversationForRequisition(orgId, req!.id)).toBeNull();
+    // Concurrent advances share one thread (unique per run).
+    const { runThread } = await import("../apps/web/src/server/agents/workflows.server");
+    const [wrNow] = await wfr();
+    const ids = await Promise.all([1, 2, 3].map(() => runThread(wrNow!, wrNow!.context as never)));
+    expect(new Set(ids)).toEqual(new Set([thread!.id]));
 
     await finishAgent(jdRun!.id, "JD v1 submitted.");
     [wr] = await wfr();
@@ -827,6 +963,146 @@ describe("hiring need, waits and reports", () => {
     expect(report!.agents[1]!.result).toContain("JD v1");
     expect(report!.steps.length).toBeGreaterThan(5);
     expect(await workflowRunReport(wrId, otherOrgId)).toBeNull();
+  });
+
+  test("a need that leaves details out asks for them first, as the desk does, then starts the agent with them", async () => {
+    const { startWorkflowManually, waitingOnFor } =
+      await import("../apps/web/src/server/agents/workflows.server");
+    const { hiringConversations, hiringMessages } = await import("../apps/web/drizzle/schema");
+    const { handleUserMessage, loadConversation } =
+      await import("../apps/web/src/server/desk/desk.server");
+    deskSlots = { roleTitle: "Software Engineer", experienceMin: 7 };
+    deskReply = "Which location is this role based in?";
+    try {
+      const { runId } = await startWorkflowManually({
+        workflowId,
+        orgId,
+        userId,
+        need: "software engineer with 7 years",
+      });
+      let [wr] = (await wfr()).filter((r) => r.id === runId);
+      // Paused on the requisition step: no agent started, nothing assumed.
+      expect(wr!.status).toBe("waiting");
+      expect(wr!.currentNode).toBe("req");
+      expect(wr!.waitingRunId).toBeNull();
+      expect((wr!.context as { intake?: { status: string } }).intake?.status).toBe("asking");
+      expect((await waitingOnFor([wr!])).get(runId)?.kind).toBe("person");
+      const [thread] = await db
+        .select()
+        .from(hiringConversations)
+        .where(eq(hiringConversations.workflowRunId, runId));
+      expect(thread!.status).toBe("gathering");
+      const msgs = await db
+        .select()
+        .from(hiringMessages)
+        .where(eq(hiringMessages.conversationId, thread!.id));
+      expect(msgs.map((m) => m.role)).toEqual(["user", "desk"]);
+      expect(msgs[1]!.body).toBe("Which location is this role based in?");
+
+      // The person answers in the thread; once every detail is in, the agent starts with them.
+      deskSlots = {
+        location: "Pune",
+        workMode: "onsite",
+        openings: 1,
+        mustHaveSkills: ["Java", "Spring"],
+        hiringManager: hmEmail,
+      };
+      deskReply = "";
+      await handleUserMessage(
+        await loadConversation(orgId, thread!.id),
+        userId,
+        "Pune, onsite, one, Java and Spring, Hema",
+      );
+      [wr] = (await wfr()).filter((r) => r.id === runId);
+      expect(wr!.status).toBe("waiting");
+      expect(wr!.waitingRunId).not.toBeNull();
+      const [run] = await db.select().from(agentRuns).where(eq(agentRuns.id, wr!.waitingRunId!));
+      expect(run!.goal).toContain("Hiring details the person confirmed");
+      expect(run!.goal).toContain("Location: Pune");
+      expect(run!.goal).toContain("Work mode: onsite");
+      expect(run!.goal).toContain("Must-have skills: Java, Spring");
+      expect(run!.conversationId).toBe(thread!.id);
+      const [after] = await db
+        .select()
+        .from(hiringConversations)
+        .where(eq(hiringConversations.id, thread!.id));
+      expect(after!.status).toBe("active");
+
+      // The person attaches their own JD while the JD step is still ahead: the
+      // step files it word for word (same rule as the desk), nothing starts early.
+      const { workflowStepAhead } = await import("../apps/web/src/server/agents/workflows.server");
+      const { attachOwnJd, ownJdGoalLine } =
+        await import("../apps/web/src/server/desk/desk.server");
+      expect(await workflowStepAhead(orgId, runId, "jd")).toBe(true);
+      expect(await workflowStepAhead(otherOrgId, runId, "jd")).toBe(false);
+      expect(await ownJdGoalLine({ id: thread!.id, orgId })).toBeNull();
+      const conv = await loadConversation(orgId, thread!.id);
+      const jdRunsBefore = (
+        await db.select().from(agentRuns).where(eq(agentRuns.orgId, orgId))
+      ).filter((r) => r.agentType === "jd").length;
+      await attachOwnJd(
+        { ...conv, requisitionId: "00000000-0000-0000-0000-000000000001" },
+        userId,
+        "Senior Java Engineer. ".repeat(20),
+        "jd.pdf",
+      );
+      expect(await ownJdGoalLine({ id: thread!.id, orgId })).toContain("import_jd_version");
+      const last = await db
+        .select()
+        .from(hiringMessages)
+        .where(eq(hiringMessages.conversationId, thread!.id));
+      expect(last.some((m) => m.body.includes("JD step will file it exactly as written"))).toBe(
+        true,
+      );
+      expect(
+        (await db.select().from(agentRuns).where(eq(agentRuns.orgId, orgId))).filter(
+          (r) => r.agentType === "jd",
+        ).length,
+      ).toBe(jdRunsBefore);
+
+      // Once the role's JD is approved, the workflow thread takes no replacement:
+      // that is a deliberate new version on the requisition page.
+      const [doneReq] = await db
+        .insert(schema.requisitions)
+        .values({
+          orgId,
+          code: `REQ-WFJD-${Date.now()}`,
+          title: "Approved JD role",
+          location: "Pune",
+          status: "approved",
+          createdBy: userId,
+        })
+        .returning({ id: schema.requisitions.id });
+      await db.insert(schema.jobDescriptions).values({
+        orgId,
+        requisitionId: doneReq!.id,
+        version: 1,
+        status: "approved",
+        mustHave: ["Java"],
+        goodToHave: [],
+      });
+      const { WORKFLOW_JD_APPROVED } = await import("../apps/web/src/server/desk/desk.server");
+      const msgsBefore = (
+        await db.select().from(hiringMessages).where(eq(hiringMessages.conversationId, thread!.id))
+      ).length;
+      await expect(
+        attachOwnJd({ ...conv, requisitionId: doneReq!.id }, userId, "Late JD. ".repeat(40), null),
+      ).rejects.toThrow(WORKFLOW_JD_APPROVED);
+      expect(
+        (
+          await db
+            .select()
+            .from(hiringMessages)
+            .where(eq(hiringMessages.conversationId, thread!.id))
+        ).length,
+      ).toBe(msgsBefore);
+      await db.delete(schema.requisitions).where(eq(schema.requisitions.id, doneReq!.id));
+      await db.update(agentRuns).set({ status: "cancelled" }).where(eq(agentRuns.id, run!.id));
+      await db.update(workflowRuns).set({ status: "cancelled" }).where(eq(workflowRuns.id, runId));
+    } finally {
+      deskSlots = null;
+      deskReply = "";
+    }
   });
 
   test("a wait that times out takes the other path to the report", async () => {

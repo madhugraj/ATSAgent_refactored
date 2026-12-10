@@ -32,7 +32,7 @@ import {
   type NegotiationLevers,
   type NegotiationStatus,
 } from "@db/schema";
-import { rupees } from "./money";
+import { money } from "./money";
 
 const MAX_RUPEES = 500_000_000;
 const DAY = 864e5;
@@ -77,6 +77,7 @@ async function loadApp(orgId: string, applicationId: string) {
       email: candidates.email,
       jobTitle: requisitions.title,
       bandMax: requisitions.ctcBandMax,
+      payCurrency: requisitions.payCurrency,
     })
     .from(applications)
     .innerJoin(candidates, eq(candidates.id, applications.candidateId))
@@ -85,6 +86,17 @@ async function loadApp(orgId: string, applicationId: string) {
     .limit(1);
   if (!a) throw new Error("Application not found.");
   return a;
+}
+
+/** The pay currency of an application's requisition (org-scoped); INR when unknown. */
+export async function negotiationCurrency(orgId: string, applicationId: string): Promise<string> {
+  const [a] = await db
+    .select({ c: requisitions.payCurrency })
+    .from(applications)
+    .innerJoin(requisitions, eq(requisitions.id, applications.requisitionId))
+    .where(and(eq(applications.id, applicationId), eq(applications.orgId, orgId)))
+    .limit(1);
+  return a?.c || "INR";
 }
 
 /** The latest negotiation for an application (org-scoped). */
@@ -188,7 +200,10 @@ export function negotiationProblem(i: {
   bandMax: number | null;
   hrAnswered: boolean;
   cboAnswered: boolean;
+  /** The role's pay currency, for the figures quoted in the refusal (default INR). */
+  currency?: string | null;
 }): string | null {
+  const rupees = (n: number) => money(n, i.currency || "INR");
   if (i.expectedCtc == null)
     return "The candidate's expected CTC is not known — send the pay & availability form first.";
   if (i.proposedCtc > i.ceiling)
@@ -222,6 +237,7 @@ export async function prepareNegotiation(
     bandMax: num(app.bandMax),
     hrAnswered: await answeredInRun(ctx.runId, ["hr_head"]),
     cboAnswered,
+    currency: app.payCurrency,
   });
   if (problem) throw new Error(problem);
   const [row] = await db
@@ -335,11 +351,25 @@ export async function publicNegotiationView(token: string, now = new Date()) {
       name: candidates.fullName,
       jobTitle: requisitions.title,
       orgName: organizations.name,
+      payCurrency: requisitions.payCurrency,
+      orgCurrency: organizations.currency,
     })
     .from(offerNegotiations)
     .innerJoin(candidates, eq(candidates.id, offerNegotiations.candidateId))
-    .innerJoin(applications, eq(applications.id, offerNegotiations.applicationId))
-    .innerJoin(requisitions, eq(requisitions.id, applications.requisitionId))
+    .innerJoin(
+      applications,
+      and(
+        eq(applications.id, offerNegotiations.applicationId),
+        eq(applications.orgId, offerNegotiations.orgId),
+      ),
+    )
+    .innerJoin(
+      requisitions,
+      and(
+        eq(requisitions.id, applications.requisitionId),
+        eq(requisitions.orgId, offerNegotiations.orgId),
+      ),
+    )
     .innerJoin(organizations, eq(organizations.id, offerNegotiations.orgId))
     .where(eq(offerNegotiations.token, token))
     .limit(1);
@@ -355,6 +385,8 @@ export async function publicNegotiationView(token: string, now = new Date()) {
     candidateName: r.name,
     jobTitle: r.jobTitle,
     orgName: r.orgName,
+    // The role's pay currency (what the figures were set in), else the organisation's.
+    currency: r.payCurrency || r.orgCurrency,
     message: n.message ?? "",
     proposedCtc: Number(n.proposedCtc),
     levers: n.levers,
@@ -478,10 +510,12 @@ export async function recordNegotiationOutcome(
   const r = await loadRow(actor.orgId, negotiationId);
   if (!OPEN_NEGOTIATION.includes(r.status) && r.status !== "expired")
     throw new Error(`This pay discussion is already ${r.status.replace(/_/g, " ")}.`);
-  if (o.agreed && o.agreedCtc > Number(r.ceiling))
+  if (o.agreed && o.agreedCtc > Number(r.ceiling)) {
+    const cur = await negotiationCurrency(actor.orgId, r.applicationId);
     throw new Error(
-      `${rupees(o.agreedCtc)} is above the approved ceiling ${rupees(Number(r.ceiling))}. Ask the HR head (and the CBO above the band) to raise it before agreeing.`,
+      `${money(o.agreedCtc, cur)} is above the approved ceiling ${money(Number(r.ceiling), cur)}. Ask the HR head (and the CBO above the band) to raise it before agreeing.`,
     );
+  }
   const status: NegotiationStatus = o.agreed ? "agreed" : "no_agreement";
   const done = await db
     .update(offerNegotiations)

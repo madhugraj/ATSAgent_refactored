@@ -40,6 +40,9 @@ const tools = await import("../apps/web/src/server/voice/scheduling-call-tools")
 const brief = await import("../apps/web/src/server/voice/scheduling-brief.server");
 const prompt = await import("../apps/web/src/server/voice/scheduling-prompt");
 const request = await import("../apps/web/src/server/voice/scheduling-request.server");
+// slot-offers asks voice for the call through the kernel scheduling-call port
+// (phase6-runbook §0d); boot.ts registers it in the app, this test wires it.
+await import("../apps/web/src/server/voice/voice-ports.server");
 const outcome = await import("../apps/web/src/server/voice/scheduling-outcome.server");
 const settings = await import("../apps/web/src/server/voice/settings.server");
 const gw = await import("../apps/web/src/lib/ai-gateway.server");
@@ -715,10 +718,12 @@ describe("on the call (text mode)", () => {
       /record their answer/,
     );
     await run("record_permission", { granted: true, their_words: "Sure." }, runId);
-    const r = (await run("book_interview_time", { option: 4 }, runId)) as { booked_for: string };
+    // The call row's old alternate is never offered: only the panel's agreed times.
+    await expect(run("book_interview_time", { option: 4 }, runId)).rejects.toThrow(/no option 4/);
+    const r = (await run("book_interview_time", { option: 3 }, runId)) as { booked_for: string };
     expect(r.booked_for).toMatch(/at 11:00$/);
     const [iv] = await db.select().from(interviews).where(eq(interviews.applicationId, appId));
-    expect(iv!.scheduledAt.toISOString()).toBe(weekday(7)); // the alternate
+    expect(iv!.scheduledAt.toISOString()).toBe(weekday(5));
     const [o] = await db
       .select()
       .from(interviewSlotOffers)

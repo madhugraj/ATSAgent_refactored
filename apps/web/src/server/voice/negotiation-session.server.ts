@@ -58,7 +58,7 @@ import {
 } from "./negotiation-call-tools";
 import { amountsIn } from "./negotiation-graders";
 import { negotiationSystemPrompt, negotiationFirstWords } from "./negotiation-prompt";
-import { dialNumber } from "./phone";
+import { dialNumber } from "@ats/std/shared";
 import { Resampler } from "./resample";
 import { localNow, retryAt } from "./schedule";
 import { phoneScreeningPolicyOf } from "./settings.server";
@@ -468,6 +468,8 @@ async function place(
   stopOpening();
   await line.hangup().catch(() => undefined);
   log.info("negotiation_call.vad", { call_id: call.id, segments: vad.segments });
+  const { recordAudioStats } = await import("./call-session.server");
+  await recordAudioStats(line, orgId, call.id, "negotiation_call");
   const audio = line.audioStats?.() ?? null;
   line.close();
   const summary = await session.close();

@@ -37,6 +37,45 @@ import { db } from "../db";
 import { writeAudit } from "../audit";
 import { log } from "../log";
 import { getTool } from "../agents/registry";
+import { orgCurrency } from "../org-currency";
+
+/**
+ * The currency an approval's amounts are in: the role's pay currency when the action
+ * names an application, a pay discussion or a requisition (older roles may pay in
+ * another currency), else the organisation's.
+ */
+async function actionCurrency(orgId: string, args: unknown): Promise<string> {
+  const a = (args ?? {}) as Record<string, unknown>;
+  const id = (k: string) => (typeof a[k] === "string" ? (a[k] as string) : null);
+  try {
+    const { negotiationCurrency } = await import("@/lib/negotiation.server");
+    const appId = id("applicationId");
+    if (appId) return await negotiationCurrency(orgId, appId);
+    const negId = id("negotiationId");
+    if (negId) {
+      const { offerNegotiations } = await import("@db/schema");
+      const [n] = await db
+        .select({ app: offerNegotiations.applicationId })
+        .from(offerNegotiations)
+        .where(and(eq(offerNegotiations.id, negId), eq(offerNegotiations.orgId, orgId)))
+        .limit(1);
+      if (n) return await negotiationCurrency(orgId, n.app);
+    }
+    const reqId = id("requisitionId");
+    if (reqId) {
+      const [r] = await db
+        .select({ c: requisitions.payCurrency })
+        .from(requisitions)
+        .where(and(eq(requisitions.id, reqId), eq(requisitions.orgId, orgId)))
+        .limit(1);
+      if (r?.c) return r.c;
+    }
+  } catch {
+    // A malformed id falls back to the organisation's currency.
+  }
+  return orgCurrency(orgId);
+}
+import { money as formatMoney } from "@/lib/money";
 import { taskIsLive } from "../agents/task-liveness";
 import {
   agentPolicies,
@@ -53,6 +92,7 @@ import {
   type ScreeningCoverage,
   screeningCalls,
   candidateAssessments,
+  workflowRuns,
 } from "@db/schema";
 
 /* ------------------------------------------------------------------------ */
@@ -70,6 +110,7 @@ import {
   STATUS_WORDS,
 } from "@ats/desk-core/server";
 import type { Conversation, DeskCard } from "@ats/desk-core/server";
+import { MESSAGE_MAX } from "@ats/desk-core/server";
 
 export {
   clipText,
@@ -141,6 +182,11 @@ export const DeskSlots = z.object({
   hiringManager: z.string().trim().min(2).max(120).optional(),
   /** Set by the system only: the registered member that name resolved to. */
   hiringManagerMemberId: z.string().uuid().optional(),
+  /**
+   * Set by the system only, when a person confirms the hiring plan on its card: the
+   * Requisition agent completes the draft and sends it for approval only after this.
+   */
+  planConfirmed: z.boolean().optional(),
 });
 export type DeskSlots = z.infer<typeof DeskSlots>;
 
@@ -294,6 +340,10 @@ export function describeNeed(s: DeskSlots): string {
 /** "1 candidate", "3 candidates". */
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** Refusal for desk actions that would start work inside a workflow's thread. */
+export const WORKFLOW_THREAD_MESSAGE =
+  "This role runs in its workflow — use Retry or Skip on the workflow step.";
+
 /* ---------------------------------------------------------- model turn */
 
 const Command = z.discriminatedUnion("type", [
@@ -334,13 +384,44 @@ const Command = z.discriminatedUnion("type", [
       .optional(),
     reason: z.string().trim().max(500).optional(),
   }),
+  /** "Show me the candidates" / "who is shortlisted?": post the role's pipeline, optionally one stage. */
+  z.object({
+    type: z.literal("show_candidates"),
+    stage: z
+      .enum([
+        "sourced",
+        "applied",
+        "ai_screened",
+        "shortlisted",
+        "l1",
+        "l2",
+        "l3",
+        "on_hold",
+        "reserve",
+      ])
+      .optional(),
+  }),
+  /** "Any other matching CVs in the pool?" / "rescan the pool": search the talent pool (not yet in this pipeline). */
+  z.object({ type: z.literal("search_pool") }),
+  /** "Add them" / "add Priya and Arun" after a pool search: add those people to the pipeline and score them. */
+  z.object({
+    type: z.literal("add_from_pool"),
+    names: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
+    all: z.boolean().optional(),
+  }),
   z.object({ type: z.literal("new_role") }),
   z.object({ type: z.literal("use_existing"), code: z.string().max(40).optional() }),
   z.object({ type: z.literal("close_role") }),
+  /** "Stop" / "pause": halt every agent working on this role; the role itself stays open. */
+  z.object({ type: z.literal("stop_agents") }),
+  /** "Carry on" / "resume": start the agent for the role's next step again. */
+  z.object({ type: z.literal("resume_agents") }),
   /** "Show me the JD": post the role's latest job description into the thread. */
   z.object({ type: z.literal("show_jd") }),
   /** "Show the interview plan / rounds / panel size": post the role's plan, editable in place. */
   z.object({ type: z.literal("show_interview_plan") }),
+  /** "Ask the hiring manager what this role needs": start the Role expert interview agent. */
+  z.object({ type: z.literal("interview_hiring_manager") }),
   /** The person delegated details to market research ("as per market", "you decide"). */
   z.object({
     type: z.literal("research"),
@@ -395,14 +476,20 @@ const SYSTEM = [
   "You are the hiring desk of an applicant tracking system. A recruiter describes a hiring need in a chat.",
   "Each turn, return JSON with:",
   '- "slots": only the hiring details the LATEST message states or changes (omit the rest). Fields: roleTitle, location, workMode (onsite|hybrid|remote — "office"/"WFO" means onsite, "WFH"/"work from home" means remote; a message that says "hybrid" sets hybrid even next to a city), experienceMin, experienceMax (years), openings, mustHaveSkills, goodToHaveSkills (short skill names), budgetLpaMax (lakhs per annum — the budget; when a band is given as well, the budget is the figure called budget, not the top of the band), bandLpaMin and bandLpaMax (a pay band the person gives, lakhs per annum; only when stated), maxNoticeDays, employmentType (full_time|contract|internship), urgency (immediate|within_a_month|flexible), hiringManager (the person who manages this hire, exactly as named — a name or an e-mail; never guess one, and never set hiringManagerMemberId). "a candidate" means openings 1. Expand obvious role shorthands (e.g. "Full stack" → "Full Stack Developer"). Never invent values that were not said.',
+  '- When the recruiter says they already have a job description and FACTS show the role has none yet, ask them to attach it with the paperclip in the message box (PDF, Word or text) — never ask them to paste it, and never offer to write one. When FACTS show the role already has a job description, say which version and status it has and that typing "show the JD" displays it — do not ask for another.',
+  "- When the latest message is the recruiter's own job description, take every hiring detail it states (role, location, work mode, experience, openings, must-have and good-to-have skills, employment type, responsibilities, reporting line, education) and never ask for something it already states; that JD is filed as written once the role is approved, so do not offer to draft one.",
   '- JD details (only when the person gives them): responsibilities (their key responsibilities, as text), reportingTo, successMeasures (what success looks like), education. If they ask you to fill these from the market / research / "you decide", set researchRole true.',
   '- "command": {"type":"none"} unless the person asks to act: "talk to / screen / call the first 5" → {"type":"screen","top":5}; "screen 1, 3 and 4" → {"type":"screen","ranks":[1,3,4]}; "create a new role" → {"type":"new_role"}; "use REQ-2026-014" → {"type":"use_existing","code":"REQ-2026-014"}.',
   '- "command" also: "close / cancel / delete / withdraw this role" → {"type":"close_role"}.',
+  '- "command" also: "stop", "pause", "hold on", "stop the agents", "wait" (on their own, about the agents\' work) → {"type":"stop_agents"}; "carry on", "resume", "continue", "start the agents again" → {"type":"resume_agents"}.',
+  '- Candidates: "show me the candidates / the list", "who is shortlisted?", "who is in L1?" → {"type":"show_candidates"} with "stage" when they ask about one stage (shortlisted, l1, …); the system posts the list with names. "Any other / more matching CVs in the pool?", "rescan / search / check the pool", "find more candidates like X" → {"type":"search_pool"}; the system searches the talent pool for people not yet in this role\'s pipeline. Right after a pool search, "add them", "add Priya and Arun", "add all" → {"type":"add_from_pool"} with "names" (as they said them) or "all":true. Never answer these from FACTS counts and never send the person to another page instead; never treat a pool search as a re-score.',
   '- Going back a step: "re-score the candidates" → {"type":"go_back","step":"rescore"}; "send Meera back to screening", "move candidate 2 back to shortlisted", "undo the rejection of Ravi", "bring her back to L1" → {"type":"go_back","step":"move_candidate"} with "name" or "ranks":[n] and "toStage" (one of sourced, applied, ai_screened, shortlisted, l1, l2, l3, reserve — "screening" is "applied", undoing a rejection is "shortlisted" unless they say otherwise). Add "reason":"<their words>" when they say why; when the desk has just asked why and they answer, it is the same go_back command with "reason" and the details from the conversation. Never feedback.',
   '- An AI screening call that FACTS shows is already arranged: "when is the call?" → {"type":"manage_call","action":"when"}; "call now", "call her now", "move the call to Friday 3 pm", "she is unavailable tomorrow, call on Thursday" → {"type":"manage_call","action":"move","when":"now" or "YYYY-MM-DD HH:mm" in the organisation\'s time (NOW gives today)}; "cancel the call" → {"type":"manage_call","action":"cancel"}. Add "name" when they name the candidate and "reason" with their words. With no call arranged, calling is call_candidate.',
   '- "call again", "do the screening call again", "redo the AI call", "phone Meera", "call candidate 2" → {"type":"call_candidate"} with "name" when they name the candidate (as they said it) or "ranks":[n] for a rank — never feedback, even when OPEN REQUESTS lists something: the system arranges an AI phone screening call. Add "reason":"<their words>" when they say why. When the desk has just asked why a call should be repeated and they answer, that is the same command with "reason" (and the name from the conversation).',
   '- When the person delegates a detail to you or to the market ("as per market needs", "you decide", "what does the market say?", "pick it up from research") → {"type":"research","fields":[...]} with the fields they delegated: "skills", "experience" and/or "budget". (JD details are not a research command — for those set researchRole true as above.) When OPEN PROPOSAL is yes and they agree ("ok", "yes", "use these", "go ahead") → {"type":"accept"}.',
   '- "show / see / open / read the JD (job description)" → {"type":"show_jd"}; the system posts the full text. Never summarise the JD instead or send the person elsewhere to read it.',
+  '- "ask / interview the hiring manager what this role needs", "get the hiring manager\'s input on the role" → {"type":"interview_hiring_manager"}; the system starts the Role expert interview agent (or says why it cannot).',
+  '- Whether an agent is switched on is checked by the system when it acts — never say an agent is on or off, or repeat an earlier "switched off" message: issue the command and let the system report.',
   '- "show / change the interview plan, the rounds, the panel size, what a round rates, or who the hiring manager is" → {"type":"show_interview_plan"}; the system posts the plan, which the person edits right in the card. Never describe or change the plan yourself.',
   '- Templates: whenever the person names or asks about a template ("use the Yavar template", "which template did you use?"), return {"type":"feedback","text":"<their words>","template":"<the name as they said it>"} — even when no request is open. The system checks the templates (by name and by content) and answers. Never state from memory or from earlier messages which templates exist; FACTS lists them.',
   '- When OPEN REQUESTS lists a request and the person comments on it, objects to it or asks for a change ("give more weight to experience", "budget is too high", "use Pune instead") — or answers an agent\'s question — → {"type":"feedback","text":"<what they want, faithfully, in their words>","request":"<the title of the OPEN REQUEST it is about, copied exactly>"}. Only when the message is clearly about that request; otherwise use another command or none. The system sends it to the agent, which revises and asks again. This includes a job description waiting for approval: "use the X template", "make it shorter", "add a section on Y" are feedback (changes to the JD), not an approval decision; when they name a template add "template":"<the name as they said it>".',
@@ -573,7 +660,16 @@ async function startForThread(
   goal: string,
   requisitionId: string,
   announce: string,
+  /**
+   * Work about one candidate: the run's subject is the application, not the
+   * role, so a role-level run parked on a person's decision cannot swallow it
+   * (one active run per agent and requisition is a database rule — startRun
+   * hands back the parked run). The caller dedupes per candidate.
+   */
+  opts: { applicationId?: string; quiet?: boolean } = {},
 ): Promise<string | null> {
+  // A workflow's thread only shows the run's work: the workflow starts agents.
+  if (conv.kind === "workflow") return null;
   if (!(await agentOn(conv.orgId, agentType))) {
     await postMessage(conv, {
       role: "desk",
@@ -582,30 +678,332 @@ async function startForThread(
     return null;
   }
   const { startRun } = await import("../agents/runtime.server");
-  const { activeRunFor } = await import("../agents/tools");
-  // One run per requisition per agent: the desk path used to bypass the
-  // dispatch dedupe, so a re-ask could stack a second active run.
-  if (await activeRunFor(conv.orgId, agentType, requisitionId)) {
-    await postMessage(conv, {
-      role: "desk",
-      body: `The ${AGENT_NAME[agentType] ?? agentType} is already working on this role — its requests will appear here as they come.`,
-      agentType,
-    });
+  // One active run per agent and requisition (a database rule). When one is
+  // already active the request is queued on the thread — never dropped and
+  // never announced as started — and starts when that run ends.
+  const queue = () =>
+    queueWork(conv, { agentType, principalUserId, goal, requisitionId, announce });
+  if (!opts.applicationId && (await blockingRun(conv.orgId, agentType, requisitionId))) {
+    await queue();
     return null;
   }
-  const { runId } = await startRun({
+  const started = await startRun({
     orgId: conv.orgId,
     agentType,
     principalUserId,
     goal: `${goal}\n\nRequisition id: ${requisitionId}`,
-    subjectType: "requisition",
-    subjectId: requisitionId,
+    subjectType: opts.applicationId ? "application" : "requisition",
+    subjectId: opts.applicationId ?? requisitionId,
     conversationId: conv.id,
   });
-  await postMessage(conv, { role: "desk", body: announce, agentType });
+  if (started.deduped) {
+    await queue();
+    return null;
+  }
+  const { runId } = started;
+  if (!opts.quiet) await postMessage(conv, { role: "desk", body: announce, agentType });
   const { kickAgents } = await import("../agents/orchestrator.server");
   kickAgents(conv.orgId);
   return runId;
+}
+
+/** Card on the person's own job description, attached in the thread (file or long paste). */
+export const OWN_JD_CARD = "own_jd";
+
+/** Longest own JD the thread keeps word for word (a message is clipped beyond this). */
+export const OWN_JD_MAX = MESSAGE_MAX;
+
+async function threadHasOwnJd(conv: { id: string; orgId: string }): Promise<boolean> {
+  const [m] = await db
+    .select({ id: hiringMessages.id })
+    .from(hiringMessages)
+    .where(
+      and(
+        eq(hiringMessages.conversationId, conv.id),
+        eq(hiringMessages.orgId, conv.orgId),
+        sql`${hiringMessages.card}->>'type' = ${OWN_JD_CARD}`,
+      ),
+    )
+    .limit(1);
+  return Boolean(m);
+}
+
+/** True when the role's latest JD is, word for word, a JD the person attached in this thread. */
+async function latestJdIsOwn(conv: Conversation): Promise<boolean> {
+  if (!conv.requisitionId) return false;
+  const [jd] = await db
+    .select({ fullText: jobDescriptions.fullText })
+    .from(jobDescriptions)
+    .where(
+      and(
+        eq(jobDescriptions.requisitionId, conv.requisitionId),
+        eq(jobDescriptions.orgId, conv.orgId),
+      ),
+    )
+    .orderBy(desc(jobDescriptions.version))
+    .limit(1);
+  if (!jd?.fullText) return false;
+  const words = (t: string) => t.replace(/\s+/g, " ").trim();
+  const own = await db
+    .select({ body: hiringMessages.body })
+    .from(hiringMessages)
+    .where(
+      and(
+        eq(hiringMessages.conversationId, conv.id),
+        eq(hiringMessages.orgId, conv.orgId),
+        sql`${hiringMessages.card}->>'type' = ${OWN_JD_CARD}`,
+      ),
+    );
+  const filed = words(jd.fullText);
+  return own.some((m) => words(m.body) === filed);
+}
+
+/** The JD agent's goal for an approved requisition, from its hiring thread (if any). */
+export async function jdGoalForRequisition(
+  orgId: string,
+  req: { id: string; code: string; title: string },
+): Promise<string> {
+  const conv = await conversationForRequisition(orgId, req.id);
+  return (await jdAgentBrief(conv ? { id: conv.id, orgId } : null, req)).goal;
+}
+
+/** The JD agent's goal: file the person's own JD when they shared one, else draft. */
+export const WORKFLOW_JD_APPROVED =
+  "This role's job description is already approved. To replace it, upload a new version on the requisition page — it goes to the department head for approval again.";
+
+/** The JD agent's rule for a thread with the person's own JD (desk and workflow alike). */
+export async function ownJdGoalLine(conv: { id: string; orgId: string }): Promise<string | null> {
+  if (!(await threadHasOwnJd(conv))) return null;
+  return "The person shared their own job description in this thread. File it word for word with import_jd_version (leave jdText out) — do not draft a new one — and get it approved by the department head.";
+}
+
+async function jdAgentBrief(
+  conv: { id: string; orgId: string } | null,
+  req: { code: string; title: string },
+): Promise<{ goal: string; announce: string }> {
+  const own = conv ? await ownJdGoalLine(conv) : null;
+  if (own)
+    return {
+      goal: `Requisition ${req.code} "${req.title}". ${own}`,
+      announce:
+        "I've asked the JD agent to file your job description as written; it will come back here for approval.",
+    };
+  return {
+    goal: `Requisition ${req.code} "${req.title}" is approved. Draft its job description and get it approved by the department head.`,
+    announce:
+      "I've asked the JD agent to draft the job description; it will come back here for approval.",
+  };
+}
+
+/**
+ * The person attached their own JD (a file's text or a long paste): keep it
+ * verbatim in the thread and, when the role is ready for a JD, hand it to the
+ * JD agent to file as written. Otherwise it is used once the role is approved.
+ */
+export async function attachOwnJd(
+  conv: Conversation,
+  userId: string,
+  text: string,
+  fileName: string | null,
+): Promise<void> {
+  const card = { type: OWN_JD_CARD, fileName };
+  if (!conv.requisitionId) {
+    // Still describing the role: the desk reads the JD like any message, so
+    // every detail it states (title, place, experience, skills, duties) is taken.
+    await handleUserMessage(conv, userId, text, card);
+    return;
+  }
+  // In a workflow the JD is an input to its JD step, not a later replacement:
+  // once the role's JD is approved, replacing it is a deliberate new version
+  // on the requisition page (it goes to the department head again).
+  if (
+    conv.kind === "workflow" &&
+    conv.requisitionId &&
+    (await latestJdStatus(conv.orgId, conv.requisitionId)) === "approved"
+  )
+    throw new Error(WORKFLOW_JD_APPROVED);
+  await postMessage(conv, { role: "user", body: text, card });
+  // A workflow run whose JD step is still ahead: that step files it as written.
+  if (conv.kind === "workflow" && conv.workflowRunId) {
+    const { workflowStepAhead } = await import("../agents/workflows.server");
+    if (await workflowStepAhead(conv.orgId, conv.workflowRunId, "jd")) {
+      await postMessage(conv, {
+        role: "desk",
+        body: "Got your job description. The workflow's JD step will file it exactly as written instead of drafting one.",
+      });
+      return;
+    }
+  }
+  const [req] = await db
+    .select({ status: requisitions.status })
+    .from(requisitions)
+    .where(and(eq(requisitions.id, conv.requisitionId), eq(requisitions.orgId, conv.orgId)))
+    .limit(1);
+  if (req?.status !== "approved") {
+    await postMessage(conv, {
+      role: "desk",
+      body: "Got your job description. The JD agent will file it exactly as written as soon as the requisition is approved.",
+    });
+    return;
+  }
+  if (await latestJdIsOwn(conv)) {
+    await postMessage(conv, {
+      role: "desk",
+      body: 'This is already the role\'s job description — your text, word for word — so nothing needs to change. Type "show the JD" to see it.',
+    });
+    return;
+  }
+  // Approved role: file this JD now — as the next version when one exists, which
+  // goes to the department head again (the person chose to replace it).
+  const [r] = await db
+    .select({ code: requisitions.code, title: requisitions.title })
+    .from(requisitions)
+    .where(and(eq(requisitions.id, conv.requisitionId), eq(requisitions.orgId, conv.orgId)))
+    .limit(1);
+  const brief = await jdAgentBrief(conv, r!);
+  await startForThread(
+    conv,
+    "jd",
+    userId,
+    brief.goal,
+    conv.requisitionId,
+    (await latestJdStatus(conv.orgId, conv.requisitionId))
+      ? "I've asked the JD agent to file your job description as written as the next version; it replaces the current one once the department head approves it."
+      : brief.announce,
+  );
+}
+
+/** The active run of this agent holding the role's one run slot, if any. */
+async function blockingRun(orgId: string, agentType: string, requisitionId: string) {
+  const [run] = await db
+    .select({ id: agentRuns.id, status: agentRuns.status })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.orgId, orgId),
+        eq(agentRuns.agentType, agentType as AgentType),
+        eq(agentRuns.subjectType, "requisition"),
+        eq(agentRuns.subjectId, requisitionId),
+        eq(agentRuns.mode, "live"),
+        inArray(agentRuns.status, ["queued", "running", "awaiting_human"]),
+      ),
+    )
+    .limit(1);
+  return run ?? null;
+}
+
+export const QUEUED_WORK_CARD = "queued_work";
+
+type QueuedWork = {
+  type: typeof QUEUED_WORK_CARD;
+  agentType: AgentType;
+  principalUserId: string;
+  goal: string;
+  requisitionId: string;
+  announce: string;
+  state: "waiting" | "started" | "dropped";
+};
+
+/**
+ * Hold a request for an agent that is busy on this role, and say plainly
+ * why: what the active run is waiting on, or that it is mid-way.
+ * drainQueuedWork starts it once that run ends.
+ */
+async function queueWork(conv: Conversation, w: Omit<QueuedWork, "type" | "state">): Promise<void> {
+  const name = AGENT_NAME[w.agentType] ?? w.agentType;
+  const run = await blockingRun(conv.orgId, w.agentType, w.requisitionId);
+  let why = `The ${name} is mid-way through other work on this role.`;
+  if (run?.status === "awaiting_human") {
+    const tasks = await db
+      .select({ title: agentTasks.title })
+      .from(agentTasks)
+      .where(and(eq(agentTasks.runId, run.id), eq(agentTasks.status, "open")))
+      .limit(3);
+    why = tasks.length
+      ? `The ${name} is waiting on you for ${tasks.map((t) => `"${t.title}"`).join(", ")}.`
+      : `The ${name} is waiting on a person's decision on this role.`;
+  }
+  // The same request already queued: say so, don't stack it.
+  const [dup] = await db
+    .select({ id: hiringMessages.id })
+    .from(hiringMessages)
+    .where(
+      and(
+        eq(hiringMessages.conversationId, conv.id),
+        sql`${hiringMessages.card} ->> 'type' = ${QUEUED_WORK_CARD}`,
+        sql`${hiringMessages.card} ->> 'state' = 'waiting'`,
+        sql`${hiringMessages.card} ->> 'goal' = ${w.goal}`,
+      ),
+    )
+    .limit(1);
+  await postMessage(conv, {
+    role: "desk",
+    agentType: w.agentType,
+    body: dup
+      ? `${why} This is already queued and starts as soon as that is done.`
+      : `${why} I've queued this — it starts as soon as that is done.`,
+    ...(dup ? {} : { card: { ...w, type: QUEUED_WORK_CARD, state: "waiting" } as never }),
+  });
+}
+
+/**
+ * Start queued desk requests whose agent is free on the role again. Runs
+ * when any run finishes and from the scheduler sweep (a run can also end by
+ * being cancelled or closed as stale).
+ */
+export async function drainQueuedWork(orgId?: string): Promise<number> {
+  const rows = await db
+    .select({
+      id: hiringMessages.id,
+      conversationId: hiringMessages.conversationId,
+      card: hiringMessages.card,
+    })
+    .from(hiringMessages)
+    .innerJoin(hiringConversations, eq(hiringConversations.id, hiringMessages.conversationId))
+    .where(
+      and(
+        orgId ? eq(hiringConversations.orgId, orgId) : undefined,
+        sql`${hiringMessages.card} ->> 'type' = ${QUEUED_WORK_CARD}`,
+        sql`${hiringMessages.card} ->> 'state' = 'waiting'`,
+      ),
+    )
+    .orderBy(asc(hiringMessages.createdAt))
+    .limit(50);
+  let started = 0;
+  const busy = new Set<string>();
+  for (const r of rows) {
+    const w = r.card as QueuedWork;
+    const key = `${w.agentType}:${w.requisitionId}`;
+    if (busy.has(key)) continue; // one start per agent and role per pass
+    const [conv] = await db
+      .select()
+      .from(hiringConversations)
+      .where(eq(hiringConversations.id, r.conversationId))
+      .limit(1);
+    if (!conv) continue;
+    const mark = (state: QueuedWork["state"]) =>
+      db
+        .update(hiringMessages)
+        .set({ card: { ...w, state } as never })
+        .where(eq(hiringMessages.id, r.id));
+    if (conv.status === "closed" || conv.deletedAt) {
+      await mark("dropped");
+      continue;
+    }
+    busy.add(key);
+    if (await blockingRun(conv.orgId, w.agentType, w.requisitionId)) continue;
+    await mark("started");
+    const runId = await startForThread(
+      conv,
+      w.agentType,
+      w.principalUserId,
+      w.goal,
+      w.requisitionId,
+      w.announce,
+    );
+    if (runId) started++;
+  }
+  return started;
 }
 
 async function latestJdStatus(orgId: string, requisitionId: string) {
@@ -668,14 +1066,8 @@ export async function continueWithRole(
       body: "Its job description is waiting for the department head's approval. I'll search the talent pool as soon as it is approved.",
     });
   } else {
-    await startForThread(
-      conv,
-      "jd",
-      userId,
-      `Requisition ${req.code} "${req.title}" is approved. Draft its job description and get it approved by the department head.`,
-      req.id,
-      "I've asked the JD agent to draft the job description; it will come back here for approval.",
-    );
+    const brief = await jdAgentBrief(conv, req);
+    await startForThread(conv, "jd", userId, brief.goal, req.id, brief.announce);
   }
 }
 
@@ -772,26 +1164,91 @@ export async function createNewRole(
     body: `Created draft ${created.code} for ${describeNeed(s)}.${reuse ? ` Once it is approved, the approved job description of ${reuse.code} will be reused — no new JD approval needed.` : ""}`,
     card: { type: "requisition", requisitionId: created.id, code: created.code },
   });
+  // The Requisition agent waits until the person confirms the hiring plan
+  // (confirmHiringPlan): rounds, what each rates, the panels and the hiring manager.
   await showInterviewPlan(conv, true);
-  await startForThread(
+  return { requisitionId: created.id, code: created.code };
+}
+
+/** What the Requisition agent is asked to do for a desk-raised draft. */
+function requisitionGoal(code: string, s: DeskSlots, reuseCode: string | null): string {
+  return [
+    `Complete draft requisition ${code} "${s.roleTitle}" (${s.location}) raised from the hiring desk: ${describeNeed(s)}.`,
+    // The desk showed the person any similar roles first; this is their choice.
+    "The person reviewed the similar roles on the hiring desk and chose to open this new requisition — complete it; do not hand it off as a duplicate.",
+    "The person has confirmed the role's hiring plan (interview rounds, panels and hiring manager).",
+    "Find the department, research the market pay band for this role and location (keep any budget or band the person gave), set the scoring weights, then submit it for approval and prepare the approval brief.",
+    reuseCode
+      ? `Mention in the approval brief that the approved job description of ${reuseCode} will be reused for this role.`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/**
+ * The person confirms the role's hiring plan on its card. The plan as it stands is
+ * saved (the default becomes the role's own), the confirmation is audited, and
+ * only now does the Requisition agent complete the draft and send it for approval.
+ */
+export async function confirmHiringPlan(
+  conv: Conversation,
+  userId: string,
+  seenRev?: string,
+): Promise<{ runId: string | null; alreadyConfirmed?: boolean }> {
+  const requisitionId = conv.requisitionId;
+  if (!requisitionId) throw new Error("This thread has no requisition yet.");
+  const [req] = await db
+    .select({ code: requisitions.code, status: requisitions.status })
+    .from(requisitions)
+    .where(and(eq(requisitions.id, requisitionId), eq(requisitions.orgId, conv.orgId)))
+    .limit(1);
+  if (!req) throw new Error("Requisition not found.");
+  const s = conv.slots as DeskSlots;
+  // Pressed again (an older card): nothing changes, and the person is told so.
+  if (s.planConfirmed) return { runId: null, alreadyConfirmed: true };
+  const { planFor, savePlan } = await import("@/lib/interview-plan.server");
+  const current = await planFor(conv.orgId, requisitionId);
+  if (seenRev !== undefined && seenRev !== current.rev)
+    throw new Error(
+      "The hiring plan changed since this card loaded — review the latest plan, then confirm.",
+    );
+  await postMessage(conv, { role: "user", body: "Confirm the hiring plan" });
+  if (!current.saved) await savePlan(conv.orgId, requisitionId, current.plan);
+  const slots: DeskSlots = { ...s, planConfirmed: true };
+  await db
+    .update(hiringConversations)
+    .set({ slots })
+    .where(and(eq(hiringConversations.id, conv.id), eq(hiringConversations.orgId, conv.orgId)));
+  conv = { ...conv, slots };
+  await writeAudit({
+    actor: `user:${userId}`,
+    actorUserId: userId,
+    orgId: conv.orgId,
+    action: "desk.hiring_plan_confirmed",
+    entityType: "requisition",
+    entityId: requisitionId,
+    detail: { code: req.code, rounds: current.plan.rounds.length },
+  });
+  if (req.status !== "draft") return { runId: null };
+  let reuseCode: string | null = null;
+  if (conv.reuseJdFrom) {
+    const [src] = await db
+      .select({ code: requisitions.code })
+      .from(requisitions)
+      .where(and(eq(requisitions.id, conv.reuseJdFrom), eq(requisitions.orgId, conv.orgId)))
+      .limit(1);
+    reuseCode = src?.code ?? null;
+  }
+  const runId = await startForThread(
     conv,
     "requisition",
     userId,
-    [
-      `Complete draft requisition ${created.code} "${s.roleTitle}" (${s.location}) raised from the hiring desk: ${describeNeed(s)}.`,
-      // The desk showed the person any similar roles first; this is their choice.
-      "The person reviewed the similar roles on the hiring desk and chose to open this new requisition — complete it; do not hand it off as a duplicate.",
-      "Find the department, research the market pay band for this role and location (keep any budget or band the person gave), set the scoring weights, then submit it for approval and prepare the approval brief.",
-      reuse
-        ? `Mention in the approval brief that the approved job description of ${reuse.code} will be reused for this role.`
-        : "",
-    ]
-      .filter(Boolean)
-      .join(" "),
-    created.id,
-    "I've asked the Requisition agent to add the pay band and scoring weights and send it for approval. Approval requests will show up here.",
+    requisitionGoal(req.code, s, reuseCode),
+    requisitionId,
+    "Hiring plan confirmed. I've asked the Requisition agent to add the pay band and scoring weights and send it for approval. Approval requests will show up here.",
   );
-  return { requisitionId: created.id, code: created.code };
+  return { runId };
 }
 
 async function latestApprovedJd(orgId: string, requisitionId: string) {
@@ -812,44 +1269,56 @@ async function latestApprovedJd(orgId: string, requisitionId: string) {
 
 /**
  * On approval of a requisition whose thread chose to reuse an earlier JD:
- * file that approved JD as this requisition's approved version (audited as
- * the person's choice) instead of drafting a new one. Returns true when done.
+ * file that approved JD as this requisition's next version (audited as the
+ * person's choice) instead of drafting a new one. Another role's JD may carry
+ * its own band, location or reporting line, so the department head reviews it
+ * like any other version. Returns true when a JD is filed or already exists.
  */
 export async function reuseJdIfChosen(orgId: string, requisitionId: string): Promise<boolean> {
   const conv = await conversationForRequisition(orgId, requisitionId);
   if (!conv?.reuseJdFrom) return false;
-  if ((await latestApprovedJd(orgId, requisitionId)) !== null) return true;
-  const src = await latestApprovedJd(orgId, conv.reuseJdFrom);
-  if (!src) return false;
-  const [latest] = await db
-    .select({ version: jobDescriptions.version })
+  const [have] = await db
+    .select({ status: jobDescriptions.status })
     .from(jobDescriptions)
     .where(and(eq(jobDescriptions.requisitionId, requisitionId), eq(jobDescriptions.orgId, orgId)))
     .orderBy(desc(jobDescriptions.version))
     .limit(1);
-  const [row] = await db
-    .insert(jobDescriptions)
-    .values({
-      requisitionId,
-      orgId,
-      version: (latest?.version ?? 0) + 1,
-      status: "approved",
-      purpose: src.purpose,
-      responsibilities: src.responsibilities,
-      mustHave: src.mustHave,
-      goodToHave: src.goodToHave,
-      qualifications: src.qualifications,
-      successFactors: src.successFactors,
-      reportingTo: src.reportingTo,
-      fullText: src.fullText,
-      templateId: src.templateId,
-      templateName: src.templateName,
-    })
-    .returning({ id: jobDescriptions.id });
+  // A version under review or approved is handled; a draft or sent-back one goes to the JD agent.
+  if (have) return have.status === "pending_dh" || have.status === "approved";
+  const src = await latestApprovedJd(orgId, conv.reuseJdFrom);
+  if (!src) return false;
+  const { actorFor, saveJobDescriptionCore } = await import("@/lib/requisitions.server");
+  // The person chose the reuse in their thread: file it as theirs, not the agent's.
+  let saved: { id: string };
+  try {
+    const { via: _via, ...actor } = await actorFor(orgId, conv.createdBy);
+    saved = await saveJobDescriptionCore(
+      actor,
+      {
+        requisitionId,
+        jd: {
+          purpose: src.purpose ?? "",
+          responsibilities: src.responsibilities ?? "",
+          must_have: src.mustHave ?? [],
+          good_to_have: src.goodToHave ?? [],
+          qualifications: src.qualifications ?? "",
+          success_factors: src.successFactors ?? "",
+          reporting_to: src.reportingTo ?? "",
+          full_text: src.fullText ?? "",
+        },
+        templateId: src.templateId,
+        templateName: src.templateName,
+      },
+      { forceReview: true },
+    );
+  } catch {
+    // The person left, or the older JD fails today's checks: draft a fresh one instead.
+    return false;
+  }
   const [srcReq] = await db
     .select({ code: requisitions.code })
     .from(requisitions)
-    .where(eq(requisitions.id, conv.reuseJdFrom))
+    .where(and(eq(requisitions.id, conv.reuseJdFrom), eq(requisitions.orgId, orgId)))
     .limit(1);
   await writeAudit({
     actor: `user:${conv.createdBy}`,
@@ -857,7 +1326,7 @@ export async function reuseJdIfChosen(orgId: string, requisitionId: string): Pro
     orgId,
     action: "jd.reused",
     entityType: "job_description",
-    entityId: row!.id,
+    entityId: saved.id,
     detail: {
       requisition_id: requisitionId,
       source_requisition: srcReq?.code ?? conv.reuseJdFrom,
@@ -865,18 +1334,9 @@ export async function reuseJdIfChosen(orgId: string, requisitionId: string): Pro
       chosen_in_conversation: conv.id,
     },
   });
-  const { emitAgentEvent } = await import("../agents/events");
-  await emitAgentEvent({
-    orgId,
-    type: "jd.approved",
-    subjectType: "jd",
-    subjectId: row!.id,
-    actorUserId: conv.createdBy,
-    payload: { requisitionId, reusedFrom: conv.reuseJdFrom },
-  });
   await postMessage(conv, {
     role: "desk",
-    body: `The requisition is approved and the approved job description of ${srcReq?.code ?? "the earlier role"} has been reused.`,
+    body: `The approved job description of ${srcReq?.code ?? "the earlier role"} is filed for this role and waits for the department head's review.`,
   });
   return true;
 }
@@ -941,6 +1401,7 @@ export async function rankedCandidates(
   orgId: string,
   requisitionId: string,
   limit = 15,
+  stage?: string,
 ): Promise<RankedItem[]> {
   const rows = await db
     .select({
@@ -963,6 +1424,7 @@ export async function rankedCandidates(
         eq(applications.orgId, orgId),
         eq(applications.requisitionId, requisitionId),
         notInArray(applications.stage, CLOSED_STAGES as never),
+        stage ? eq(applications.stage, stage as never) : undefined,
       ),
     )
     .orderBy(desc(sql`coalesce(${matchScores.overallScore}, -1)`), asc(candidates.fullName))
@@ -1011,6 +1473,175 @@ export async function postRankedList(conv: Conversation): Promise<void> {
   });
 }
 
+/** Score anyone in the role's pipeline still unscored, so lists rank everyone. */
+async function scorePipeline(conv: Conversation): Promise<number> {
+  if (!conv.requisitionId) return 0;
+  const { scoreUnscored } = await import("@/lib/autoscore.server");
+  try {
+    const r = await scoreUnscored({
+      orgId: conv.orgId,
+      requisitionId: conv.requisitionId,
+      limit: 25,
+    });
+    return r.scored;
+  } catch (e) {
+    log.warn("desk.score_pipeline_failed", { org_id: conv.orgId, error: String(e) });
+    return 0;
+  }
+}
+
+/** "Show me the candidates" / "who is shortlisted?": the pipeline as a ranked card to pick from. */
+export async function showCandidates(conv: Conversation, stage?: string): Promise<void> {
+  if (!conv.requisitionId) {
+    await postMessage(conv, { role: "desk", body: "There is no role yet, so no candidates." });
+    return;
+  }
+  const scored = await scorePipeline(conv);
+  const items = await rankedCandidates(conv.orgId, conv.requisitionId, 50, stage);
+  const { STAGE_LABEL } = await import("@/lib/lifecycle");
+  const where = stage ? ` at ${STAGE_LABEL[stage as Stage] ?? stage}` : " in this role's pipeline";
+  if (!items.length) {
+    await postMessage(conv, {
+      role: "desk",
+      body: `No candidates${where} right now. Say "search the pool" to look for matching CVs in your talent pool.`,
+    });
+    return;
+  }
+  await postMessage(conv, {
+    role: "desk",
+    body: `${plural(items.length, "candidate")}${where}, best first${scored ? ` (${scored} newly scored)` : ""}.`,
+    card: { type: "ranked_candidates", requisitionId: conv.requisitionId, items },
+  });
+}
+
+export type PoolPick = {
+  candidateId: string;
+  name: string;
+  experienceYears: number;
+  location: string | null;
+  why: string;
+  inBand: boolean;
+};
+
+/**
+ * "Any more potential candidates in the pool?": score anyone in the pipeline
+ * still unscored (they are potential matches too), then search the talent pool
+ * for people not yet in it. Both come back as lists to pick from.
+ */
+export async function searchPoolFromDesk(conv: Conversation): Promise<void> {
+  if (!conv.requisitionId) {
+    await postMessage(conv, {
+      role: "desk",
+      body: "Let's settle the role first, then I'll search the pool.",
+    });
+    return;
+  }
+  const scored = await scorePipeline(conv);
+  if (scored) {
+    await postMessage(conv, {
+      role: "desk",
+      body: `${plural(scored, "candidate")} in the pipeline had no score yet — scored now. The pipeline, best first:`,
+      card: {
+        type: "ranked_candidates",
+        requisitionId: conv.requisitionId,
+        items: await rankedCandidates(conv.orgId, conv.requisitionId, 50),
+      },
+    });
+  }
+  const { searchTalentPool } = await import("../agents/talent-search.server");
+  let r: Awaited<ReturnType<typeof searchTalentPool>>;
+  try {
+    r = await searchTalentPool(conv.orgId, conv.requisitionId, 15);
+  } catch (e) {
+    await postMessage(conv, {
+      role: "desk",
+      body: `I couldn't search the talent pool: ${e instanceof Error ? e.message : "it failed."}`,
+    });
+    return;
+  }
+  const searched = r.searchedFor.map((g) => g.skill).join(", ");
+  if (!r.matches.length) {
+    await postMessage(conv, {
+      role: "desk",
+      body: `No one else in the talent pool matches${searched ? ` ${searched}` : ""} outside this role's pipeline.`,
+      card: { type: "bring_candidates", requisitionId: conv.requisitionId, found: 0 },
+    });
+    return;
+  }
+  const items: PoolPick[] = r.matches.map((m) => ({
+    candidateId: m.candidateId,
+    name: m.name,
+    experienceYears: m.experienceYears,
+    location: m.location,
+    why: m.why,
+    inBand: m.inBand,
+  }));
+  await postMessage(conv, {
+    role: "desk",
+    body: `${plural(items.length, "more match", "more matches")} in the talent pool, not in this pipeline yet. Pick who to add — they're scored and join the list.`,
+    card: { type: "pool_matches", requisitionId: conv.requisitionId, items },
+  });
+}
+
+/** Adding from a pool search: the person's pick is the decision; add as that person, then score. */
+export async function addFromPoolDesk(
+  conv: Conversation,
+  userId: string,
+  cmd: {
+    names?: string[] | undefined;
+    all?: boolean | undefined;
+    candidateIds?: string[] | undefined;
+  },
+): Promise<number> {
+  const say = async (body: string) => {
+    await postMessage(conv, { role: "desk", body });
+    return 0;
+  };
+  if (!conv.requisitionId) return say("Let's settle the role first.");
+  const [m] = await db
+    .select({ card: hiringMessages.card })
+    .from(hiringMessages)
+    .where(
+      and(
+        eq(hiringMessages.conversationId, conv.id),
+        sql`${hiringMessages.card} ->> 'type' = 'pool_matches'`,
+      ),
+    )
+    .orderBy(desc(hiringMessages.createdAt))
+    .limit(1);
+  const found = ((m?.card as { items?: PoolPick[] } | null)?.items ?? []) as PoolPick[];
+  if (!found.length) return say('Search the pool first — say "search the pool".');
+  const wanted = cmd.names?.map((n) => n.toLowerCase()) ?? [];
+  // Only people from the latest pool search can be added this way.
+  const pick = cmd.candidateIds?.length
+    ? found.filter((f) => cmd.candidateIds!.includes(f.candidateId))
+    : cmd.all || !wanted.length
+      ? found
+      : found.filter((f) => wanted.some((w) => f.name.toLowerCase().includes(w)));
+  if (!pick.length)
+    return say(
+      `None of those are in the last pool search: ${found.map((f) => f.name).join(", ")}.`,
+    );
+  const { activeOrgOf } = await import("@/lib/auth.middleware");
+  const org = await activeOrgOf(userId);
+  if (!org || org.orgId !== conv.orgId)
+    return say("You are not a member of this organisation any more.");
+  const { addApplicationsCore } = await import("@/lib/pipeline.server");
+  const r = await addApplicationsCore(
+    { orgId: conv.orgId, userId, memberEmail: org.memberEmail },
+    {
+      requisitionId: conv.requisitionId,
+      candidateIds: pick.map((p) => p.candidateId),
+      source: "talent_pool",
+    },
+  );
+  await say(
+    `Added ${plural(r.added, "candidate")} to the pipeline${r.alreadyInPipeline?.length ? ` (${r.alreadyInPipeline.length} already in it)` : ""}. Scoring them now.`,
+  );
+  if (r.added) await scoreAndRank(conv, userId);
+  return r.added;
+}
+
 /** Resolve "the first 5" / ranks against the latest ranked list in the thread. */
 export async function resolveRanks(
   conv: Conversation,
@@ -1047,7 +1678,7 @@ export async function screenCandidates(
   const ids = [...new Set(applicationIds)].slice(0, 20);
   if (!ids.length) throw new Error("No candidates selected.");
   const rows = await db
-    .select({ id: applications.id, name: candidates.fullName })
+    .select({ id: applications.id, name: candidates.fullName, stage: applications.stage })
     .from(applications)
     .innerJoin(candidates, eq(candidates.id, applications.candidateId))
     .where(
@@ -1100,27 +1731,81 @@ export async function screenCandidates(
           )`)) as unknown as { id: string }[]
     ).map((r) => r.id),
   );
+  // Picked candidates already named by an active Screening run are in hand;
+  // anyone else starts now, even while an older run waits on a person.
+  const active = (await db
+    .select({ goal: agentRuns.goal })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.orgId, conv.orgId),
+        eq(agentRuns.agentType, "screening"),
+        inArray(agentRuns.status, ["queued", "running", "awaiting_human"]),
+      ),
+    )) as { goal: string | null }[];
+  for (const r of rows)
+    if (active.some((a) => a.goal?.includes(`application ${r.id}`))) underWay.add(r.id);
   const busy = rows.filter((r) => underWay.has(r.id));
   const fresh = rows.filter((r) => !underWay.has(r.id));
   if (busy.length) {
     await postMessage(conv, {
       role: "desk",
-      body: `${busy.map((r) => r.name).join(", ")} ${busy.length === 1 ? "is" : "are"} already being screened for this role (a call is arranged or the assessment was sent), so I haven't started again. Their progress shows on the candidate page.`,
+      body: `${busy.map((r) => r.name).join(", ")} ${busy.length === 1 ? "is" : "are"} already being screened for this role, so I haven't started again. Their progress shows on the candidate page.`,
     });
   }
+  // Picking someone to screen is the person's decision to shortlist them: the
+  // Screening agent only calls or sends assessments to shortlisted candidates,
+  // and agents never take someone out of reserve or on hold themselves.
   if (fresh.length) {
-    await startForThread(
-      conv,
-      "screening",
-      userId,
-      [
-        `The recruiter chose these candidates for screening for ${req?.code} "${req?.title}":`,
-        ...fresh.map((r) => `- application ${r.id}`),
-        "Shortlist any that are not shortlisted yet, prepare a screening kit for each that has none (reuse an existing kit), arrange their screening as your instructions say, and summarise who should proceed.",
-      ].join("\n"),
-      conv.requisitionId,
-      `Screening ${plural(fresh.length, "candidate")}: ${fresh.map((r) => r.name).join(", ")}. The Screening agent is preparing their screening.`,
+    const { canMove } = await import("@/lib/lifecycle");
+    const toShortlist = fresh.filter(
+      (r) => r.stage !== "shortlisted" && canMove(r.stage as Stage, "shortlisted"),
     );
+    if (toShortlist.length) {
+      const { activeOrgOf } = await import("@/lib/auth.middleware");
+      const org = await activeOrgOf(userId);
+      if (!org || org.orgId !== conv.orgId)
+        throw new Error("You are not a member of this organisation any more.");
+      const { moveStageCore } = await import("@/lib/pipeline.server");
+      const actor = { orgId: conv.orgId, userId, memberEmail: org.memberEmail };
+      for (const r of toShortlist)
+        await moveStageCore(actor, {
+          applicationId: r.id,
+          toStage: "shortlisted",
+          reason: "Picked for screening on the Hiring desk",
+        });
+    }
+  }
+  if (fresh.length) {
+    // One run per candidate (subject: the application), so each pick starts
+    // even while an older role-level Screening run waits on a person.
+    let started = 0;
+    for (const r of fresh) {
+      const runId = await startForThread(
+        conv,
+        "screening",
+        userId,
+        [
+          `The recruiter chose this candidate for screening for ${req?.code} "${req?.title}":`,
+          `- application ${r.id}`,
+          "Shortlist them if they are not shortlisted yet, prepare a screening kit if they have none (reuse an existing kit), arrange their screening as your instructions say, and summarise whether they should proceed.",
+        ].join("\n"),
+        conv.requisitionId,
+        "",
+        { applicationId: r.id, quiet: true },
+      );
+      if (runId) started++;
+      else break; // agent switched off: startForThread already said so
+    }
+    if (started)
+      await postMessage(conv, {
+        role: "desk",
+        body: `Screening ${plural(started, "candidate")}: ${fresh
+          .slice(0, started)
+          .map((r) => r.name)
+          .join(", ")}. The Screening agent is preparing their screening.`,
+        agentType: "screening",
+      });
   }
   return rows.length;
 }
@@ -1132,25 +1817,30 @@ export async function handleUserMessage(
   conv: Conversation,
   userId: string,
   text: string,
+  card?: DeskCard,
 ): Promise<void> {
   // The desk's AI work for a role counts towards that role's hiring cost.
   const { withAiSubject } = await import("../agents/context");
   return withAiSubject({ requisitionId: conv.requisitionId }, () =>
-    handleUserMessageInner(conv, userId, text),
+    handleUserMessageInner(conv, userId, text, card),
   );
 }
 
-async function handleUserMessageInner(
+/**
+ * One desk turn read into the thread's details: the model's reading of the
+ * latest message merged into the slots (the hiring manager resolved to a
+ * registered member) and saved. Null after telling the person it failed.
+ * Shared by the desk and by a workflow run's intake.
+ */
+async function readTurnIntoSlots(
   conv: Conversation,
-  userId: string,
-  text: string,
-): Promise<void> {
-  await postMessage(conv, { role: "user", body: text });
-  const history = await db
-    .select({ role: hiringMessages.role, body: hiringMessages.body })
-    .from(hiringMessages)
-    .where(eq(hiringMessages.conversationId, conv.id))
-    .orderBy(asc(hiringMessages.createdAt));
+  history: { role: string; body: string }[],
+): Promise<{
+  conv: Conversation;
+  turn: DeskTurn;
+  understood: { label: string; value: string }[];
+  changed: { label: string; value: string }[];
+} | null> {
   const res = await runTurn(conv.orgId, conv, history);
   if (!res.ok) {
     log.warn("desk.turn_failed", { org_id: conv.orgId, error: res.message });
@@ -1160,11 +1850,12 @@ async function handleUserMessageInner(
         ? "I can't reach the AI model — add your organisation's AI key on the Integrations page."
         : "I couldn't process that just now. Please try again in a moment.",
     });
-    return;
+    return null;
   }
   const { turn } = res;
   const before = conv.slots as DeskSlots;
   delete turn.slots.hiringManagerMemberId; // set only by the system, below
+  delete turn.slots.planConfirmed; // set only when a person confirms the hiring plan
   let slots = mergeSlots(before, turn.slots);
   // The hiring manager must be a registered member: resolve the name they gave.
   let hiringManagerNote: string | null = null;
@@ -1198,6 +1889,31 @@ async function handleUserMessageInner(
     : turn.understood.trim()
       ? [{ label: "Read", value: turn.understood.trim() }]
       : [];
+  return { conv, turn, understood, changed };
+}
+
+async function handleUserMessageInner(
+  conv: Conversation,
+  userId: string,
+  text: string,
+  card?: DeskCard,
+): Promise<void> {
+  await postMessage(conv, { role: "user", body: text, ...(card ? { card } : {}) });
+  const history = await db
+    .select({ role: hiringMessages.role, body: hiringMessages.body })
+    .from(hiringMessages)
+    .where(eq(hiringMessages.conversationId, conv.id))
+    .orderBy(asc(hiringMessages.createdAt));
+  const read = await readTurnIntoSlots(conv, history);
+  if (!read) return;
+  const { turn, understood, changed } = read;
+  conv = read.conv;
+  // A workflow run's intake: only the hiring details are gathered here — the
+  // workflow, not the desk, decides what happens once they are complete.
+  if (conv.kind === "workflow") {
+    await advanceGathering(conv, turn.reply, understood);
+    return;
+  }
   // The person edited the proposed details themselves: the open proposal is superseded,
   // so a later "ok" cannot overwrite their edits with it.
   if (
@@ -1242,6 +1958,18 @@ async function handleUserMessageInner(
     await screenCandidates(conv, userId, ids);
     return;
   }
+  if (cmd.type === "show_candidates") {
+    await showCandidates(conv, cmd.stage);
+    return;
+  }
+  if (cmd.type === "search_pool") {
+    await searchPoolFromDesk(conv);
+    return;
+  }
+  if (cmd.type === "add_from_pool") {
+    await addFromPoolDesk(conv, userId, cmd);
+    return;
+  }
   if (cmd.type === "manage_call") {
     await manageCallFromDesk(conv, userId, cmd);
     return;
@@ -1262,8 +1990,25 @@ async function handleUserMessageInner(
     await showInterviewPlan(conv);
     return;
   }
+  if (cmd.type === "interview_hiring_manager") {
+    await startExpertInterview(conv, userId);
+    return;
+  }
   if (cmd.type === "close_role") {
     await offerCloseRole(conv);
+    return;
+  }
+  if (cmd.type === "stop_agents") {
+    await stopRoleAgents(conv, userId);
+    return;
+  }
+  if (cmd.type === "resume_agents") {
+    const started = conv.requisitionId ? await startStage(conv, userId) : null;
+    if (!started)
+      await postMessage(conv, {
+        role: "desk",
+        body: "Nothing is waiting to start for this role right now — tell me what you'd like done next.",
+      });
     return;
   }
   if (cmd.type === "research") {
@@ -1361,7 +2106,12 @@ export async function onRunFinished(run: {
   result: string | null;
   error: string | null;
 }): Promise<void> {
-  if (!run.conversationId || run.mode === "replay") return;
+  if (run.mode === "replay") return;
+  // This run may have been holding the role's slot for queued desk work.
+  await drainQueuedWork(run.orgId).catch((e) =>
+    log.warn("desk.drain_failed", { org_id: run.orgId, error: String(e) }),
+  );
+  if (!run.conversationId) return;
   const conv = await loadConversation(run.orgId, run.conversationId).catch(() => null);
   if (!conv) return;
   const name = AGENT_NAME[run.agentType] ?? `${run.agentType} agent`;
@@ -1426,11 +2176,14 @@ const CHAIN_STEP: Record<string, Record<string, [number, number]>> = {
 };
 
 /** "Approval 2 of 3 · HR head" for a chain step, "Decision · Hiring manager" otherwise. */
-export function taskStep(task: {
-  kind: string;
-  assigneeRole?: string | null;
-  proposedAction?: unknown;
-}): string | null {
+export function taskStep(
+  task: {
+    kind: string;
+    assigneeRole?: string | null;
+    proposedAction?: unknown;
+  },
+  opts: { reqApprovalLevels?: 1 | 3 } = {},
+): string | null {
   if (task.kind !== "gate") return null;
   const subject = (
     task.proposedAction as { args?: { subject?: { type?: string; expects?: string } } } | null
@@ -1438,6 +2191,9 @@ export function taskStep(task: {
   const who = task.assigneeRole ? (ROLE_NAME[task.assigneeRole] ?? task.assigneeRole) : null;
   const step =
     subject?.type && subject.expects ? CHAIN_STEP[subject.type]?.[subject.expects] : undefined;
+  // One-level requisition approval: the department head's decision is the only one.
+  if (step && subject?.type === "requisition" && opts.reqApprovalLevels === 1)
+    return `Approval${who ? ` · ${who}` : ""}`;
   if (step) return `Approval ${step[0]} of ${step[1]}${who ? ` · ${who}` : ""}`;
   return who ? `Decision · ${who}` : null;
 }
@@ -1456,8 +2212,20 @@ export async function onTaskOpened(
   if (!run.conversationId) return;
   const conv = await loadConversation(run.orgId, run.conversationId).catch(() => null);
   if (!conv) return;
-  const step = taskStep(task);
+  const { approvalLevelsFor, reqApprovalLevels } = await import("@/lib/requisitions.server");
+  const subjectId = (
+    task.proposedAction as { args?: { subject?: { type?: string; id?: string } } } | null
+  )?.args?.subject;
+  const levels =
+    subjectId?.type === "requisition" && subjectId.id
+      ? await approvalLevelsFor(run.orgId, subjectId.id)
+      : await reqApprovalLevels(run.orgId);
+  const step = taskStep(task, { reqApprovalLevels: levels });
   const tz = await orgTimeZone(conv.orgId);
+  const cur = await actionCurrency(
+    conv.orgId,
+    (task.proposedAction as { args?: unknown } | null)?.args,
+  );
   // The same brief again for the next approver: show it collapsed, not twice.
   const [prev] = await db
     .select({ card: hiringMessages.card })
@@ -1502,7 +2270,16 @@ export async function onTaskOpened(
                       : (task.proposedAction as { args?: { subject?: { type?: string } } } | null)
                             ?.args?.subject?.type === "panel_review"
                         ? "The panel and the round's panel agent see this candidate differently — both views are below; the decision is yours."
-                        : "This needs a decision."
+                        : (task.proposedAction as { args?: { subject?: { type?: string } } } | null)
+                              ?.args?.subject?.type === "round_addition"
+                          ? "Another interview round, drafted from the earlier rounds' feedback — edit it and approve, or decline."
+                          : (
+                                task.proposedAction as {
+                                  args?: { subject?: { type?: string } };
+                                } | null
+                              )?.args?.subject?.type === "shortlist"
+                            ? "Here is the final shortlist, best match first — untick anyone to leave them off."
+                            : "This needs a decision."
           : revision
             ? `Revised as you asked ("${revision.reason}")${
                 revision.changes.length
@@ -1530,6 +2307,7 @@ export async function onTaskOpened(
                 level?: number;
                 memberIds?: string[];
                 needed?: string;
+                round?: { name: string; focus: string; competencies: string[] };
               };
             };
           } | null
@@ -1543,6 +2321,7 @@ export async function onTaskOpened(
             level: subj.level,
             memberIds: subj.memberIds,
           };
+        if (subj.type === "round_addition") return { subjectType: subj.type, round: subj.round };
         if (subj.type === "new_panelist")
           return { subjectType: subj.type, level: subj.level, needed: subj.needed };
         return subj.type === "screening_decision"
@@ -1559,7 +2338,7 @@ export async function onTaskOpened(
       ...(task.kind === "approval"
         ? (() => {
             const a = task.proposedAction as { name?: string; args?: unknown } | null;
-            const details = argDetails(a?.name ?? null, a?.args, tz);
+            const details = argDetails(a?.name ?? null, a?.args, tz, cur);
             return details.length ? { details } : {};
           })()
         : {}),
@@ -1588,7 +2367,7 @@ export async function taskDetails(
   for (const r of rows) {
     if (r.kind !== "approval") continue;
     const a = r.action as { name?: string; args?: unknown } | null;
-    const d = argDetails(a?.name ?? null, a?.args, tz);
+    const d = argDetails(a?.name ?? null, a?.args, tz, await actionCurrency(orgId, a?.args));
     // Nothing to show (the tool works it out itself): say what it does instead.
     const what = a?.name ? await getToolDescription(a.name) : null;
     if (d.length) out[r.id] = d;
@@ -1656,9 +2435,19 @@ export async function taskDeciders(
 export async function taskStatuses(orgId: string, ids: string[]): Promise<Record<string, string>> {
   if (!ids.length) return {};
   const rows = await db
-    .select({ id: agentTasks.id, status: agentTasks.status, response: agentTasks.response })
+    .select({
+      id: agentTasks.id,
+      runId: agentTasks.runId,
+      status: agentTasks.status,
+      response: agentTasks.response,
+      action: agentTasks.proposedAction,
+    })
     .from(agentTasks)
     .where(and(eq(agentTasks.orgId, orgId), inArray(agentTasks.id, ids)));
+  const failed = await failedApprovedCalls(
+    orgId,
+    rows.filter((r) => r.status === "approved"),
+  );
   return Object.fromEntries(
     rows.map((r) => [
       r.id,
@@ -1667,9 +2456,42 @@ export async function taskStatuses(orgId: string, ids: string[]): Promise<Record
         : r.status === "cancelled" &&
             /moved from/.test(String((r.response as { reason?: string } | null)?.reason ?? ""))
           ? "stale"
-          : r.status,
+          : failed.has(r.id)
+            ? "approved_failed"
+            : r.status,
     ]),
   );
+}
+
+/**
+ * Approved tasks whose action then errored when the agent ran it: the run's
+ * transcript holds the tool result for the task's call id, marked isError.
+ */
+async function failedApprovedCalls(
+  orgId: string,
+  tasks: { id: string; runId: string | null; action: unknown }[],
+): Promise<Set<string>> {
+  const byCall = new Map<string, string>();
+  for (const t of tasks) {
+    const callId = (t.action as { toolCallId?: string } | null)?.toolCallId;
+    if (t.runId && callId) byCall.set(callId, t.id);
+  }
+  const runIds = [...new Set(tasks.map((t) => t.runId).filter((x): x is string => !!x))];
+  if (!byCall.size || !runIds.length) return new Set();
+  const runs = await db
+    .select({ transcript: agentRuns.transcript })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.id, runIds)));
+  const out = new Set<string>();
+  for (const run of runs)
+    for (const m of (run.transcript ?? []) as {
+      role?: string;
+      toolCallId?: string;
+      isError?: boolean;
+    }[])
+      if (m.role === "tool" && m.isError && m.toolCallId && byCall.has(m.toolCallId))
+        out.add(byCall.get(m.toolCallId)!);
+  return out;
 }
 
 /* ------------------------------------------------------------- progress */
@@ -1706,6 +2528,8 @@ export type ScreeningBoardRow = {
 export type DeskProgress = {
   /** Each screened (or shortlisted) candidate's screening, live. */
   screening?: ScreeningBoardRow[];
+  /** Each candidate who reached an interview: their rounds, hand-overs and who has them now. */
+  interviews?: import("./interview-board.server").InterviewBoardRow[];
   /** The requisition was closed, rejected or deleted — the journey has ended. */
   ended?: { status: "closed" | "rejected" | "deleted"; reason: string | null; by: string | null };
   stages: { key: StageKey; label: string; state: "done" | "current" | "todo" }[];
@@ -1803,6 +2627,7 @@ export async function deskProgress(conv: Conversation): Promise<DeskProgress> {
         count(*) filter (where m.id is not null)::int scored,
         count(*) filter (where a.stage in ('l1','l2','l3','offer','offer_pending','offer_released','offer_accepted','hired','joined','joining_deferred'))::int interviewing,
         count(*) filter (where a.stage = 'joined')::int joined,
+        count(*) filter (where a.stage in ('l1','l2','l3'))::int in_rounds,
         (select count(*) from evaluations e join applications a2 on a2.id = e.application_id
           where a2.requisition_id = ${conv.requisitionId} and e.org_id = ${orgId})::int evaluations,
         (select count(*) from offers o join applications a3 on a3.id = o.application_id
@@ -1815,6 +2640,7 @@ export async function deskProgress(conv: Conversation): Promise<DeskProgress> {
       scored: number;
       interviewing: number;
       joined: number;
+      in_rounds: number;
       evaluations: number;
       offers: number;
       released: number;
@@ -1844,7 +2670,8 @@ export async function deskProgress(conv: Conversation): Promise<DeskProgress> {
     if (jd === "approved") done.add("jd");
     if ((c?.scored ?? 0) > 0) done.add("candidates");
     if ((c?.interviewing ?? 0) > 0) done.add("screening");
-    if ((c?.evaluations ?? 0) > 0) done.add("interviews");
+    // Interviews stay the current step while anyone is still in a round.
+    if ((c?.evaluations ?? 0) > 0 && !(c?.in_rounds ?? 0)) done.add("interviews");
     if ((c?.offers ?? 0) > 0) done.add("decision");
     if ((c?.released ?? 0) > 0) done.add("offer");
     if ((c?.joined ?? 0) > 0) done.add("joining");
@@ -1869,7 +2696,27 @@ export async function deskProgress(conv: Conversation): Promise<DeskProgress> {
   });
   // The screening board stays with the Screening step after the first candidate moves on.
   const screening = conv.requisitionId ? await screeningBoard(conv.orgId, conv.requisitionId) : [];
-  const board = screening.length ? { screening } : {};
+  const tz = await orgTimeZone(conv.orgId);
+  const interviewRows = conv.requisitionId
+    ? await (
+        await import("./interview-board.server")
+      ).interviewBoard(conv.orgId, conv.requisitionId, {
+        agentTitle: (t) => AGENT_TITLE[t] ?? t,
+        when: (d) =>
+          d.toLocaleString("en-IN", {
+            weekday: "short",
+            day: "numeric",
+            month: "short",
+            hour: "2-digit",
+            minute: "2-digit",
+            timeZone: tz,
+          }),
+      })
+    : [];
+  const board = {
+    ...(screening.length ? { screening } : {}),
+    ...(interviewRows.length ? { interviews: interviewRows } : {}),
+  };
   if (current === null) return { stages, next: null, ...board };
   const cur: StageKey = current;
 
@@ -2267,6 +3114,7 @@ export async function retryRun(conv: Conversation, userId: string, runId: string
     throw new Error("Only a stopped run can be tried again.");
   if (r.conversationId !== conv.id && r.subjectId !== conv.requisitionId)
     throw new Error("That run does not belong to this conversation.");
+  if (conv.kind === "workflow") throw new Error(WORKFLOW_THREAD_MESSAGE);
   if (!(await agentOn(conv.orgId, r.agentType))) {
     throw new Error(
       `The ${AGENT_TITLE[r.agentType] ?? r.agentType} is switched off — switch it on in Agent settings first.`,
@@ -2328,6 +3176,45 @@ export async function retryRun(conv: Conversation, userId: string, runId: string
  * The orchestrator wanted to start an agent for a thread's role but it is
  * switched off: say so in the thread (once) instead of stalling silently.
  */
+/**
+ * Work for an agent busy on this role was held (it starts when that run
+ * ends): tell the role's thread what it waits on, once per wait.
+ */
+export async function noteHeldWork(
+  orgId: string,
+  requisitionId: string,
+  agentType: string,
+): Promise<void> {
+  const conv = await conversationForRequisition(orgId, requisitionId);
+  if (!conv) return;
+  const name = AGENT_TITLE[agentType] ?? agentType;
+  const tasks = await db
+    .select({ title: agentTasks.title })
+    .from(agentTasks)
+    .innerJoin(agentRuns, eq(agentRuns.id, agentTasks.runId))
+    .where(
+      and(
+        eq(agentTasks.orgId, orgId),
+        eq(agentTasks.status, "open"),
+        eq(agentRuns.agentType, agentType as AgentType),
+        eq(agentRuns.subjectId, requisitionId),
+      ),
+    )
+    .limit(3);
+  const why = tasks.length
+    ? `The ${name} is waiting on you for ${tasks.map((t) => `"${t.title}"`).join(", ")}`
+    : `The ${name} is still busy on this role`;
+  const body = `${why}, so new work for it is queued — it starts as soon as that is done.`;
+  const [last] = await db
+    .select({ body: hiringMessages.body })
+    .from(hiringMessages)
+    .where(eq(hiringMessages.conversationId, conv.id))
+    .orderBy(desc(hiringMessages.createdAt))
+    .limit(1);
+  if (last?.body === body) return;
+  await postMessage(conv, { role: "desk", body, agentType });
+}
+
 export async function notifyAgentOff(
   orgId: string,
   requisitionId: string,
@@ -2388,7 +3275,7 @@ export function stepLabel(tool: string | null): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-const HIDDEN_ARG = /(^|_)id$|Id$|^subject$/;
+const HIDDEN_ARG = /(^|_)ids?$|Ids?$|^subject$/;
 const MONEY_ARG = /ctc|budget|band|salary|compensation/i;
 
 const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
@@ -2416,9 +3303,8 @@ function fmtWhen(v: string, timeZone?: string): string {
   }
 }
 
-const fmtValue = (k: string, v: unknown, timeZone?: string): string => {
-  if (typeof v === "number" && MONEY_ARG.test(k))
-    return `₹${v.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+const fmtValue = (k: string, v: unknown, timeZone?: string, currency?: string): string => {
+  if (typeof v === "number" && MONEY_ARG.test(k)) return formatMoney(v, currency);
   if (typeof v === "string" && ISO_DATETIME.test(v)) return fmtWhen(v, timeZone);
   if (Array.isArray(v))
     return v
@@ -2437,6 +3323,7 @@ export function argDetails(
   tool: string | null,
   args: unknown,
   timeZone?: string,
+  currency?: string,
 ): { label: string; value: string }[] {
   if (!args || typeof args !== "object") return [];
   const entries = Object.entries(args as Record<string, unknown>).filter(
@@ -2455,7 +3342,10 @@ export function argDetails(
       .replace(/_/g, " ")
       .replace(/^./, (c) => c.toUpperCase()),
     // The message a person approves is shown whole.
-    value: fmtValue(k, v, timeZone).slice(0, k === "message" || k === "talkTrack" ? 3000 : 400),
+    value: fmtValue(k, v, timeZone, currency).slice(
+      0,
+      k === "message" || k === "talkTrack" ? 3000 : 400,
+    ),
   }));
 }
 
@@ -2535,6 +3425,101 @@ export async function deskActivity(conv: Conversation): Promise<DeskActivity> {
   };
 }
 
+export type WorkflowActivity = {
+  agentName: string;
+  status: string;
+  /** Oldest first: the agent's own words ("thought") and its tool steps. */
+  lines: { label: string; state: "done" | "error" | "waiting" | "working"; thought?: boolean }[];
+} | null;
+
+/**
+ * What the agent on a workflow run's current step is doing: its latest tool
+ * steps and, between them, what it said it was doing (the model's turn text,
+ * stored as a redacted preview). Null when no agent is working on the run.
+ */
+export async function workflowRunActivity(
+  orgId: string,
+  workflowRunId: string,
+): Promise<WorkflowActivity> {
+  const [wr] = await db
+    .select({ context: workflowRuns.context, waitingRunId: workflowRuns.waitingRunId })
+    .from(workflowRuns)
+    .where(and(eq(workflowRuns.id, workflowRunId), eq(workflowRuns.orgId, orgId)))
+    .limit(1);
+  if (!wr) return null;
+  const ids = [
+    ...(((wr.context as { runs?: string[] } | null)?.runs ?? []) as string[]),
+    ...(wr.waitingRunId ? [wr.waitingRunId] : []),
+  ];
+  if (!ids.length) return null;
+  const [run] = await db
+    .select({
+      id: agentRuns.id,
+      agentType: agentRuns.agentType,
+      status: agentRuns.status,
+      lastError: agentRuns.lastError,
+    })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.orgId, orgId),
+        inArray(agentRuns.id, ids),
+        inArray(agentRuns.status, ["queued", "running", "awaiting_human"]),
+      ),
+    )
+    .orderBy(desc(agentRuns.updatedAt))
+    .limit(1);
+  if (!run) return null;
+  const { agentSteps } = await import("@db/schema");
+  const rows = await db
+    .select({
+      kind: agentSteps.kind,
+      tool: agentSteps.toolName,
+      status: agentSteps.status,
+      input: agentSteps.input,
+      output: agentSteps.output,
+    })
+    .from(agentSteps)
+    .where(and(eq(agentSteps.runId, run.id), eq(agentSteps.orgId, orgId)))
+    .orderBy(desc(agentSteps.seq))
+    .limit(40);
+  type Line = NonNullable<WorkflowActivity>["lines"][number];
+  const resolved = new Set<string>();
+  const lines: Line[] = [];
+  for (const s of rows) {
+    if (s.kind === "model") {
+      const text = String((s.output as { text?: unknown } | null)?.text ?? "").trim();
+      if (s.status === "ok" && text)
+        lines.push({
+          label: text.length > 280 ? `${text.slice(0, 279)}…` : text,
+          state: "done",
+          thought: true,
+        });
+    } else if (s.kind === "decision") {
+      if (s.status !== "approved")
+        lines.push({ label: decisionLabel(s.status, s.input), state: "done" });
+    } else if (s.kind === "tool" && s.tool) {
+      // Rows are newest first: drop an "awaiting" entry once the tool has a later result.
+      if (s.status === "awaiting" && resolved.has(s.tool)) continue;
+      if (s.status !== "awaiting") resolved.add(s.tool);
+      lines.push({
+        label: stepLabel(s.tool),
+        state: s.status === "error" ? "error" : s.status === "awaiting" ? "waiting" : "done",
+      });
+    }
+  }
+  const recent = lines.slice(0, 10).reverse();
+  const paused = run.status === "queued" && run.lastError === BUDGET_PAUSED;
+  const working = !paused && (run.status === "running" || run.status === "queued");
+  if (working)
+    recent.push({ label: run.status === "queued" ? "Starting" : "Thinking", state: "working" });
+  return {
+    agentName: AGENT_TITLE[run.agentType] ?? run.agentType,
+    status: paused ? "paused" : run.status,
+    lines: recent,
+  };
+}
+
 /** Stages an agent can start on its own once reached (the others wait for a person or an event). */
 const STARTABLE: Partial<Record<StageKey, AgentType>> = {
   requisition: "requisition",
@@ -2565,6 +3550,8 @@ export async function startStage(
   if (!req) return null;
   if (next.stage === "requisition") {
     if (req.status !== "draft") return null; // waiting for an approver, not for the agent
+    // A desk-raised role goes for approval only once its hiring plan is confirmed.
+    if (!(conv.slots as DeskSlots).planConfirmed) return null;
     if (opts.dryRun) return "requisition";
     return startForThread(
       conv,
@@ -2580,14 +3567,8 @@ export async function startStage(
     if (jd === "pending_dh") return null; // waiting for the department head
     if (opts.dryRun) return "jd";
     if (await reuseJdIfChosen(conv.orgId, conv.requisitionId)) return null;
-    return startForThread(
-      conv,
-      "jd",
-      userId,
-      `Requisition ${req.code} "${req.title}" is approved. Draft its job description and get it approved by the department head.`,
-      conv.requisitionId,
-      "I've asked the JD agent to draft the job description; it will come back here for approval.",
-    );
+    const brief = await jdAgentBrief(conv, req);
+    return startForThread(conv, "jd", userId, brief.goal, conv.requisitionId, brief.announce);
   }
   if (opts.dryRun) return "intake";
   return startForThread(
@@ -2711,7 +3692,9 @@ export async function candidateReasoning(
     })
     .from(matchScores)
     .innerJoin(applications, eq(applications.id, matchScores.applicationId))
-    .where(and(eq(applications.orgId, orgId), inArray(matchScores.applicationId, applicationIds)));
+    .where(and(eq(applications.orgId, orgId), inArray(matchScores.applicationId, applicationIds)))
+    // Re-scoring adds a row; oldest first so the latest score is the one kept below.
+    .orderBy(asc(matchScores.computedAt));
   const out: Record<string, CandidateReasoning> = {};
   for (const r of rows) {
     const w = (r.weights ?? {}) as Record<string, number>;
@@ -2783,6 +3766,57 @@ export async function publishRole(conv: Conversation, userId: string): Promise<s
     `Requisition ${req.code} "${req.title}" needs candidates. Publish it internally and prepare the external posts (LinkedIn and job boards) for review.`,
     conv.requisitionId,
     "I've asked the Publishing agent to post the role internally and prepare the LinkedIn and job-board posts. Each job-board post goes to the HR head for approval and is published as them — unless your organisation pre-approved that board for an Autonomous agent.",
+  );
+}
+
+/**
+ * After the JD agent files a version: put the JD itself in the run's thread,
+ * right above its approval request, so the approver reads what they approve.
+ */
+export async function postFiledJd(
+  orgId: string,
+  runId: string,
+  jdId: string,
+  own: boolean,
+): Promise<void> {
+  const [run] = await db
+    .select({ conversationId: agentRuns.conversationId })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.id, runId), eq(agentRuns.orgId, orgId)))
+    .limit(1);
+  if (!run?.conversationId) return;
+  const [jd] = await db
+    .select({
+      version: jobDescriptions.version,
+      status: jobDescriptions.status,
+      fullText: jobDescriptions.fullText,
+      templateName: jobDescriptions.templateName,
+      requisitionId: jobDescriptions.requisitionId,
+      code: requisitions.code,
+    })
+    .from(jobDescriptions)
+    .innerJoin(requisitions, eq(requisitions.id, jobDescriptions.requisitionId))
+    .where(and(eq(jobDescriptions.id, jdId), eq(jobDescriptions.orgId, orgId)))
+    .limit(1);
+  if (!jd?.fullText?.trim()) return;
+  await postMessage(
+    { id: run.conversationId, orgId },
+    {
+      role: "agent",
+      agentType: "jd",
+      body: own
+        ? `Your job description, filed word for word as version ${jd.version}:`
+        : `Job description drafted as version ${jd.version}:`,
+      card: {
+        type: "jd",
+        requisitionId: jd.requisitionId,
+        code: jd.code,
+        version: jd.version,
+        status: jd.status.replace("_", " "),
+        templateName: own ? null : jd.templateName,
+        text: jd.fullText.slice(0, 20_000),
+      },
+    },
   );
 }
 
@@ -2867,7 +3901,7 @@ export async function deskFacts(conv: Conversation): Promise<string> {
     last?.to && ["closed", "rejected", "on_hold"].includes(last.to)
       ? `It became ${last.to.replace("_", " ")}${last.at ? ` on ${last.at.slice(0, 10)}` : ""}${last.comment ? ` — reason: "${last.comment}"` : ""}.`
       : "",
-    `Job description: ${jd ? jd.replace("_", " ") : "none yet"}.`,
+    `Job description: ${jd ? jd.replace("_", " ") : "none yet"}${jd && (await latestJdIsOwn(conv)) ? " — it IS the recruiter's own job description (the one they attached), filed word for word; nothing of theirs is waiting to be used" : ""}.`,
     await jdTemplateFacts(conv.orgId, conv.requisitionId),
     `Candidates in its pipeline: ${c?.total ?? 0} (${c?.scored ?? 0} scored, ${c?.shortlisted ?? 0} shortlisted).`,
     await arrangedCallsFact(conv),
@@ -2981,6 +4015,41 @@ export async function closeRole(
   await advanceRequisitionCore(actor, { id: req.id, status: to, comment: reason });
   await onRequisitionEnded(conv.orgId, req.id, to, userId, reason);
   return { action: to === "rejected" ? "reject" : "close" };
+}
+
+/**
+ * "Stop": cancel every agent run still working on this thread's role (the
+ * role, its candidates, and anything the thread started) and their open
+ * requests. The role stays open; "carry on" starts its next step again.
+ */
+export async function stopRoleAgents(conv: Conversation, userId: string): Promise<number> {
+  const scope = conv.requisitionId
+    ? or(
+        eq(agentRuns.conversationId, conv.id),
+        eq(agentRuns.subjectId, conv.requisitionId),
+        sql`${agentRuns.subjectId} in (select id from applications where requisition_id = ${conv.requisitionId} and org_id = ${conv.orgId})`,
+      )
+    : eq(agentRuns.conversationId, conv.id);
+  const active = await db
+    .select({ id: agentRuns.id, agentType: agentRuns.agentType })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.orgId, conv.orgId),
+        inArray(agentRuns.status, ["queued", "running", "awaiting_human"]),
+        scope,
+      ),
+    );
+  const { cancelRun } = await import("../agents/runtime.server");
+  for (const r of active) await cancelRun({ orgId: conv.orgId, runId: r.id, userId });
+  const names = [...new Set(active.map((r) => AGENT_NAME[r.agentType] ?? r.agentType))];
+  await postMessage(conv, {
+    role: "desk",
+    body: names.length
+      ? `Stopped: ${names.join(", ")}. Their open requests are withdrawn and the role stays open. Say "carry on" when you want the next step started again.`
+      : "No agent is working on this role right now, so there was nothing to stop.",
+  });
+  return active.length;
 }
 
 /** Mark the thread closed and say why (once). */
@@ -3199,8 +4268,12 @@ export async function advanceGathering(
     });
     return;
   }
+  if (conv.kind === "workflow") {
+    await finishWorkflowIntake(conv);
+    return;
+  }
   // One question for a deeper JD, asked once; any answer (or "research it") moves on.
-  if (!slots.jdDetailsAsked) {
+  if (!slots.jdDetailsAsked && !(await threadHasOwnJd(conv))) {
     const asked = { ...slots, jdDetailsAsked: true };
     await db
       .update(hiringConversations)
@@ -3291,6 +4364,17 @@ export type RoleProposal = z.infer<typeof Proposal>;
  * when the organisation's AI model supports it, else the model's knowledge —
  * labelled as such) and post a proposal they can accept or change.
  */
+/** Reasoning text with any links, bare URLs or markdown citations taken out (pure). */
+export function withoutLinks(text: string): string {
+  return text
+    .replace(/^\s*[*-]\s*\[[^\]]*\]\([^)]*\)\s*$/gm, "")
+    .replace(/\[([^\]]+)\]\((?:https?:)?[^)]*\)/g, "$1")
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export async function researchRole(
   conv: Conversation,
   fields: ("skills" | "experience" | "budget")[],
@@ -3313,6 +4397,8 @@ export async function researchRole(
       "Use live web sources when available (job postings, salary surveys, skills reports) and cite them. Be concrete and current: " +
       "skills as short names (tools, frameworks, methods), experience as a year range, budget as annual CTC in lakhs (LPA) for the location. " +
       "Only fill the fields asked for; leave the others empty / null. " +
+      "Cite only pages you actually read, in `sources`; never put links, URLs or source names in `reasoning`. " +
+      "If you have no live sources, leave `sources` empty and say in `reasoning` that it is an estimate. " +
       'Return ONLY JSON: {"mustHaveSkills":[],"goodToHaveSkills":[],"experienceMin":null,"experienceMax":null,' +
       '"budgetLpaMin":null,"budgetLpaMax":null,"reasoning":"2-4 sentences: why these, what the market shows","sources":[{"title","url"}]}',
     prompt: JSON.stringify({
@@ -3344,8 +4430,10 @@ export async function researchRole(
     return;
   }
   const p = parsed.data;
-  // Keep only http(s) links; never render anything else as a link.
-  p.sources = p.sources.filter((x) => /^https?:\/\//i.test(x.url));
+  // Keep only http(s) links; never render anything else as a link. An estimate made
+  // without live sources cites nothing — a link there would be invented.
+  p.sources = res.grounded ? p.sources.filter((x) => /^https?:\/\//i.test(x.url)) : [];
+  p.reasoning = withoutLinks(p.reasoning);
   await postMessage(conv, {
     role: "desk",
     body: `Here is what the market expects for a ${s.roleTitle}${s.location ? ` (${s.location})` : ""}. Use these, or tell me what to change.`,
@@ -3355,13 +4443,10 @@ export async function researchRole(
       proposal: p as never,
       grounded: res.grounded,
       accepted: false,
-      why: {
-        understood,
-        missing: missingSlots(s).map((m) => REQUIRED_LABEL[m]),
-        next: res.grounded
-          ? `Researched ${fields.join(", ")} from live web sources (${p.sources.length}).`
-          : `Estimated ${fields.join(", ")} from the AI model's knowledge — no live web sources were available.`,
-      },
+      // No "How I read that" here: the person pressed a button, there is no message to read.
+      ...(understood.length
+        ? { why: { understood, missing: missingSlots(s).map((m) => REQUIRED_LABEL[m]) } }
+        : {}),
     },
   });
 }
@@ -3777,9 +4862,14 @@ export async function revisionOf(
   const after = (task.proposedAction as { args?: Record<string, unknown> } | null) ?? {};
   const a = before.args ?? {};
   const b = after.args ?? {};
+  const cur = await actionCurrency(conv.orgId, b);
   const pct = before.name === "save_weights";
   const show = (k: string, v: unknown) =>
-    v === undefined || v === null ? "—" : pct ? `${String(v)}%` : fmtValue(k, v).slice(0, 80);
+    v === undefined || v === null
+      ? "—"
+      : pct
+        ? `${String(v)}%`
+        : fmtValue(k, v, undefined, cur).slice(0, 80);
   const changes = [...new Set([...Object.keys(a), ...Object.keys(b)])]
     .filter((k) => !HIDDEN_ARG.test(k) && JSON.stringify(a[k]) !== JSON.stringify(b[k]))
     .slice(0, 8)
@@ -3919,6 +5009,18 @@ async function jdTemplateFacts(orgId: string, requisitionId: string | null): Pro
  * The role's interview plan and hiring manager, posted into the thread as a
  * card the person edits in place (docs/interview-panel-plan.md, P1).
  */
+/**
+ * Tell the thread the hiring plan changed without posting another card: the one
+ * plan card (where the role was raised) always shows the current plan, so the
+ * thread keeps its order — plan, confirmation, approvals.
+ */
+export async function notePlanChanged(conv: Conversation, what: string): Promise<void> {
+  await postMessage(conv, {
+    role: "desk",
+    body: `${what} The hiring plan card above shows the current plan.`,
+  });
+}
+
 export async function showInterviewPlan(conv: Conversation, justCreated = false): Promise<void> {
   if (!conv.requisitionId) {
     await postMessage(conv, {
@@ -3933,7 +5035,7 @@ export async function showInterviewPlan(conv: Conversation, justCreated = false)
   await postMessage(conv, {
     role: "desk",
     body: justCreated
-      ? `The interview plan for this role, from its must-haves: ${rounds}. Change the rounds, what each one rates or the panel size here before interviews start; the hiring manager approves each round's panel.`
+      ? `The hiring plan for this role, from its must-haves: ${rounds}. Review it — the rounds, what each one rates, who sits on each panel and the hiring manager (Open the full editor for more room), then press Confirm the hiring plan. The requisition is completed and sent for approval only after that.`
       : `The interview plan for this role${saved ? "" : " (the default from its must-haves)"}: ${rounds}. Edit it here.`,
     card: { type: "interview_plan", requisitionId: conv.requisitionId },
   });
@@ -5108,4 +6210,87 @@ export async function splitNeeds(
     body: `${plural(needs.length, "track")} running in parallel — one thread each, and I'll ask what is missing in each separately. This thread is ${firstName}; the card below opens all of them side by side.`,
     card: { type: "needs_fanout", items } as never,
   });
+}
+
+/* ----------------------------------------------------- workflow intake */
+
+/** The gathered details as plain lines for the requisition agent's goal. */
+export function intakeBrief(s: DeskSlots): string {
+  const exp =
+    s.experienceMin === undefined
+      ? ""
+      : s.experienceMax !== undefined && s.experienceMax !== s.experienceMin
+        ? `${s.experienceMin}–${s.experienceMax} years`
+        : `${s.experienceMin}+ years`;
+  return [
+    s.roleTitle ? `Role: ${s.roleTitle}` : "",
+    `Openings: ${s.openings ?? 1}`,
+    s.location ? `Location: ${s.location}` : "",
+    s.workMode ? `Work mode: ${s.workMode}` : "",
+    exp ? `Experience: ${exp}` : "",
+    s.mustHaveSkills?.length ? `Must-have skills: ${s.mustHaveSkills.join(", ")}` : "",
+    s.goodToHaveSkills?.length ? `Good-to-have skills: ${s.goodToHaveSkills.join(", ")}` : "",
+    s.hiringManager ? `Hiring manager: ${s.hiringManager}` : "",
+    s.employmentType ? `Kind of work: ${s.employmentType.replace("_", " ")}` : "",
+    s.urgency ? `Urgency: ${s.urgency.replace(/_/g, " ")}` : "",
+    s.budgetLpaMax !== undefined ? `Budget: up to ${s.budgetLpaMax} LPA` : "",
+    s.bandLpaMin !== undefined && s.bandLpaMax !== undefined
+      ? `Pay band: ${s.bandLpaMin}–${s.bandLpaMax} LPA`
+      : "",
+    s.maxNoticeDays !== undefined ? `Notice: up to ${s.maxNoticeDays} days` : "",
+    jdBrief(s) ?? "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/**
+ * A workflow run is about to draft a new role from a need typed by hand: read
+ * the need into the desk's details. Complete → the brief for the agent's goal.
+ * Otherwise the first missing detail is asked in the run's thread, as on the
+ * desk, and null is returned (the run waits for the answers).
+ */
+export async function openWorkflowIntake(
+  orgId: string,
+  conversationId: string,
+): Promise<string | null> {
+  let conv = await loadConversation(orgId, conversationId);
+  const slots = conv.slots as DeskSlots;
+  if (!missingSlots(slots).length) return completeAtOnce(conv);
+  const history = await db
+    .select({ role: hiringMessages.role, body: hiringMessages.body })
+    .from(hiringMessages)
+    .where(eq(hiringMessages.conversationId, conv.id))
+    .orderBy(asc(hiringMessages.createdAt));
+  const read = await readTurnIntoSlots(conv, history);
+  if (!read) return null;
+  conv = read.conv;
+  if (!missingSlots(conv.slots as DeskSlots).length) return completeAtOnce(conv);
+  await advanceGathering(conv, read.turn.reply, read.understood);
+  return null;
+}
+
+/** The need already gave every detail: the thread stops gathering and the run carries on. */
+async function completeAtOnce(conv: Conversation): Promise<string> {
+  await db
+    .update(hiringConversations)
+    .set({ status: "active", updatedAt: new Date() })
+    .where(and(eq(hiringConversations.id, conv.id), eq(hiringConversations.orgId, conv.orgId)));
+  return intakeBrief(conv.slots as DeskSlots);
+}
+
+/** The last required detail came in: the workflow run carries on with the brief. */
+async function finishWorkflowIntake(conv: Conversation): Promise<void> {
+  const slots = conv.slots as DeskSlots;
+  await db
+    .update(hiringConversations)
+    .set({ status: "active", updatedAt: new Date() })
+    .where(and(eq(hiringConversations.id, conv.id), eq(hiringConversations.orgId, conv.orgId)));
+  await postMessage(conv, {
+    role: "desk",
+    body: `Got it: ${describeNeed(slots)}. The requisition agent is drafting the role now.`,
+  });
+  if (!conv.workflowRunId) return;
+  const { resumeWorkflowIntake } = await import("../agents/workflows.server");
+  await resumeWorkflowIntake(conv.workflowRunId, intakeBrief(slots));
 }

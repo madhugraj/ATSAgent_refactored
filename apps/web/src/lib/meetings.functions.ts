@@ -8,6 +8,7 @@ import { requireOrg } from "./auth.middleware";
 // exported only from its server entry; the createServerFn wrappers below keep
 // their middleware unchanged and delegate to it.
 import { CreateInput, createMeetingLinkCore } from "@ats/integrations/server";
+import { requireCapability } from "./capabilities.server";
 
 export type MeetingProviderRow = {
   id: string;
@@ -20,7 +21,7 @@ export type MeetingProviderRow = {
 
 /** Meeting providers the HR admin has configured on the Integrations page. */
 export const meetingProviders = createServerFn({ method: "GET" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("recruiting.interviews")])
   .handler(async ({ context }): Promise<MeetingProviderRow[]> => {
     const rows = await db
       .select({
@@ -56,6 +57,6 @@ export { createMeetingLinkCore };
 
 /** Create a real meeting with the HR user's own provider credentials. */
 export const createMeetingLink = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("recruiting.interviews")])
   .validator((data: unknown) => CreateInput.parse(data))
   .handler(async ({ data, context }) => createMeetingLinkCore(context.orgId, data));

@@ -6,17 +6,33 @@ import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const WARN_MAX = 95; // freeze-exception sync 104 − 9 (Phase 5 requisitions move: the requisitions → boards publish close edge died with the requisition.closed kernel event, and the requisitions.server importers re-pointed to @ats/requisitions + @ats/auth; 17 temporary #87/#90 edges, map §10, remain — resolved in Phase 7). Lower per phase.
+export const WARN_MAX = 62; // Phase 6 first PR (2026-12-10): −23, interviews ↔ voice break (slot-offers asks voice for the scheduling call through the kernel scheduling-call port; dialNumber moved to @ats/std/shared, G3) and G1 (interviews.functions closes round requests through AgentPort.closeRoundRequests, not agents/runtime). Before: 85 — requisitions in-package cycle (2026-12-10): −1, the scoring-template read side moved to scoring-template-read.server, so requisitions.server no longer imports scoring-template.server. Before: 86 — V4 (2026-12-10): −12, @ats/ai's red-team check reads the grader prompt through its registered hook (not apps/web screening.server) and imports the gateway directly, not its own barrel. Before: 98 — V3 (2026-12-10): −307, @ats/org reads the approved labour rules through the kernel labour-rules port, not apps/web labour-policy.server (that edge sat on 346 cycles). Before: 405 — comms barrel cycle (2026-12-10): −1, email-outbox imports inboxAddress from ./inbound.server, not its own @ats/comms/server barrel. Before: 406 — ruling 25 (2026-12-09): −2, @ats/audit is L0, so observability → audit (alerts, slo; V1/V2) is legal. Before: 408 — ruling 20 (2026-12-09): the scan now covers packages/*/src and resolves @ats/* through package exports (before, every package edge was unresolved, so code left the count the moment it moved). True count at 84f57d3: 400 no-cycles + 6 packages-never-import-the-app + 2 L0 upward (observability → audit); each listed with owner and fixing phase in docs/refactor/evidence/depcruise-true-count.md. The old 79 measured only the app-internal remainder. Before: 79 — Phase 5 pipeline move (2026-12-09): −34 from 113, the app-internal cycles (including ruling 19's three temporary lazy-import loops from the interviews, shortlist and jd-import re-points) through lib/pipeline.server, stage-events and assessment-timeline died when the cores moved to @ats/pipeline and the app reach-ins became kernel ports (pipeline-ports.server). Before ruling 19: 110 — sync 60c03b7 (2026-12-09): +15 no-cycles edges, all app-internal cycles in live code (agents gates/workflows, interviews, candidates/concept-index, desk, insights), no boundary crossings; listed in docs/refactor/sync-reports/bca8574..60c03b7.md for the reviewer. Before: freeze-exception sync 104 − 9 (Phase 5 requisitions move: the requisitions → boards publish close edge died with the requisition.closed kernel event, and the requisitions.server importers re-pointed to @ats/requisitions + @ats/auth; 17 temporary #87/#90 edges, map §10, remain — resolved in Phase 7). Lower per phase.
 
-// depcruise runs from apps/web (its tsconfig lives there); this script may
-// be invoked from the repo root (CI) or apps/web.
+// depcruise runs from apps/web (its tsconfig lives there) over the app AND
+// every package (ruling 20); this script may be invoked from the repo root
+// (CI) or apps/web.
 const APP_WEB = join(dirname(fileURLToPath(import.meta.url)), "..", "apps", "web");
-const out = execFileSync("bunx", ["depcruise", "--config", "../../tools/depcruise.cjs", "src"], {
-  encoding: "utf8",
-  cwd: APP_WEB,
-  stdio: ["ignore", "pipe", "inherit"],
-  shell: process.platform === "win32",
-});
+const out = execFileSync(
+  "bunx",
+  [
+    "depcruise",
+    "--config",
+    "../../tools/depcruise.cjs",
+    "--exclude",
+    "node_modules|\\.output|/dist/",
+    "src",
+    "../../packages",
+  ],
+  {
+    encoding: "utf8",
+    // A big regression prints thousands of violation lines; report it, never
+    // crash with ENOBUFS (PR #100 review).
+    maxBuffer: 256 * 1024 * 1024,
+    cwd: APP_WEB,
+    stdio: ["ignore", "pipe", "inherit"],
+    shell: process.platform === "win32",
+  },
+);
 const m = out.match(/(\d+) dependency violations \((\d+) errors?, (\d+) warnings?\)/);
 if (!m) {
   console.error("depcruise-check: could not parse depcruise output:\n" + out.slice(-400));

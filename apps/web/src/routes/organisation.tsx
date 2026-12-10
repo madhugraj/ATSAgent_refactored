@@ -17,6 +17,7 @@ import {
   Phone,
   Scale,
   ScrollText,
+  SlidersHorizontal,
 } from "lucide-react";
 
 import { archiveOwnOrganization, listMembers, updateOrganization } from "@/lib/org.functions";
@@ -40,6 +41,8 @@ import { PayConventionsCard } from "@/components/PayConventionsCard";
 import { LabourPolicyCard } from "@/components/LabourPolicyCard";
 import { SilentPanelCard } from "@/components/SilentPanelCard";
 import { EmailBrandCard } from "@/components/EmailBrandCard";
+import { ScoringTemplateCard } from "@/components/ScoringTemplateCard";
+import { getScoringTemplateFn } from "@/lib/scoring-template.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -158,6 +161,8 @@ function OrganisationSettings() {
   const members = useQuery({ queryKey: ["org_members"], queryFn: () => listMembersFn({}) });
   const pay = useQuery({ queryKey: ["pay_settings"], queryFn: () => getPaySettings() });
   const labour = useQuery({ queryKey: ["labour_policy"], queryFn: () => getLabourPolicy() });
+  const getScoring = useServerFn(getScoringTemplateFn);
+  const scoring = useQuery({ queryKey: ["scoring-template"], queryFn: () => getScoring() });
   const assessment = useQuery({
     queryKey: ["assessment_policy"],
     queryFn: () => getAssessmentPolicy(),
@@ -177,6 +182,7 @@ function OrganisationSettings() {
     careersEmail: "",
     fiscalYearStartMonth: 4,
     hiringSlaDays: 5,
+    reqApprovalLevels: 3 as 1 | 3,
   });
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -201,6 +207,7 @@ function OrganisationSettings() {
       careersEmail: org.careers_email ?? "",
       fiscalYearStartMonth: org.fiscal_year_start_month,
       hiringSlaDays: org.hiring_sla_days ?? 5,
+      reqApprovalLevels: org.req_approval_levels === 1 ? 1 : 3,
     });
   }, [org]);
 
@@ -426,6 +433,23 @@ function OrganisationSettings() {
                     onChange={(e) => setForm({ ...form, hiringSlaDays: Number(e.target.value) })}
                   />
                 </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="req-approval" className="text-xs">
+                    Requisition approval
+                  </Label>
+                  <select
+                    id="req-approval"
+                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    disabled={!isOwner}
+                    value={form.reqApprovalLevels}
+                    onChange={(e) =>
+                      setForm({ ...form, reqApprovalLevels: Number(e.target.value) as 1 | 3 })
+                    }
+                  >
+                    <option value={3}>Department head → HR head → CBO</option>
+                    <option value={1}>Department head only</option>
+                  </select>
+                </div>
               </div>
               {isOwner ? (
                 <Button
@@ -448,15 +472,7 @@ function OrganisationSettings() {
               ) : null}
             </div>
           </SettingsRow>
-          <SettingsRow
-            icon={<Mail className="size-4" />}
-            title="E-mail branding"
-            summary="Logo and brand colour on candidate e-mails"
-            open={openRows["email-brand"] ?? false}
-            onToggle={() => toggleRow("email-brand")}
-          >
-            <EmailBrandCard canEdit={navCtx.governance} />
-          </SettingsRow>
+          <EmailBrandCard canEdit={navCtx.governance} />
         </div>
       )}
 
@@ -476,6 +492,21 @@ function OrganisationSettings() {
 
       {tab === "rules" && (
         <div className="space-y-3">
+          <SettingsRow
+            icon={<SlidersHorizontal className="size-4" />}
+            title="Candidate scoring template"
+            summary={
+              scoring.data
+                ? scoring.data.isDefault
+                  ? "Platform default"
+                  : `Skills ${scoring.data.template.skills} · Experience ${scoring.data.template.experience}${scoring.data.template.custom.length ? ` · ${scoring.data.template.custom.map((d) => `${d.label} ${d.weight}`).join(" · ")}` : ""}`
+                : "…"
+            }
+            open={openRows["scoring-template"] ?? false}
+            onToggle={() => toggleRow("scoring-template")}
+          >
+            <ScoringTemplateCard />
+          </SettingsRow>
           <SettingsRow
             icon={<Scale className="size-4" />}
             title="Labour & hiring policy"

@@ -15,7 +15,7 @@ export type Conversation = typeof hiringConversations.$inferSelect;
 export type DeskCard = Record<string, unknown> & { type: string };
 
 /** Longest message body kept; the thread folds long text behind "Show more". */
-const MESSAGE_MAX = 12_000;
+export const MESSAGE_MAX = 12_000;
 
 export async function postMessage(
   conv: { id: string; orgId: string },

@@ -23,7 +23,7 @@ import {
 import { CALLABLE_NEGOTIATION } from "@/lib/negotiation.server";
 import { writeAudit } from "../audit";
 import { db } from "../db";
-import { dialNumber } from "./phone";
+import { dialNumber } from "@ats/std/shared";
 import { callBriefProblem } from "./negotiation-call-tools";
 import { nextWindowStart } from "./schedule";
 import { phoneScreeningPolicyOf, phoneScreeningReadiness } from "./settings.server";
@@ -61,6 +61,11 @@ export async function checkNegotiationCall(
   negotiationId: string,
   opts: { byPerson?: boolean; step?: number | null; brief?: NegotiationCallBrief | null } = {},
 ): Promise<NegotiationCallCheck> {
+  {
+    const { agentGranted, NOT_GRANTED_MESSAGE } = await import("../agents/grants.server");
+    if (!(await agentGranted(orgId, "negotiation_call")))
+      return { ok: false, reason: NOT_GRANTED_MESSAGE };
+  }
   const policy = await phoneScreeningPolicyOf(orgId);
   if (!policy.negotiationEnabled)
     return {

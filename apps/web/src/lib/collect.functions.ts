@@ -8,7 +8,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { db } from "../server/db";
-import { env } from "../server/env";
+import { env } from "@ats/config/server";
 import { orgLinkedinConnections, organizations } from "@db/schema";
 import { requireOrg } from "./auth.middleware";
 

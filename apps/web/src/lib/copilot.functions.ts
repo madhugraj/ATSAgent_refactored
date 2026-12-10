@@ -5,7 +5,7 @@ import { z } from "zod";
 import { db } from "../server/db";
 import { copilotMessages } from "@db/schema";
 import { requireOrg } from "./auth.middleware";
-import { MANUAL_TEXT } from "@/lib/user-manual";
+import { manualFor } from "@/lib/user-manual";
 import { NAV_GROUPS } from "@/components/nav-config";
 
 /** Every page in the menu, from the same source as the sidebar so the list cannot drift. */
@@ -65,7 +65,10 @@ export const clearCopilot = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-export const COPILOT_SYSTEM = `You are Aditi, the HR copilot inside a talent-acquisition system (ATS).
+/** The copilot system prompt with the manual chapters relevant to the question. */
+export const aditiSystemFor = (
+  question: string,
+) => `You are Aditi, the HR copilot inside a talent-acquisition system (ATS).
 Your name is Aditi (Sanskrit for "boundless"). You are an AI assistant, not a person: if
 anyone asks, or a person or candidate in the data is also called Aditi, say so plainly.
 Never sign messages or speak as a colleague. When a person confirms a hand-off, the hiring
@@ -84,6 +87,10 @@ Rules:
 ${PAGE_LIST}
   Name a tab, section or setting inside a page only if the USER MANUAL below names it;
   otherwise name just the page.
+- Questions about agents — speed, AI latency, failures, phone calls, health warnings —
+  answer from the agent_health tool: name the feature or voice agent and the day behind a
+  change, and quote the numbers. Live phone calls never count as AI latency. If it has
+  nothing on it, say so and point to Agent observability.
 - User administration lives on Users & roles (/team): the organisation owner can invite
   people, grant or revoke roles, pause (disable) access, and permanently delete a member
   from the row action menu. Deleting removes their membership and roles; pausing keeps
@@ -94,9 +101,11 @@ ${PAGE_LIST}
   can restore it, and they also see every registered organisation's statistics.
 - For "how do I ..." questions, answer strictly from the USER MANUAL below, quoting the
   real page names and the actual order of steps. Never invent a setting that is not in it.
+  The manual below holds every chapter's summary and the chapters closest to this question
+  in full; if the steps you need are not there, name the chapter and its page instead.
 
 USER MANUAL (authoritative product documentation):
-${MANUAL_TEXT}`;
+${manualFor(question)}`;
 
 export type CopilotAnswer = { answer: string; handoff: { goal: string; summary: string } | null };
 
@@ -126,7 +135,10 @@ export const askCopilot = createServerFn({ method: "POST" })
     const ctx = await loadCopilotCtx(context.orgId, context.userId, context.isOwner);
     const result = await runCopilotTurn({
       ctx,
-      system: COPILOT_SYSTEM,
+      // Manual retrieval keys on this message plus the previous one (follow-ups).
+      system: aditiSystemFor(
+        [data.message, prior.find((m, i) => i > 0 && m.role === "user")?.content ?? ""].join(" "),
+      ),
       history: historyMessages(prior.reverse()),
     });
 
@@ -206,6 +218,26 @@ async function poolCtx(orgId: string, userId: string, isOwner: boolean) {
 }
 
 /**
+ * Coverage is an aggregate over the whole pool; recomputing it on every Talent
+ * pool visit cost seconds of server CPU (2026-12-04 RCA). Cached per server for
+ * a short while, keyed by what the viewer may see (whole org, or their own
+ * requisitions), so no one sees rows outside their scope.
+ */
+const COVERAGE_TTL_MS = 2 * 60_000;
+const coverageCache = new Map<string, { at: number; value: Promise<unknown> }>();
+
+function cachedCoverage<T>(key: string, compute: () => Promise<T>): Promise<T> {
+  const now = Date.now();
+  const hit = coverageCache.get(key);
+  if (hit && now - hit.at < COVERAGE_TTL_MS) return hit.value as Promise<T>;
+  if (coverageCache.size > 500) coverageCache.clear();
+  const value = compute();
+  coverageCache.set(key, { at: now, value });
+  value.catch(() => coverageCache.delete(key));
+  return value;
+}
+
+/**
  * Talent-pool coverage and the cached demand outlook for the Talent pool page.
  * Never calls the AI model: the outlook is only built on request.
  */
@@ -216,7 +248,12 @@ export const poolInsights = createServerFn({ method: "GET" })
     const { poolCoverage } = await import("../server/copilot/data.server");
     const { demandOutlooks } = await import("@db/schema");
     const [coverage, cached] = await Promise.all([
-      poolCoverage(ctx),
+      cachedCoverage(
+        ctx.scope.wholeOrg
+          ? `${context.orgId}:org`
+          : `${context.orgId}:${context.userId}:${ctx.scope.roles.join(",")}`,
+        () => poolCoverage(ctx),
+      ),
       db
         .select({ payload: demandOutlooks.payload })
         .from(demandOutlooks)

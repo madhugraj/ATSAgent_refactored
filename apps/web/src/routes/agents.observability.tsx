@@ -52,6 +52,7 @@ import {
 import { AGENT_CATALOG, AGENT_LABEL, AUTONOMY_OPTIONS } from "@/lib/agents.catalog";
 import { AgentDetailDrawer, type DrawerTab } from "@/components/AgentDetailDrawer";
 import { AgentUtilisation } from "@/components/AgentUtilisation";
+import { VoiceObservability } from "@/components/VoiceObservability";
 import { CallReviewsSummary } from "@/components/CallReviewsSummary";
 import { ModalityToggle } from "@/components/report-bar";
 import { modalityLabel, type ModalityFilter } from "@/lib/agent-modality";
@@ -264,6 +265,7 @@ function ObservabilityPage() {
           <HealthSummary d={d} />
           <KpiRow d={d} scope={modalityLabel(modality) ?? "All agents"} />
           <Trends d={d} />
+          <VoiceObservability />
           <AgentUtilisation />
           <CallReviewsSummary />
           <IssuesPanel
@@ -721,8 +723,8 @@ function Trends({ d }: { d: ObservabilityView }) {
           title="AI latency"
           subtitle={
             maxLatency >= 30
-              ? "p95 seconds of AI requests inside agent runs · dashed line: 60 s health threshold"
-              : "p95 seconds of AI requests inside agent runs · well under the 60 s health threshold"
+              ? "p95 seconds of AI requests inside agent runs (live calls excluded) · dashed line: 60 s health threshold"
+              : "p95 seconds of AI requests inside agent runs (live calls excluded) · well under the 60 s health threshold"
           }
           empty={
             !data.some((x) => x.latencySeconds != null) && "No AI requests in the last 14 days"

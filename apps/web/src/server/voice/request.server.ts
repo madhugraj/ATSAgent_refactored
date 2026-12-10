@@ -9,7 +9,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { applications, candidates, screeningCalls, screeningKits } from "@db/schema";
 import { writeAudit } from "../audit";
 import { db } from "../db";
-import { dialNumber } from "./phone";
+import { dialNumber } from "@ats/std/shared";
 import { nextWindowStart } from "./schedule";
 import { phoneScreeningPolicyOf, phoneScreeningReadiness } from "./settings.server";
 
@@ -45,6 +45,11 @@ export async function checkScreeningCall(
    */
   opts: { again?: boolean } = {},
 ): Promise<CallCheck> {
+  {
+    const { agentGranted, NOT_GRANTED_MESSAGE } = await import("../agents/grants.server");
+    if (!(await agentGranted(orgId, "screening_call")))
+      return { ok: false, reason: NOT_GRANTED_MESSAGE };
+  }
   const ready = await phoneScreeningReadiness(orgId);
   if (!ready.enabled)
     return { ok: false, reason: "Phone screening is switched off for this organisation." };

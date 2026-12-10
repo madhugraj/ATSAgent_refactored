@@ -15,7 +15,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 
 import { offerNegotiations, screeningCalls } from "@db/schema";
-import { rupees } from "@/lib/money";
+import { money } from "@/lib/money";
 import { db } from "../db";
 import {
   applyNegotiationTool,
@@ -156,6 +156,7 @@ export function registerNegotiationCallTools(): void {
         .optional(),
     }),
     risk: "external",
+    capability: "recruiting.offers",
     // No template: a pay call is never pre-approved, so the HR head always approves it.
     templateOf: () => null,
     approverRole: "hr_head",
@@ -163,7 +164,7 @@ export function registerNegotiationCallTools(): void {
     describe: (i) =>
       i.improvedCtc == null
         ? "Phone the candidate about pay (hold at the proposal)"
-        : `Phone the candidate about pay (may move once, to ${rupees(i.improvedCtc)})`,
+        : "Phone the candidate about pay (may move once, to a figure stated on this card)",
     precheck: async (ctx, i) => {
       const { checkNegotiationCall } = await import("../voice/negotiation-request.server");
       const c = await checkNegotiationCall(ctx.orgId, i.negotiationId, {
@@ -179,20 +180,22 @@ export function registerNegotiationCallTools(): void {
       if (!c.ok) return "";
       const n = c.negotiation;
       const { leverSentence } = await import("../voice/negotiation-call-tools");
+      const { negotiationCurrency } = await import("@/lib/negotiation.server");
+      const currency = await negotiationCurrency(ctx.orgId, n.applicationId);
       return [
         "The AI assistant phones the candidate, says it is an AI, and talks through the pay:",
-        `• The proposal: ${rupees(Number(n.proposedCtc))} a year.${leverSentence(n.levers ?? {})}`,
+        `• The proposal: ${money(Number(n.proposedCtc), currency)} a year.${leverSentence(n.levers ?? {}, currency)}`,
         i.improvedCtc == null
           ? "• It holds there: if they want more, their words come back to the team."
-          : `• If they turn it down, it may offer ${rupees(i.improvedCtc)} once — nothing else.`,
+          : `• If they turn it down, it may offer ${money(i.improvedCtc, currency)} once — nothing else.`,
         ...(i.brief?.fixedCtc && i.brief.variableCtc
           ? [
-              `• It may explain the split: ${rupees(i.brief.fixedCtc)} fixed + ${rupees(i.brief.variableCtc)} variable.`,
+              `• It may explain the split: ${money(i.brief.fixedCtc, currency)} fixed + ${money(i.brief.variableCtc, currency)} variable.`,
             ]
           : []),
         ...(i.brief?.esop
           ? [
-              `• ESOPs: ${i.brief.esop}${i.brief.esopValue ? ` (${rupees(i.brief.esopValue)})` : ""}.`,
+              `• ESOPs: ${i.brief.esop}${i.brief.esopValue ? ` (${money(i.brief.esopValue, currency)})` : ""}.`,
             ]
           : []),
         ...(i.brief?.review ? [`• The review: ${i.brief.review}`] : []),
@@ -204,7 +207,7 @@ export function registerNegotiationCallTools(): void {
           ? [`• Why the team wants them: ${i.brief.whyYou.join(" ")}`]
           : []),
         "• It offers the improvement only after they say they would go ahead if it improved.",
-        `• It never says the ceiling (${rupees(Number(n.ceiling))}) or the band, and never agrees anything: a yes comes back to TA / the HR head to confirm in one click.`,
+        `• It never says the ceiling (${money(Number(n.ceiling), currency)}) or the band, and never agrees anything: a yes comes back to TA / the HR head to confirm in one click.`,
       ].join("\n");
     },
     run: async (ctx, i) => {
@@ -228,6 +231,7 @@ export function registerNegotiationCallTools(): void {
       description: NEGOTIATION_TOOL_DESCRIPTIONS[name],
       input: NEGOTIATION_TOOL_INPUTS[name] as z.ZodType<Record<string, unknown>>,
       risk: "write",
+      capability: "recruiting.offers",
       describe: () => `On the call: ${name.replace(/_/g, " ")}`,
       run: async (ctx, i) => applyToCall(ctx, name, i),
     });

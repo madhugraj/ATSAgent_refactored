@@ -7,3 +7,4 @@ export * from "./guards";
 export * from "./requisitions.server";
 export * from "./role-profile.server";
 export * from "./role-hiring-manager.server";
+export * from "./scoring-template.server";

@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# ============================================================================
+#  LEGACY atsiq TARGET — THIS IS NOT PRODUCTION.
+#  Production deploys via Helm (release ats-agent, namespace ats-agent-prod;
+#  see docs/refactor/evidence/prod-catch-up.md §0). This script only rolls the
+#  old `atsiq` namespace (z-atsiq.yavar.ai). Phase 8 replaces it with the Helm
+#  path, carrying scripts/image-boot-proof.sh over as a pre-upgrade check.
+# ============================================================================
 # ATSIQ self-service deploy — no DevOps required.
 #
 # Usage:
@@ -69,6 +76,7 @@ push_file() { # push_file <local-path> <pod> <remote-path>
 
 # ---------------------------------------------------------------- guards
 step "Guards"
+echo "  WARNING: legacy atsiq target — production is ats-agent-prod (Helm), not this." >&2
 cd "$(git rev-parse --show-toplevel)" || fail "not inside the atsiq git repository."
 [ "$(gcloud config get-value account 2>/dev/null)" = "$REQUIRED_ACCOUNT" ] \
   || fail "gcloud account is not $REQUIRED_ACCOUNT (gcloud auth list)."
@@ -82,9 +90,10 @@ step "Packing build context (committed tree + companion zip)"
 rm -rf "$WORK/ctx"
 mkdir -p "$WORK/ctx"
 git archive "$SHA" | tar -x -C "$WORK/ctx" 2>/dev/null || fail "cannot archive $SHA — is it committed/pushed?"
-if [ ! -f "$WORK/ctx/public/atsiq-capture.zip" ]; then
-  echo "  companion zip missing — rebuilding from extension/"
-  ( cd extension && zip -qr "$WORK/ctx/public/atsiq-capture.zip" manifest.json background.js popup.js popup.html portal-fill.js )
+if [ ! -f "$WORK/ctx/apps/web/public/atsiq-capture.zip" ]; then
+  echo "  companion zip missing — rebuilding from apps/extension/"
+  scripts/build-extension-zip.sh "$WORK/ctx/apps/web/public/atsiq-capture.zip" >/dev/null \
+    || fail "cannot build the companion zip from apps/extension/."
 fi
 COPYFILE_DISABLE=1 tar --exclude='._*' -czf "$WORK/ctx.tgz" -C "$WORK/ctx" .
 echo "  context: $(du -h "$WORK/ctx.tgz" | cut -f1)"
@@ -114,6 +123,13 @@ kubectl -n "$NS" exec atsiq-deploy-build -- env \
   sh /build/scripts/crane-stage.sh \
   || fail "could not build/push the runtime image."
 echo "  pushed $IMAGE"
+
+# ---------------------------------------------------------------- boot proof
+step "Proving the image boots (web server, parser worker, voice worker)"
+# A throwaway pod of the pushed image, no secrets, unreachable DB; nothing is
+# migrated or rolled out unless all three entrypoints come up.
+scripts/image-boot-proof.sh "$IMAGE" "$NS" | sed 's/^/  /' \
+  || fail "image boot proof failed for $IMAGE — not migrating or rolling out."
 
 # ---------------------------------------------------------------- migrate
 if [ "$MODE" = "migrate" ]; then

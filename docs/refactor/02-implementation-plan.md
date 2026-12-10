@@ -298,7 +298,7 @@ The TypeScript critical path is unchanged.
 
 ## Phase 10: Cut-over (1 week)
 
-1. Freeze merges in `ATSAgent`. Final sync (§Sync).
+1. Freeze merges in `ATSAgent`. Final sync (§Sync). Then `node scripts/refactor/parity.mjs <source-checkout> --cutover` must pass. It fails while any live `infra/k8s` manifest is still pending Helm conversion (ruling 27), so no scheduled job or k8s object is silently dropped.
 2. Staging deploy. Run the full Gate 8 smoke, `eval:agents`, a security spot check (map §6 table, one by one), and confirm the cron jobs in Cloud Scheduler point at the same paths.
 3. Production deploy. Watch SLO burn rates for 48 hours. Archive the old repo as read-only.
 4. Update `README.md`, `SECURITY.md`, `DEPLOYMENT-GCP.md`, `infra/DEPLOYMENT-HANDOFF.md`, `roadmap.md` (mark old paths as pre-monorepo), `docs/er-diagram.md`, and **AGENTS.md invariant paths** (auth.middleware, guards, crypto, safe-fetch, ai-gateway, ai-usage, audit, definitions.ts, health.server, capture.server, evals/scenarios.ts, agents.lock.json).

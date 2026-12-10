@@ -17,7 +17,7 @@ import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { applications, candidates, interviewSlotOffers, screeningCalls } from "@db/schema";
 import { writeAudit } from "../audit";
 import { db } from "../db";
-import { dialNumber } from "./phone";
+import { dialNumber } from "@ats/std/shared";
 import { nextWindowStart } from "./schedule";
 import { phoneScreeningPolicyOf, phoneScreeningReadiness } from "./settings.server";
 
@@ -54,6 +54,11 @@ export async function checkSchedulingCall(
     reminder?: boolean;
   } = {},
 ): Promise<SchedulingCheck> {
+  {
+    const { agentGranted, NOT_GRANTED_MESSAGE } = await import("../agents/grants.server");
+    if (!(await agentGranted(orgId, "scheduling_call")))
+      return { ok: false, reason: NOT_GRANTED_MESSAGE };
+  }
   const policy = await phoneScreeningPolicyOf(orgId);
   if (!policy.schedulingEnabled)
     return { ok: false, reason: "Scheduling calls are switched off for this organisation." };
@@ -207,30 +212,14 @@ export async function checkSchedulingCall(
  * after the candidate's earlier round, not already offered.
  */
 export async function findAlternates(
-  orgId: string,
-  offer: InterviewSlotOffer,
-  now = Date.now(),
+  _orgId: string,
+  _offer: InterviewSlotOffer,
+  _now = Date.now(),
 ): Promise<string[]> {
-  const { findFreeSlots, roundNotBefore } = await import("@/lib/calendar-availability.server");
-  const { SLOT_OFFER } = await import("@/lib/slot-offers.server");
-  const { getOrgEmailSettings } = await import("@ats/comms/server");
-  const timeZone = (await getOrgEmailSettings(orgId)).timezone;
-  const r = await findFreeSlots(orgId, {
-    interviewerEmail: offer.interviewerEmail,
-    panelEmails: (offer.panel ?? []).map((p) => p.email),
-    durationMins: offer.durationMins,
-    count: 8,
-    timeZone,
-    notBefore: await roundNotBefore(orgId, offer.applicationId, offer.level),
-  });
-  const offered = new Set(offer.slots.map((s) => new Date(s).toISOString()));
-  return (
-    r.slots
-      .map((s) => new Date(s).toISOString())
-      // Extra times keep the e-mail's own lead time.
-      .filter((s) => !offered.has(s) && new Date(s).getTime() >= now + SLOT_OFFER.leadHours * HOUR)
-      .slice(0, 3)
-  );
+  // Silence is never a yes: a calendar that looks free is not the panel
+  // agreeing. A call offers only the offer's own times (each one the whole
+  // panel ticked); when none suit, the candidate's words go back to the team.
+  return [];
 }
 
 /**

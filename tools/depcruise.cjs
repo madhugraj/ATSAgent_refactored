@@ -17,8 +17,9 @@ const L0 = [
   "@ats/security",
   "@ats/storage",
   "@ats/db",
+  "@ats/audit", // ruling 25: imports only @ats/db; observability may audit directly
 ];
-const L1 = ["@ats/audit", "@ats/auth", "@ats/platform-http", "@ats/ai", "@ats/kernel"];
+const L1 = ["@ats/auth", "@ats/platform-http", "@ats/ai", "@ats/kernel"];
 const L2 = ["@ats/org", "@ats/legal", "@ats/comms", "@ats/integrations", "@ats/desk-core"];
 const L3 = [
   "@ats/requisitions",
@@ -32,19 +33,6 @@ const L3 = [
 ];
 const L4 = ["@ats/agents", "@ats/desk", "@ats/voice", "@ats/analytics", "@ats/workspace"];
 const LAYERS = [...L0, ...L1, ...L2, ...L3, ...L4];
-const layerOf = (p) =>
-  L0.includes(p)
-    ? 0
-    : L1.includes(p)
-      ? 1
-      : L2.includes(p)
-        ? 2
-        : L3.includes(p)
-          ? 3
-          : L4.includes(p)
-            ? 4
-            : 99;
-
 /** §4 L3 chain: left may be imported by right (index order). */
 const L3_ORDER = [
   "requisitions",
@@ -55,62 +43,70 @@ const L3_ORDER = [
   "offers",
   "onboarding",
 ];
-const allowedInL3 = (from, to) => {
-  const f = L3_ORDER.indexOf(from.replace("@ats/", ""));
-  const t = L3_ORDER.indexOf(to.replace("@ats/", ""));
-  if (f === -1 || t === -1) return true; // not in the chain (e.g. distribution) — other rules apply
-  return f < t;
-};
+// depcruise runs from apps/web (its tsconfig lives there), so app files show
+// as "src/…" and package files as "../../packages/…". PKG / APP match both
+// that and a repo-root run (ruling 20: every rule must see the moved code).
+const PKG = "^(\\.\\./\\.\\./)?packages/";
+const APP = "^(\\.\\./\\.\\./)?(apps/web/)?src/";
+const bare = (list) => list.map((p) => p.replace("@ats/", ""));
+const pkgs = (list) => `${PKG}(${bare(list).join("|")})/`;
+const BY_LAYER = [L0, L1, L2, L3, L4];
 
 module.exports = {
   forbidden: [
-    // §5.1/§2 layer rule: no upward imports between @ats packages or into apps.
-    {
-      name: "layers-no-upward-imports",
-      comment: "A package may import only its own layer or lower (map §5.1).",
+    // §5.1/§2 layer rule: a package imports only its own layer or lower, and
+    // never the app. One rule per layer (depcruise rules are static).
+    ...BY_LAYER.slice(0, -1).map((layer, i) => ({
+      name: `layers-no-upward-imports-L${i}`,
+      comment: `An L${i} package may import only L0..L${i} (map §5.1).`,
       severity: "warn",
-      from: { path: "^packages/", pathNot: "\\.test\\." },
-      to: {
-        path: `^packages/(${LAYERS.map((p) => p.replace("@ats/", "")).join("|")})/`,
-        pathNot: "^packages/node_modules",
-      },
-    },
-    // §5.2 L3 order: only the §4 chain inside L3.
+      from: { path: pkgs(layer), pathNot: "\\.test\\." },
+      to: { path: pkgs(BY_LAYER.slice(i + 1).flat()) },
+    })),
     {
-      name: "l3-chain-order",
+      name: "packages-never-import-the-app",
+      comment: "Packages never import apps/web (map §5.1; SHIM(upward) is the ratcheted interim).",
+      severity: "warn",
+      from: { path: PKG, pathNot: "\\.test\\." },
+      to: { path: APP },
+    },
+    // §5.2 L3 order: inside the §4 chain a package imports only those to its
+    // left (requisitions ← candidates ← pipeline ← …).
+    ...L3_ORDER.slice(0, -1).map((name, i) => ({
+      name: `l3-chain-order-${name}`,
       comment: "Inside L3 only the §4 order edges exist (map §5.2).",
       severity: "warn",
-      from: { path: `^packages/(${L3_ORDER.join("|")})/` },
-      to: { path: `^packages/(${L3_ORDER.join("|")})/` },
-    },
+      from: { path: `${PKG}${name}/`, pathNot: "\\.test\\." },
+      to: { path: `${PKG}(${L3_ORDER.slice(i + 1).join("|")})/` },
+    })),
     // §5.3 /shared stays browser-safe: no /server imports, no node builtins,
     // no React (split into simple rules so the schema stays happy).
     {
       name: "shared-stays-out-of-server",
       severity: "warn",
-      from: { path: "^packages/[^/]+/(src/)?shared/" },
-      to: { path: "^packages/[^/]+/(src/)?server/" },
+      from: { path: `${PKG}[^/]+/(src/)?shared/` },
+      to: { path: `${PKG}[^/]+/(src/)?server/` },
     },
     {
       name: "shared-no-node-builtins",
       severity: "warn",
-      from: { path: "^packages/[^/]+/(src/)?shared/" },
+      from: { path: `${PKG}[^/]+/(src/)?shared/` },
       to: { dependencyTypes: ["core"] },
     },
     {
       name: "shared-no-react",
       severity: "warn",
-      from: { path: "^packages/[^/]+/(src/)?shared/" },
+      from: { path: `${PKG}[^/]+/(src/)?shared/` },
       to: { path: "node_modules/(react|react-dom|react/jsx-runtime)" },
     },
     // §5.4 domain packages are React-free (ui, comms email templates and apps
-    ///web excepted).
+    // /web excepted).
     {
       name: "domains-are-react-free",
       severity: "warn",
       from: {
-        path: `^packages/(${[...L1, ...L2, ...L3, ...L4].map((p) => p.replace("@ats/", "")).join("|")})/`,
-        pathNot: "^packages/comms/src.*(email-templates|ui)/",
+        path: pkgs([...L1, ...L2, ...L3, ...L4]),
+        pathNot: `${PKG}comms/src.*(email-templates|ui)/`,
       },
       to: { path: "node_modules/(react|react-dom|react/jsx-runtime)" },
     },
@@ -120,10 +116,10 @@ module.exports = {
       name: "web-ui-imports-shared-only",
       severity: "warn",
       from: {
-        path: "^apps/web/src/(routes|components|features|app|hooks)/",
-        pathNot: "^apps/web/src/routes/api/",
+        path: `${APP}(routes|components|features|app|hooks)/`,
+        pathNot: `${APP}routes/api/`,
       },
-      to: { path: "^packages/[^/]+/(src/)?server/" },
+      to: { path: `${PKG}[^/]+/(src/)?server/` },
     },
     // §5.9 no cycles.
     {
@@ -135,6 +131,14 @@ module.exports = {
   ],
   options: {
     doNotFollow: { path: "node_modules" },
+    // Resolve @ats/* through their package.json "exports" (workspace links in
+    // node_modules point at packages/*); without this every package edge is
+    // unresolved and invisible to every rule, cycles included (ruling 20).
+    enhancedResolveOptions: {
+      exportsFields: ["exports"],
+      conditionNames: ["import", "require", "node", "default"],
+      extensions: [".ts", ".tsx", ".js", ".mjs", ".cjs", ".json"],
+    },
     // Resolved from apps/web, where depcruise runs.
     tsConfig: { fileName: "tsconfig.json" },
     reporterOptions: { text: { highlightFocused: true } },

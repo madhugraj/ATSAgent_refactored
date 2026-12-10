@@ -1,11 +1,14 @@
+import "../server/candidates/identity-effects.server"; // registers the intake identity port
 import { poolUseFor } from "./job-channels";
-import { and, eq } from "drizzle-orm";
+import { computeIdentityKeys } from "./candidates/identity-normalise";
+import { and, eq, isNull } from "drizzle-orm";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { db } from "../server/db";
-import { candidates, applications, requisitions, users } from "@db/schema";
+import { candidates, users } from "@db/schema";
 import { assertRole, requireOrg } from "./auth.middleware";
+import { requireCapability } from "./capabilities.server";
 
 /**
  * Permanently delete candidates and everything attached to them:
@@ -14,7 +17,7 @@ import { assertRole, requireOrg } from "./auth.middleware";
  * capture_events has a restrictive FK, so its candidate link is cleared first.
  */
 export const deleteCandidates = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("matching.pool")])
   .validator((data) =>
     z.object({ candidateIds: z.array(z.string().uuid()).min(1).max(100) }).parse(data),
   )
@@ -42,7 +45,7 @@ export const deleteCandidates = createServerFn({ method: "POST" })
  * cross-tenant id simply is not found.
  */
 export const attachApplication = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("matching.pool")])
   .validator((data: unknown) =>
     z
       .object({
@@ -53,34 +56,42 @@ export const attachApplication = createServerFn({ method: "POST" })
       .parse(data),
   )
   .handler(async ({ data, context }) => {
-    const [req] = await db
-      .select({ id: requisitions.id })
-      .from(requisitions)
-      .where(and(eq(requisitions.id, data.requisitionId), eq(requisitions.orgId, context.orgId)))
+    const [me] = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, context.userId))
       .limit(1);
-    if (!req) throw new Error("Requisition not found.");
-
-    const [cand] = await db
-      .select({
-        id: candidates.id,
-        name: candidates.fullName,
-        poolUse: candidates.poolUse,
-        poolUseSource: candidates.poolUseSource,
-      })
+    // A tombstone (absorbed by a merge) is not a person to attach (live
+    // 60c03b7) — checked here so the shared addApplicationsCore is unchanged.
+    const [tomb] = await db
+      .select({ id: candidates.id })
       .from(candidates)
-      .where(and(eq(candidates.id, data.candidateId), eq(candidates.orgId, context.orgId)))
+      .where(
+        and(
+          eq(candidates.id, data.candidateId),
+          eq(candidates.orgId, context.orgId),
+          isNull(candidates.mergedIntoId),
+        ),
+      )
       .limit(1);
-    if (!cand) throw new Error("Candidate not found.");
-    const { assertReusable } = await import("./pipeline.server");
-    assertReusable([cand]);
-
-    // The (requisition_id, candidate_id) unique index keeps repeat attaches out.
-    await db.insert(applications).values({
-      requisitionId: req.id,
-      candidateId: cand.id,
-      source: data.source,
-      orgId: context.orgId,
-    });
+    if (!tomb) throw new Error("Candidate not found.");
+    // The core re-checks the requisition in-org and the candidate in-org and
+    // runs assertReusable itself (stage-writers §9) — no entryStage (the DB
+    // default "applied" applies) and no skipReusable.
+    const { addApplicationsCore } = await import("./pipeline.server");
+    const { added } = await addApplicationsCore(
+      { orgId: context.orgId, userId: context.userId, memberEmail: me?.email ?? "" },
+      { requisitionId: data.requisitionId, candidateIds: [data.candidateId], source: data.source },
+    );
+    // The (requisition_id, candidate_id) unique index kept repeat attaches
+    // out with a raw insert error; the core instead skips duplicates silently.
+    // The UI surfaces handler errors as toasts (routes/index.tsx
+    // addToPipeline), so a silent skip would show a success toast — keep the
+    // throw, with the same text the index raised.
+    if (added === 0)
+      throw new Error(
+        'duplicate key value violates unique constraint "applications_requisition_candidate_key"',
+      );
     return { ok: true as const };
   });
 
@@ -116,9 +127,23 @@ const CreateCandidateInput = z.object({
  * stay non-fatal.
  */
 export const createCandidate = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("matching.pool")])
   .validator((data: unknown) => CreateCandidateInput.parse(data))
   .handler(async ({ data, context }) => {
+    // Identity resolution (plan row 1): a recruiter's deliberate "new person"
+    // entry is never auto-merged — any collision (strong key, shared detail or
+    // fuzzy evidence) creates the record AND queues a review suggestion
+    // instead of the silent duplicate this path used to allow (design §1.7).
+    const { resolveIdentity, insertCandidateKeys, enqueueMergeSuggestion } =
+      await import("../server/candidates/identity.server");
+    const outcome = await resolveIdentity({
+      orgId: context.orgId,
+      fullName: data.fullName,
+      email: data.email,
+      linkedinUrl: data.linkedinUrl || null,
+      githubUrl: data.githubUrl || null,
+    });
+
     const [row] = await db
       .insert(candidates)
       .values({
@@ -151,6 +176,39 @@ export const createCandidate = createServerFn({ method: "POST" })
       })
       .returning({ id: candidates.id });
     if (!row) throw new Error("Could not save the candidate");
+
+    try {
+      await insertCandidateKeys(
+        db,
+        context.orgId,
+        row.id,
+        computeIdentityKeys({
+          fullName: data.fullName,
+          email: data.email,
+          linkedinUrl: data.linkedinUrl || null,
+          githubUrl: data.githubUrl || null,
+        }),
+      );
+    } catch (e) {
+      console.error("[createCandidate] could not record identity keys:", e);
+    }
+    if (outcome.outcome !== "new") {
+      try {
+        await enqueueMergeSuggestion({
+          orgId: context.orgId,
+          existingId:
+            outcome.outcome === "review" ? outcome.matchedCandidateId : outcome.candidateId,
+          newcomerId: row.id,
+          score: outcome.outcome === "review" ? outcome.score : 1,
+          reasons:
+            outcome.outcome === "review"
+              ? outcome.reasons
+              : [{ signal: "strong_key", detail: "manual add collides with an existing record" }],
+        });
+      } catch (e) {
+        console.error("[createCandidate] could not enqueue the merge suggestion:", e);
+      }
+    }
 
     if (data.requisitionId) {
       const { assertRequisitionInOrg } = await import("../server/guards");

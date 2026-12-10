@@ -5,7 +5,7 @@
 # single image.
 
 # Base images pinned by digest (docs/guardrails.md P2-3); Dependabot proposes updates.
-FROM oven/bun:1@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS build
+FROM oven/bun:1@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS build
 WORKDIR /app
 
 COPY package.json bun.lock ./
@@ -13,6 +13,8 @@ RUN bun install --frozen-lockfile
 
 COPY . .
 
+# The browser companion download (Integrations → Capture extension).
+RUN bun scripts/build-extension-zip.mjs
 RUN bun run build
 
 # Database migrations and one-off admin scripts (docs/deployment-scouts-gcp.md):
@@ -31,5 +33,14 @@ ENV NODE_ENV=production \
 # One .output: vite build writes apps/web/.output and the two worker build
 # scripts bundle into apps/web/.output/{voice,parser}-worker beside it.
 COPY --from=build /app/apps/web/.output ./.output
+# safe-fetch imports undici at runtime and nitro does not copy it into
+# .output; it has no dependencies of its own.
+COPY --from=build /app/node_modules/undici ./node_modules/undici
+# Fail the build if the bundle imports a package that is not in the image
+# (only .output is copied here), instead of a 500 on the first request.
+COPY --from=build /app/scripts/check-bundle-imports.mjs /tmp/check-bundle-imports.mjs
+RUN node --experimental-import-meta-resolve /tmp/check-bundle-imports.mjs \
+      .output/server .output/voice-worker .output/parser-worker \
+    && rm /tmp/check-bundle-imports.mjs
 EXPOSE 3000
 CMD ["node", ".output/server/index.mjs"]

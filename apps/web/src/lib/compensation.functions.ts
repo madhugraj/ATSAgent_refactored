@@ -11,6 +11,7 @@ import { z } from "zod";
 import { db } from "../server/db";
 import { applications, requisitions } from "@db/schema";
 import { assertRole, requireOrg } from "./auth.middleware";
+import { requireCapability } from "./capabilities.server";
 
 const Token = z.object({ token: z.string().regex(/^[a-f0-9]{32,64}$/) });
 
@@ -30,7 +31,7 @@ export const submitCompensationForm = createServerFn({ method: "POST" })
     const parsed = CandidateCompensationForm.safeParse(data.answers);
     if (!parsed.success)
       throw new Error(
-        "Please check the form: expected CTC, notice period and your consent are required, and amounts must be in rupees.",
+        "Please check the form: expected CTC, notice period and your consent are required, and amounts must be valid figures.",
       );
     return submitCompensation(data.token, parsed.data);
   });
@@ -52,7 +53,7 @@ const payAccess = createServerOnlyFn(async function payAccess(
 
 /** The candidate's pay per application — or `allowed: false` for anyone outside TA / HR. */
 export const getCandidateCompensation = createServerFn({ method: "GET" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("recruiting.offers")])
   .validator((d: unknown) => z.object({ candidateId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     if (!(await payAccess(context.userId, context.orgId)))
@@ -97,7 +98,7 @@ export const getCandidateCompensation = createServerFn({ method: "GET" })
   });
 
 export const recordCandidateCompensation = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("recruiting.offers")])
   .validator((d: unknown) =>
     z
       .object({
@@ -110,8 +111,7 @@ export const recordCandidateCompensation = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { recordCompensation, CompensationFields } = await import("./compensation.server");
     const parsed = CompensationFields.safeParse(data.details);
-    if (!parsed.success)
-      throw new Error("Check the amounts (rupees) and the notice period (0–365 days).");
+    if (!parsed.success) throw new Error("Check the amounts and the notice period (0–365 days).");
     return recordCompensation(
       { orgId: context.orgId, userId: context.userId, memberEmail: context.memberEmail },
       data.applicationId,
@@ -122,7 +122,7 @@ export const recordCandidateCompensation = createServerFn({ method: "POST" })
 
 /** Send (or remind about) the form by hand. */
 export const sendCandidateCompensationForm = createServerFn({ method: "POST" })
-  .middleware([requireOrg])
+  .middleware([requireOrg, requireCapability("recruiting.offers")])
   .validator((d: unknown) =>
     z
       .discriminatedUnion("action", [

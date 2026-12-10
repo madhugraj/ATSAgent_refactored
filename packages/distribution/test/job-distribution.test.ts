@@ -25,6 +25,9 @@ process.env["GOOGLE_INDEXING_CREDENTIALS"] = JSON.stringify({
   private_key: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
 });
 
+// Public apply reaches the app's candidate identity resolution through
+// @ats/candidates' port (registered by apps/web boot); wire it for this test.
+await import("../../../apps/web/src/server/candidates/identity-effects.server");
 const { db } = await import("@ats/db/server");
 const { env } = await import("@ats/config/server");
 const {

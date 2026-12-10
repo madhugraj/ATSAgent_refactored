@@ -37,6 +37,7 @@ const KIND_TOGGLE: Record<
   member_reminder: null,
   document_request: "offerEnabled",
   role_invite: "stageEnabled",
+  pool_match_intro: "stageEnabled",
   // Internal mail to a member: governed by the master switch only.
   interviewer_brief: null,
   interview_slots: "interviewEnabled",
@@ -114,7 +115,7 @@ export async function careersReplyAddress(
     .where(eq(organizations.id, orgId))
     .limit(1);
   if (org?.careersEmail) return org.careersEmail;
-  const { inboxAddress } = await import("@ats/comms/server");
+  const { inboxAddress } = await import("./inbound.server");
   return inboxAddress(org?.inboxSlug ?? org?.slug ?? null);
 }
 

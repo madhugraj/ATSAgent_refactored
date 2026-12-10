@@ -7,5 +7,6 @@ export {
   msDelegatedToken,
   createMeeting,
   testMeetingProvider,
+  teamsCalendarInvite,
 } from "@ats/integrations/server";
 export type { MeetingProviderId, MeetingRequest, MeetingResult } from "@ats/integrations/server";

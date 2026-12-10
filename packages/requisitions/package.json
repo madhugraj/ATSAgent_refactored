@@ -20,6 +20,7 @@
     "@ats/db": "workspace:*",
     "@ats/kernel": "workspace:*",
     "@ats/org": "workspace:*",
-    "drizzle-orm": "^0.45.4"
+    "drizzle-orm": "^0.45.4",
+    "zod": "^4.6.7"
   }
 }

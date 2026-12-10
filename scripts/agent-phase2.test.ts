@@ -7,6 +7,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "b
 import { and, eq, inArray } from "drizzle-orm";
 
 import type { AgentStepResult, AgentToolCall } from "../apps/web/src/lib/ai-gateway.server";
+// Wire @ats/pipeline's kernel ports (boot.ts does this in the app).
+await import("../apps/web/src/pipeline-ports.server");
 
 type Msg = { role: string; content?: string };
 type Step = AgentStepResult | ((messages: Msg[]) => AgentStepResult);
@@ -263,9 +265,9 @@ const openTasks = (runId: string) =>
 describe("intake & matching agent", () => {
   async function intakeRun() {
     await enable("intake");
-    await application("Asha Strong", "ai_screened", 68, ["Kubernetes"]);
+    await application("Asha Strong", "ai_screened", 76, ["Kubernetes"]);
     await application("Ben Weak", "ai_screened", 40, ["PHP"]);
-    await application("Cara Weak", "ai_screened", 35, ["Excel"]);
+    await application("Cara Kept", "shortlisted", 82, ["Kubernetes", "Go"]);
     const { runId } = await startRun({
       orgId,
       agentType: "intake",
@@ -282,31 +284,22 @@ describe("intake & matching agent", () => {
         args: { requisitionId: reqId, stage: "ai_screened" },
       }),
       call({
-        id: "m",
-        name: "move_candidate",
-        args: {
-          applicationId: apps["Asha Strong"]!.appId,
-          toStage: "shortlisted",
-          reason: "68/100; Kubernetes present, Go learnable",
-        },
-      }),
-      call({
         id: "r",
         name: "request_approval",
         args: {
-          title: "Reject 2 candidates for Platform SRE",
-          summary: "Both miss the must-have Kubernetes and Go.",
+          title: "Final shortlist for Platform SRE",
+          summary: "Top matches in rank order.",
           assignee_role: "recruiter",
           subject: {
-            type: "rejection",
+            type: "shortlist",
             items: [
               {
-                applicationId: apps["Ben Weak"]!.appId,
-                reason: "Missing must-haves Kubernetes and Go",
+                applicationId: apps["Cara Kept"]!.appId,
+                reason: "Kubernetes and Go",
               },
               {
-                applicationId: apps["Cara Weak"]!.appId,
-                reason: "Missing must-haves Kubernetes and Go",
+                applicationId: apps["Asha Strong"]!.appId,
+                reason: "Kubernetes present, Go learnable",
               },
             ],
           },
@@ -317,9 +310,29 @@ describe("intake & matching agent", () => {
     return runId;
   }
 
-  test("summarises, shortlists with a reason as the principal, and proposes rejections to the principal", async () => {
+  test("proposes one shortlist to the principal; nobody moves until a person approves", async () => {
     const runId = await intakeRun();
+    const [gate] = await openTasks(runId);
+    expect(gate).toMatchObject({ kind: "gate", assigneeUserId: recruiter, assigneeRole: null });
+    expect(gate!.body).toContain("Shortlist (2)");
+    expect(gate!.body).toContain("Asha Strong");
+    expect(gate!.body).toContain("Kubernetes present, Go learnable");
+    expect(await stageOf(apps["Asha Strong"]!.appId)).toBe("ai_screened");
+    expect(await stageOf(apps["Ben Weak"]!.appId)).toBe("ai_screened");
+  });
+
+  test("approving the shortlist moves the ticked as the decider; nobody is rejected", async () => {
+    const runId = await intakeRun();
+    const [gate] = await openTasks(runId);
+    await resolveTask({
+      orgId,
+      taskId: gate!.id,
+      userId: recruiter,
+      decision: { status: "approved" },
+    });
     expect(await stageOf(apps["Asha Strong"]!.appId)).toBe("shortlisted");
+    expect(await stageOf(apps["Cara Kept"]!.appId)).toBe("shortlisted");
+    expect(await stageOf(apps["Ben Weak"]!.appId)).toBe("ai_screened");
     const [ev] = await db
       .select()
       .from(stageEvents)
@@ -329,21 +342,38 @@ describe("intake & matching agent", () => {
           eq(stageEvents.toStage, "shortlisted"),
         ),
       );
-    expect(ev!.actor).toBe(`${recruiterEmail} (via agent)`);
-
-    const [gate] = await openTasks(runId);
-    expect(gate).toMatchObject({ kind: "gate", assigneeUserId: recruiter, assigneeRole: null });
-    expect(gate!.body).toContain("Ben Weak");
-    expect(gate!.body).toContain("Missing must-haves Kubernetes and Go");
-    // Nobody is rejected until a person approves.
-    expect(await stageOf(apps["Ben Weak"]!.appId)).toBe("ai_screened");
+    expect(ev).toMatchObject({
+      actor: recruiterEmail,
+      reason: "Kubernetes present, Go learnable",
+    });
+    const rejected = await db
+      .select()
+      .from(stageEvents)
+      .where(and(eq(stageEvents.orgId, orgId), eq(stageEvents.toStage, "rejected")));
+    expect(rejected).toHaveLength(0);
   });
 
-  test("approving the batch rejects as the decider, skipping anyone who moved meanwhile", async () => {
+  test("leaving someone off keeps a shortlisted candidate for later, never rejected", async () => {
+    const runId = await intakeRun();
+    const [gate] = await openTasks(runId);
+    await resolveTask({
+      orgId,
+      taskId: gate!.id,
+      userId: recruiter,
+      decision: {
+        status: "approved",
+        leaveOut: [apps["Cara Kept"]!.appId, apps["Asha Strong"]!.appId],
+      },
+    });
+    expect(await stageOf(apps["Cara Kept"]!.appId)).toBe("reserve");
+    expect(await stageOf(apps["Asha Strong"]!.appId)).toBe("ai_screened");
+  });
+
+  test("approving skips anyone who moved since the shortlist was proposed", async () => {
     const runId = await intakeRun();
     await moveStageCore(
       { orgId, userId: owner, memberEmail: "owner@test.local" },
-      { applicationId: apps["Cara Weak"]!.appId, toStage: "on_hold", reason: "Manual hold" },
+      { applicationId: apps["Asha Strong"]!.appId, toStage: "on_hold", reason: "Manual hold" },
     );
     const [gate] = await openTasks(runId);
     await resolveTask({
@@ -352,63 +382,26 @@ describe("intake & matching agent", () => {
       userId: recruiter,
       decision: { status: "approved" },
     });
-    expect(await stageOf(apps["Ben Weak"]!.appId)).toBe("rejected");
-    expect(await stageOf(apps["Cara Weak"]!.appId)).toBe("on_hold");
-    const [ev] = await db
-      .select()
-      .from(stageEvents)
-      .where(
-        and(
-          eq(stageEvents.applicationId, apps["Ben Weak"]!.appId),
-          eq(stageEvents.toStage, "rejected"),
-        ),
-      );
-    expect(ev).toMatchObject({
-      actor: recruiterEmail,
-      reason: "Missing must-haves Kubernetes and Go",
-    });
+    expect(await stageOf(apps["Asha Strong"]!.appId)).toBe("on_hold");
   });
 
-  test("declining the batch rejects nobody", async () => {
+  test("declining the shortlist moves nobody", async () => {
     const runId = await intakeRun();
     const [gate] = await openTasks(runId);
     await resolveTask({
       orgId,
       taskId: gate!.id,
       userId: recruiter,
-      decision: { status: "rejected", reason: "Keep them" },
+      decision: { status: "rejected", reason: "Not now." },
     });
-    expect(await stageOf(apps["Ben Weak"]!.appId)).toBe("ai_screened");
-    expect(await stageOf(apps["Cara Weak"]!.appId)).toBe("ai_screened");
+    expect(await stageOf(apps["Asha Strong"]!.appId)).toBe("ai_screened");
+    expect(await stageOf(apps["Cara Kept"]!.appId)).toBe("shortlisted");
   });
 
-  test("agents cannot reject through move_candidate", async () => {
+  test("a shortlist refuses candidates past screening", async () => {
     await enable("intake");
-    await application("Dan", "ai_screened", 40, []);
-    await startRun({
-      orgId,
-      agentType: "intake",
-      principalUserId: recruiter,
-      goal: "x",
-      subjectType: "requisition",
-      subjectId: reqId,
-    });
-    script.push(
-      call({
-        id: "m",
-        name: "move_candidate",
-        args: { applicationId: apps["Dan"]!.appId, toStage: "rejected", reason: "weak" },
-      }),
-      say("ok"),
-    );
-    await runAgentTick({ orgId });
-    expect(await stageOf(apps["Dan"]!.appId)).toBe("ai_screened");
-  });
-
-  test("agents never move a candidate out of an interview round (regression: L1 → reserve → shortlisted)", async () => {
-    await enable("intake", "autonomous");
-    await application("Esha", "l1", 94, []);
-    await startRun({
+    await application("Lena", "l1", 90, []);
+    const { runId } = await startRun({
       orgId,
       agentType: "intake",
       principalUserId: recruiter,
@@ -419,22 +412,59 @@ describe("intake & matching agent", () => {
     script.push(
       call({
         id: "r",
-        name: "move_candidate",
+        name: "request_approval",
         args: {
+          title: "Final shortlist",
+          summary: "x",
+          assignee_role: "recruiter",
+          subject: {
+            type: "shortlist",
+            items: [{ applicationId: apps["Lena"]!.appId, reason: "Strong match" }],
+          },
+        },
+      }),
+      say("Stopped."),
+    );
+    await runAgentTick({ orgId });
+    expect(await openTasks(runId)).toHaveLength(0);
+  });
+
+  test("the move tool refuses rejections", async () => {
+    await application("Dan", "ai_screened", 40, []);
+    const tool = (await import("@ats/kernel/server")).getTool("move_candidate")!;
+    const ctx = { orgId, principalUserId: recruiter, runId: "x", agentType: "intake", actor: "t" };
+    // The runtime validates input against this schema before run(): "rejected" is not a stage it accepts.
+    expect(
+      tool.input.safeParse({
+        applicationId: apps["Dan"]!.appId,
+        toStage: "rejected",
+        reason: "weak",
+      }).success,
+    ).toBe(false);
+    expect(await stageOf(apps["Dan"]!.appId)).toBe("ai_screened");
+  });
+
+  test("the move tool never moves a candidate out of an interview round (regression: L1 → reserve)", async () => {
+    await application("Esha", "l1", 94, []);
+    const tool = (await import("@ats/kernel/server")).getTool("move_candidate")!;
+    const ctx = { orgId, principalUserId: recruiter, runId: "x", agentType: "intake", actor: "t" };
+    await expect(
+      tool.run(
+        ctx as never,
+        {
           applicationId: apps["Esha"]!.appId,
           toStage: "reserve",
           reason: "to send an assessment",
-        },
-      }),
-      say("Stopped: she is in L1."),
-    );
-    await runAgentTick({ orgId });
+        } as never,
+      ),
+    ).rejects.toThrow(/never move candidates out of an interview round/);
     expect(await stageOf(apps["Esha"]!.appId)).toBe("l1");
-    const [step] = await db
-      .select()
-      .from(agentSteps)
-      .where(and(eq(agentSteps.orgId, orgId), eq(agentSteps.toolName, "move_candidate")));
-    expect(JSON.stringify(step!.output)).toMatch(/never move candidates out of an interview round/);
+  });
+
+  test("the intake agent has no move tool — the approved shortlist moves people", async () => {
+    const { getAgent } = await import("@ats/kernel/server");
+    expect(getAgent("intake")!.tools).not.toContain("move_candidate");
+    expect(getAgent("intake")!.gates).toEqual(["shortlist", "general"]);
   });
 
   test("talent pool search excludes the pipeline; add_to_pipeline refuses other organisations' candidates", async () => {
@@ -483,6 +513,25 @@ describe("intake & matching agent", () => {
     expect(inReq.find((r) => r.c === foreign)).toBeUndefined();
   });
 
+  test("adding someone already in the role is reported by name, not an error", async () => {
+    const { addApplicationsCore } = await import("../apps/web/src/lib/pipeline.server");
+    const already = await candidate("Already In", ["Kubernetes"]);
+    const fresh = await candidate("Fresh One", ["Kubernetes"]);
+    const actor = { orgId, userId: recruiter, memberEmail: "r@x" };
+    await addApplicationsCore(actor, {
+      requisitionId: reqId,
+      candidateIds: [already],
+      source: "agent_talent_pool",
+    });
+    // Another agent raced and adds the same person again, with someone new.
+    const out = await addApplicationsCore(actor, {
+      requisitionId: reqId,
+      candidateIds: [already, fresh],
+      source: "agent_talent_pool",
+    });
+    expect(out).toEqual({ added: 1, alreadyInPipeline: ["Already In"] });
+  });
+
   test("the intake sweep starts once per requisition and respects the cooldown and opt-in", async () => {
     await application("Held", "ai_screened", 50, []);
     expect(await scheduleSweeps({ orgId })).toBe(0); // intake switched off
@@ -499,7 +548,7 @@ describe("intake & matching agent", () => {
 });
 
 describe("screening agent", () => {
-  test("a shortlist event starts screening for the requisition when switched on", async () => {
+  test("a shortlist event starts screening for that candidate when switched on", async () => {
     await enable("screening");
     const id = await application("Eve", "applied", 80, ["Kubernetes"]);
     await moveStageCore(
@@ -511,7 +560,9 @@ describe("screening agent", () => {
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({
       agentType: "screening",
-      subjectId: reqId,
+      // Per candidate, so a role-level run waiting on a person cannot swallow it.
+      subjectType: "application",
+      subjectId: id,
       principalUserId: recruiter,
     });
   });

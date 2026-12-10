@@ -15,6 +15,8 @@ import { sourceLabel } from "@/lib/job-channels";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 
 import { db } from "../db";
+import { LIVE_VOICE_SQL_LIST } from "../ai-usage";
+import { CHOPPY_GAPS_PER_MINUTE } from "@/lib/voice-quality";
 import {
   agentIssues,
   agentRuntimeHeartbeat,
@@ -30,6 +32,10 @@ import { log } from "../log";
 export const HEALTH = {
   /** Human request open longer than this is overdue (hours). */
   hitlSlaHours: 48,
+  /** A desk request queued behind a busy agent this long is blocked (hours)… */
+  queuedWorkHours: 4,
+  /** …and serious after this many hours. */
+  queuedWorkSeriousHours: 24,
   /** …and serious after this many hours. */
   hitlSeriousHours: 120,
   /** A running run whose lease expired this long ago is stuck (minutes). */
@@ -46,6 +52,10 @@ export const HEALTH = {
   /** AI request error rate over 24 h (with at least `minAiRequests`). */
   aiErrorRate: 0.2,
   minAiRequests: 5,
+  /** A tool step slower than this is slow (ms; perf plan Phase 7)… */
+  slowStepMs: 60_000,
+  /** …and an agent with this many slow steps in 24 h trips the rule. */
+  slowSteps24h: 3,
   /** AI p95 latency over 24 h (ms). */
   aiP95Ms: 60_000,
   /** Human decline rate over 7 days (with at least `minDecisions`). */
@@ -61,6 +71,12 @@ export const HEALTH = {
   injectionSerious24h: 3,
   /** Sourcing runs in 7 days on one role that added and invited nobody before it counts as exhausted. */
   sourcingFruitlessRuns: 2,
+  /** CV drafts the agent prepared in 7 days whose fact check removed this many items or more… */
+  cvFormatDroppedPerDraft: 3,
+  /** …and how many such drafts flag the rule. */
+  cvFormatNoisyDrafts: 3,
+  /** Reused JDs the department head sent back in 30 days before the JD agent is flagged. */
+  jdReuseSentBack: 2,
   /** Interview-time offers answered with "none work" or left to expire, in 7 days… */
   slotOffersUnanswered7d: 3,
   /** …and as a share of all offers that closed. */
@@ -76,6 +92,8 @@ export const HEALTH = {
   panelChangesPerPerson: 3,
   /** Rounds the candidate did not join, in 7 days, before it is flagged. */
   interviewNoShows7d: 3,
+  /** Panel no-shows (a panellist missed a booked round without notice) in 7 days. */
+  panelNoShows7d: 1,
   /** An open offer on its this-many-th revision is going back and forth. */
   offerRevisions: 3,
   /** A pay discussion waiting on a person (suggested figure, call asked for) this many days. */
@@ -106,6 +124,8 @@ export const HEALTH = {
   assessmentWaitHours: 2,
   /** …a panel review left open by the HR head this long (hours). */
   reviewWaitHours: 48,
+  /** Work held for an agent busy on the same candidate this long (hours). */
+  deferredWaitHours: 24,
   /** Model replies cut off at the output limit without acting, in 24 h. */
   cutOffReplies24h: 2,
   /** One run asking people this many questions (7 days) is going round in circles. */
@@ -116,6 +136,10 @@ export const HEALTH = {
   expertUnansweredHours: 72,
   /** Phone screening: a call still not placed this many hours after it was due. */
   callOverdueHours: 3,
+  /** Due calls waiting this long while no voice worker has beaten in `voiceWorkerSilentMinutes`… */
+  callDueGraceMinutes: 10,
+  /** …means the voice worker is down or stalled (minutes since the last heartbeat). */
+  voiceWorkerSilentMinutes: 5,
   /** …a call still dialling / in progress this many minutes later (the worker stopped). */
   callStuckMinutes: 45,
   /** …calls that could not be placed (line or AI voice errors) in 24 h. */
@@ -146,6 +170,8 @@ export const HEALTH = {
   reviewWaitingDays: 7,
   /** A request for a new panellist left this long holds the round up. */
   newPanelistWaitingHours: 24,
+  /** More gaps a minute than this in the assistant's speech: the call broke up. */
+  choppyGapsPerMinute: CHOPPY_GAPS_PER_MINUTE,
   /** Website re-read failures before the warning becomes serious. */
   rereadSeriousFailures: 2,
   /** Profile items refused from sources in 7 days before it is flagged. */
@@ -299,6 +325,40 @@ export const RULES: Rule[] = [
     },
   },
   {
+    id: "harness.agent_locked",
+    element: "harness",
+    severity: "warning",
+    description:
+      "A run stopped because its agent is not enabled for the organisation (the platform has not granted it, or revoked it). Grant the agent, or take it out of the work that starts it.",
+    evaluate: async (orgId) => {
+      const { NOT_GRANTED_MESSAGE } = await import("./grants.server");
+      const r = await rows<{ agent_type: string; n: number }>(sql`
+        select agent_type, count(*)::int n from agent_runs
+        where org_id = ${orgId} and status = 'failed' and mode = 'live'
+          and last_error = ${NOT_GRANTED_MESSAGE}
+          and finished_at >= now() - interval '7 days'
+        group by agent_type`);
+      // Phone calls the dispatcher closed because their agent is locked.
+      const calls = await rows<{ purpose: string; n: number }>(sql`
+        select purpose, count(*)::int n from screening_calls
+        where org_id = ${orgId} and status = 'cancelled' and last_error = ${NOT_GRANTED_MESSAGE}
+          and updated_at >= now() - interval '7 days'
+        group by purpose`);
+      const { CALL_AGENT } = await import("./grants.server");
+      for (const c of calls) {
+        const agentType = CALL_AGENT[c.purpose] ?? "screening_call";
+        const hit = r.find((x) => x.agent_type === agentType);
+        if (hit) hit.n += c.n;
+        else r.push({ agent_type: agentType, n: c.n });
+      }
+      return r.map((x) => ({
+        agentType: x.agent_type,
+        title: `${x.n} run(s) or call(s) stopped: the agent is locked for this organisation`,
+        detail: { stopped: x.n },
+      }));
+    },
+  },
+  {
     id: "budget.paused",
     element: "budget",
     severity: "warning",
@@ -334,6 +394,28 @@ export const RULES: Rule[] = [
         title: `${x.n} request(s) waiting on a person past the ${HEALTH.hitlSlaHours} h SLA (oldest ${x.oldest_h} h)`,
         detail: { overdue: x.n, oldestHours: x.oldest_h },
         severity: x.oldest_h >= HEALTH.hitlSeriousHours ? "serious" : "warning",
+      }));
+    },
+  },
+  {
+    id: "hitl.queued_work_blocked",
+    element: "hitl",
+    severity: "warning",
+    description: `Something a person asked for on the Hiring desk has been queued for more than ${HEALTH.queuedWorkHours} hours (serious after ${HEALTH.queuedWorkSeriousHours} hours) because the same agent is still busy on that role — usually waiting on a person's decision. Deciding that request lets the queued work start.`,
+    evaluate: async (orgId) => {
+      const r = await rows<{ agent_type: string; n: number; oldest_h: number }>(sql`
+        select m.card ->> 'agentType' agent_type, count(*)::int n,
+          floor(max(extract(epoch from (now() - m.created_at)) / 3600))::int oldest_h
+        from hiring_messages m join hiring_conversations c on c.id = m.conversation_id
+        where c.org_id = ${orgId}
+          and m.card ->> 'type' = 'queued_work' and m.card ->> 'state' = 'waiting'
+          and m.created_at < now() - make_interval(hours => ${HEALTH.queuedWorkHours})
+        group by 1`);
+      return r.map((x) => ({
+        agentType: x.agent_type,
+        title: `${x.n} desk request(s) queued behind a busy agent (oldest ${x.oldest_h} h)`,
+        detail: { queued: x.n, oldestHours: x.oldest_h },
+        severity: x.oldest_h >= HEALTH.queuedWorkSeriousHours ? "serious" : "warning",
       }));
     },
   },
@@ -391,6 +473,36 @@ export const RULES: Rule[] = [
           title: `${x.errors} of ${x.calls} tool calls failed in 24 h${x.top ? ` (mostly ${x.top})` : ""}`,
           detail: { calls: x.calls, errors: x.errors, topFailingTool: x.top },
         }));
+    },
+  },
+  {
+    id: "tools.slow_steps",
+    element: "tools",
+    severity: "warning",
+    description: `An agent had ${HEALTH.slowSteps24h} or more tool steps that each took longer than ${HEALTH.slowStepMs / 1000} s in 24 hours — people wait on these.`,
+    evaluate: async (orgId) => {
+      const r = await rows<{
+        agent_type: string;
+        slow: number;
+        worst: number;
+        top: string | null;
+      }>(sql`
+        with s as (
+          select r.agent_type, st.tool_name, st.duration_ms
+          from agent_steps st join agent_runs r on r.id = st.run_id
+          where st.org_id = ${orgId} and st.kind = 'tool'
+            and st.duration_ms > ${HEALTH.slowStepMs}
+            and st.created_at >= now() - interval '24 hours'
+        )
+        select agent_type, count(*)::int slow, max(duration_ms)::int worst,
+          (select tool_name from s s2 where s2.agent_type = s.agent_type
+            group by tool_name order by count(*) desc limit 1) top
+        from s group by agent_type having count(*) >= ${HEALTH.slowSteps24h}`);
+      return r.map((x) => ({
+        agentType: x.agent_type,
+        title: `${x.slow} tool steps over ${HEALTH.slowStepMs / 1000} s in 24 h${x.top ? ` (mostly ${x.top})` : ""}; slowest ${Math.round(x.worst / 1000)} s`,
+        detail: { slowSteps: x.slow, worstMs: x.worst, slowestTool: x.top },
+      }));
     },
   },
   {
@@ -456,18 +568,75 @@ export const RULES: Rule[] = [
     },
   },
   {
+    id: "skills.ai_fields_lost",
+    element: "skills",
+    severity: "serious",
+    description:
+      "AI answers are losing fields in the last 24 hours: a field the model returned was blanked by validation because it came in an unexpected shape, or a field the input clearly has (a CV's education) came back empty. Records are saved incomplete — a scoring dimension can silently read as missing. Flagged at 5 or more issues on one field that also affect at least 5% of that feature's requests.",
+    evaluate: async (orgId) => {
+      const r = await rows<{
+        feature: string;
+        field: string;
+        kind: string;
+        n: number;
+        calls: number;
+      }>(sql`
+        select i.feature, i.field, i.kind, count(*)::int n,
+          (select count(*)::int from ai_usage_events u
+            where u.org_id = ${orgId} and u.feature = i.feature and u.status = 'ok'
+              and u.created_at >= now() - interval '24 hours') calls
+        from ai_field_issues i
+        where i.org_id = ${orgId} and i.created_at >= now() - interval '24 hours'
+        group by i.feature, i.field, i.kind
+        having count(*) >= 5`);
+      return r
+        .filter((x) => x.n / Math.max(x.calls, x.n) >= 0.05)
+        .map((x) => ({
+          agentType: "ai_gateway",
+          title: `${x.feature}: "${x.field}" ${x.kind === "dropped" ? "blanked by validation" : "left empty though present"} in ${x.n} of ${Math.max(x.calls, x.n)} answers (24 h)`,
+          detail: {
+            feature: x.feature,
+            field: x.field,
+            kind: x.kind,
+            issues: x.n,
+            requests: x.calls,
+          },
+        }));
+    },
+  },
+  {
+    id: "skills.ai_fallback",
+    element: "skills",
+    severity: "warning",
+    description:
+      "AI requests were answered by the organisation's fallback model in the last 24 hours because the primary model refused or failed them (spending cap, rejected key, outage or timeout). Work continues, but on the secondary provider's account — fix the primary on Integrations → AI model.",
+    evaluate: async (orgId) => {
+      const r = await rows<{ n: number; features: string[] }>(sql`
+        select count(*)::int n, array_agg(distinct feature) features
+        from ai_usage_events
+        where org_id = ${orgId} and served_by_fallback
+          and created_at >= now() - interval '24 hours'
+        having count(*) > 0`);
+      return r.map((x) => ({
+        agentType: "ai_gateway",
+        title: `${x.n} AI request(s) served by the fallback model in 24 h`,
+        detail: { requests: x.n, features: x.features },
+      }));
+    },
+  },
+  {
     id: "skills.latency",
     element: "skills",
     severity: "warning",
-    description: `AI requests inside an agent's runs are slow: 95th percentile above ${HEALTH.aiP95Ms / 1000} s over 24 hours.`,
+    description: `AI requests inside an agent's runs are slow: 95th percentile above ${HEALTH.aiP95Ms / 1000} s over 24 hours (live phone calls excluded — a call is not a request).`,
     evaluate: async (orgId) => {
       const r = await rows<{ agent_type: string; p95: number }>(sql`
         select r.agent_type, percentile_cont(0.95) within group (order by u.duration_ms)::int p95
         from ai_usage_events u join agent_runs r on r.id = u.agent_run_id
         where r.org_id = ${orgId} and u.created_at >= now() - interval '24 hours'
           and u.duration_ms is not null
-          -- A live phone call is a voice session lasting minutes, not an AI request.
-          and u.feature not in ('screening_call', 'scheduling_call', 'negotiation_call')
+          -- A live call is one row lasting the whole call, not a slow request.
+          and u.feature not in ${sql.raw(LIVE_VOICE_SQL_LIST)}
         group by r.agent_type having count(*) >= ${HEALTH.minAiRequests}`);
       return r
         .filter((x) => x.p95 > HEALTH.aiP95Ms)
@@ -529,6 +698,52 @@ export const RULES: Rule[] = [
         title: `${x.n} change(s) made without an audit entry`,
         detail: { unaudited: x.n },
       }));
+    },
+  },
+  {
+    id: "cv_format.facts_dropped",
+    element: "tools",
+    severity: "warning",
+    description: `The CV drafts the Intake & matching agent prepared keep containing things the candidate's CV does not say — in 7 days, ${HEALTH.cvFormatNoisyDrafts}+ drafts had ${HEALTH.cvFormatDroppedPerDraft}+ items removed by the fact check. Nothing invented reaches a draft, but reviewers lose content: check the CV template's headings and the source CVs' quality.`,
+    evaluate: async (orgId) => {
+      const r = await rows<{ drafts: number; removed: number }>(sql`
+        select count(*)::int drafts, coalesce(sum(jsonb_array_length(dropped)), 0)::int removed
+        from candidate_formatted_cvs
+        where org_id = ${orgId} and agent_run_id is not null
+          and created_at >= now() - interval '7 days'
+          and jsonb_array_length(dropped) >= ${HEALTH.cvFormatDroppedPerDraft}`);
+      const hit = r[0];
+      if (!hit || hit.drafts < HEALTH.cvFormatNoisyDrafts) return [];
+      return [
+        {
+          agentType: "intake",
+          title: `${hit.drafts} CV drafts in 7 days had invented details removed (${hit.removed} items)`,
+          detail: { drafts: hit.drafts, removed: hit.removed },
+        },
+      ];
+    },
+  },
+  {
+    id: "jd.reuse_sent_back",
+    element: "tools",
+    severity: "warning",
+    description: `The JD agent reused another role's approved job description and the department head sent it back for changes ${HEALTH.jdReuseSentBack}+ times in 30 days — it is treating different roles as the same one. Check the reused roles' titles and must-haves; the agent should draft a new JD for a related but different role.`,
+    evaluate: async (orgId) => {
+      const r = await rows<{ n: number }>(sql`
+        select count(*)::int n
+        from audit_log a join job_descriptions j on j.id = a.entity_id
+        where a.org_id = ${orgId} and a.action = 'jd.reused' and a.actor like 'agent:jd:%'
+          and a.created_at >= now() - interval '30 days'
+          and j.org_id = ${orgId} and j.status = 'changes_requested'`);
+      const n = r[0]?.n ?? 0;
+      if (n < HEALTH.jdReuseSentBack) return [];
+      return [
+        {
+          agentType: "jd",
+          title: `${n} reused job descriptions sent back for changes in 30 days`,
+          detail: { sentBack: n },
+        },
+      ];
     },
   },
   {
@@ -805,6 +1020,28 @@ export const RULES: Rule[] = [
     },
   },
   {
+    id: "interview.panel_no_shows",
+    element: "hitl",
+    severity: "critical",
+    description: `A panellist did not join a booked interview round and gave no notice (${HEALTH.panelNoShows7d} or more in 7 days). The candidate was left waiting; each panellist was warned and the HR head told, and the Interview coordinator proposes a stand-in — approve it on the hiring desk so the candidate is not lost, and speak to anyone who misses again.`,
+    evaluate: async (orgId) => {
+      const r = await rows<{ n: number; people: number }>(sql`
+        select count(*)::int n, count(distinct lower(detail ->> 'email'))::int people
+        from audit_log
+        where org_id = ${orgId} and action = 'interview.panel_no_show'
+          and created_at >= now() - interval '7 days'`);
+      const x = r[0];
+      if (!x?.n || x.n < HEALTH.panelNoShows7d) return [];
+      return [
+        {
+          agentType: "interview",
+          title: `${x.n} panel no-show(s) in 7 days`,
+          detail: { noShows: x.n, panellists: x.people },
+        },
+      ];
+    },
+  },
+  {
     id: "panel.transcript_missing",
     element: "tools",
     severity: "warning",
@@ -971,6 +1208,24 @@ export const RULES: Rule[] = [
     },
   },
   {
+    id: "orchestrator.work_held",
+    element: "orchestrator",
+    severity: "warning",
+    description: `Work for an agent has waited more than ${HEALTH.deferredWaitHours} hours because that agent is still busy on the same candidate or role — usually a request to a person that nobody has answered. Answer or decline the open request so the agent can move on.`,
+    evaluate: async (orgId) => {
+      const r = await rows<{ agent: string; n: number }>(sql`
+        select payload ->> 'agent' agent, count(*)::int n from agent_events
+        where org_id = ${orgId} and type = 'agent.dispatch_deferred' and status = 'pending'
+          and created_at < now() - make_interval(hours => ${HEALTH.deferredWaitHours})
+        group by 1`);
+      return r.map((x) => ({
+        agentType: x.agent,
+        title: `${x.n} piece(s) of work held over ${HEALTH.deferredWaitHours} hours behind an open request`,
+        detail: { held: x.n },
+      }));
+    },
+  },
+  {
     id: "orchestrator.events",
     element: "orchestrator",
     severity: "serious",
@@ -978,7 +1233,8 @@ export const RULES: Rule[] = [
     evaluate: async (orgId) => {
       const r = await rows<{ failed: number; stale: number }>(sql`
         select count(*) filter (where status = 'failed' and updated_at >= now() - interval '24 hours')::int failed,
-          count(*) filter (where status = 'pending' and created_at < now() - make_interval(mins => ${HEALTH.eventBacklogMinutes}))::int stale
+          count(*) filter (where status = 'pending' and type <> 'agent.dispatch_deferred'
+            and created_at < now() - make_interval(mins => ${HEALTH.eventBacklogMinutes}))::int stale
         from agent_events where org_id = ${orgId}`);
       const x = r[0];
       if (!x || (!x.failed && !x.stale)) return [];
@@ -987,6 +1243,31 @@ export const RULES: Rule[] = [
           agentType: "*",
           title: `${x.failed} failed and ${x.stale} stale lifecycle event(s)`,
           detail: { failed: x.failed, stale: x.stale },
+        },
+      ];
+    },
+  },
+  {
+    id: "screening_call.worker_down",
+    element: "orchestrator",
+    severity: "critical",
+    description: `Phone calls are due and waiting, but no voice worker has checked in for ${HEALTH.voiceWorkerSilentMinutes} minutes — the worker is not running or is stalled (for example after the machine slept or lost its network), so nothing is dialled. Restart the voice worker.`,
+    evaluate: async (orgId) => {
+      const r = await rows<{ n: number; last_seen: string | null }>(sql`
+        select
+          (select count(*)::int from screening_calls
+            where org_id = ${orgId} and status in ('approved', 'callback', 'no_answer', 'failed')
+              and due_at < now() - make_interval(mins => ${HEALTH.callDueGraceMinutes})) n,
+          (select max(last_seen) from voice_worker_heartbeat) last_seen`);
+      const n = r[0]?.n ?? 0;
+      const last = r[0]?.last_seen ? new Date(r[0].last_seen) : null;
+      if (!n) return [];
+      if (last && Date.now() - last.getTime() < HEALTH.voiceWorkerSilentMinutes * 60_000) return [];
+      return [
+        {
+          agentType: "screening_call",
+          title: `Voice worker silent — ${n} due call${n === 1 ? "" : "s"} not being dialled`,
+          detail: { waiting: n, lastHeartbeat: last?.toISOString() ?? null },
         },
       ];
     },
@@ -1808,6 +2089,34 @@ export const RULES: Rule[] = [
         title: `${x.code} L${x.level} has waited ${x.hours} hours for a new panellist`,
         detail: { requisition: x.code, level: x.level, hours: x.hours },
       }));
+    },
+  },
+  {
+    id: "voice.audio_breaking",
+    element: "tools",
+    severity: "warning",
+    description: `On live phone calls in the last 24 hours, the assistant's voice broke up — more than ${HEALTH.choppyGapsPerMinute} gaps a minute where its speech ran out mid-sentence. Usually the voice service streaming slowly or the worker's network; see Agent observability → Voice agents.`,
+    evaluate: async (orgId) => {
+      const r = await rows<{ purpose: string; calls: number; choppy: number }>(sql`
+        select purpose, count(*)::int calls,
+          count(*) filter (where (audio_stats ->> 'gaps')::numeric / greatest(duration_s, 1) * 60
+            > ${HEALTH.choppyGapsPerMinute})::int choppy
+        from screening_calls
+        where org_id = ${orgId} and audio_stats is not null and duration_s > 0
+          and updated_at >= now() - interval '24 hours'
+        group by purpose`);
+      const agentOf: Record<string, string> = {
+        screening: "screening_call",
+        scheduling: "scheduling_call",
+        negotiation: "negotiation_call",
+      };
+      return r
+        .filter((x) => x.choppy > 0 && agentOf[x.purpose])
+        .map((x) => ({
+          agentType: agentOf[x.purpose]!,
+          title: `${x.choppy} of ${x.calls} calls in 24 h had the assistant's voice breaking up`,
+          detail: { calls: x.calls, choppy: x.choppy },
+        }));
     },
   },
   {

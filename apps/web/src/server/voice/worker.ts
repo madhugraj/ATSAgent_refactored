@@ -19,6 +19,15 @@ import { runScreeningCall } from "./call-session.server";
 import { claimDueCalls, recoverStuckCalls } from "./dispatcher.server";
 import { beat } from "./settings.server";
 import { sipLine } from "./sip-line";
+// This entry never imports apps/web/src/boot.ts, yet its call paths reach
+// stage moves (stage-events → kernel desk-roles port) and candidate intake
+// (@ats/candidates identity effects). Register both here, as boot.ts does
+// (map §11 ruling 12; scripts/boot-wiring.test.ts checks the bundle).
+import "../../lib/desk-roles.server";
+import "../candidates/identity-effects.server";
+import "../../pipeline-ports.server";
+import "../../lib/labour-rules-port.server";
+import "./voice-ports.server";
 
 const POLL_MS = 15_000;
 

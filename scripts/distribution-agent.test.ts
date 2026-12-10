@@ -16,6 +16,9 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
+// Intake reaches the app's identity resolution through @ats/candidates' port; boot.ts
+// wires it in the app, this test imports the package directly.
+await import("../apps/web/src/server/candidates/identity-effects.server");
 
 const { db } = await import("../apps/web/src/server/db");
 const {
@@ -209,6 +212,72 @@ describe("a role-limited CV is never reused", () => {
       candidateIds: [ok],
       source: "talent_pool",
     });
+  });
+
+  test("the ingest attach files a portal CV only against its originating role", async () => {
+    const a = await role();
+    const b = await role();
+    const email = `ingest-origin-${stamp}@cand.local`;
+    const parsed = { full_name: "Meena", email, skills: ["Go"] } as never;
+
+    // A portal CV captured through role A attaches to role A — its originating
+    // role, proven by construction (the record was created by this very call).
+    const fresh = await ingestCandidate({
+      resumeText: "Meena — Go engineer with eight years of platform work.",
+      fileName: "meena.pdf",
+      requisitionId: a,
+      orgId,
+      source: "naukri",
+      parsed,
+    });
+    const [own] = await db
+      .select({ id: applications.id })
+      .from(applications)
+      .where(
+        and(eq(applications.candidateId, fresh.candidateId), eq(applications.requisitionId, a)),
+      );
+    expect(own).toBeTruthy();
+
+    // The same role-limited CV arriving through a different channel is not
+    // filed against another role — the terms message surfaces instead.
+    await expect(
+      ingestCandidate({
+        resumeText: "Meena — Go engineer with eight years of platform work.",
+        fileName: "meena-again.pdf",
+        requisitionId: b,
+        orgId,
+        source: "careers_inbox",
+        parsed,
+      }),
+    ).rejects.toThrow(/limit the CV to the role it was for/);
+    expect(
+      await db
+        .select({ id: applications.id })
+        .from(applications)
+        .where(
+          and(eq(applications.candidateId, fresh.candidateId), eq(applications.requisitionId, b)),
+        ),
+    ).toHaveLength(0);
+
+    // The same portal handing the CV over again opens the new role: this
+    // arrival is its own originating role, so role B's attach goes through.
+    const again = await ingestCandidate({
+      resumeText: "Meena — Go engineer with eight years of platform work.",
+      fileName: "meena-portal.pdf",
+      requisitionId: b,
+      orgId,
+      source: "naukri",
+      parsed,
+    });
+    expect(again.candidateId).toBe(fresh.candidateId);
+    const [second] = await db
+      .select({ id: applications.id })
+      .from(applications)
+      .where(
+        and(eq(applications.candidateId, fresh.candidateId), eq(applications.requisitionId, b)),
+      );
+    expect(second).toBeTruthy();
+    expect(second!.id).not.toBe(own!.id);
   });
 
   test("never shown to a partner organisation through a pool share", async () => {

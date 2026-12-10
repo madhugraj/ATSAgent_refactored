@@ -1,9 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { spanLabel } from "@/lib/agent-run-time";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Bot, FlaskConical, Loader2, Send, Sparkles } from "lucide-react";
 
+import { requireRouteCapability } from "@/lib/route-guard";
 import { EmptyState, PageHeader } from "@/components/ats";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,6 +35,7 @@ const TABS = ["decisions", "acted", "activity"] as const;
 type AgentsTab = (typeof TABS)[number];
 
 export const Route = createFileRoute("/agents/")({
+  beforeLoad: requireRouteCapability,
   validateSearch: (search: Record<string, unknown>): { tab?: AgentsTab } =>
     TABS.includes(search["tab"] as AgentsTab) && search["tab"] !== "decisions"
       ? { tab: search["tab"] as AgentsTab }
@@ -279,7 +282,11 @@ function RunSteps({ runId }: { runId: string }) {
     <div className="mt-3 rounded-md border border-border bg-muted/30 p-3">
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="num text-[0.6875rem] text-muted-foreground">
-          Trace {q.data.traceId.replace(/-/g, "")}
+          Working {spanLabel(q.data.time.workingMs)}
+          {q.data.time.waitingMs
+            ? ` · waiting on people ${spanLabel(q.data.time.waitingMs)}`
+            : ""}{" "}
+          · trace {q.data.traceId.replace(/-/g, "")}
         </p>
         <Button size="sm" variant="outline" onClick={() => downloadTrail(runId)}>
           Export trail (JSON)

@@ -38,6 +38,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Stage } from "../apps/web/src/lib/lifecycle";
 import type { LifecycleActor } from "@ats/auth/server";
+// Wire @ats/pipeline's kernel ports (boot.ts does this in the app).
+await import("../apps/web/src/pipeline-ports.server");
 
 const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -516,7 +518,7 @@ describe("moveStagesCore bulk twin (order 3)", () => {
     const core = bulkCore();
     expect(core).toBeTruthy();
     const source = readFileSync(
-      join(import.meta.dir, "..", "apps/web/src/lib/pipeline.server.ts"),
+      join(import.meta.dir, "..", "packages/pipeline/src/server/pipeline.server.ts"),
       "utf8",
     );
     // One batched recordStageTransitions call for the whole batch (§7) — the
@@ -637,7 +639,8 @@ describe("addApplicationsCore options (order 5)", () => {
       source: "naukri",
       ...skipReusable,
     });
-    expect(res).toEqual({ added: 1, skipped: [] });
+    // Return shape since live 60c03b7: { added, alreadyInPipeline? } (names).
+    expect(res).toEqual({ added: 1 });
     const [app] = await db
       .select({ id: applications.id, stage: applications.stage, source: applications.source })
       .from(applications)
@@ -702,7 +705,18 @@ describe("addApplicationsCore options (order 5)", () => {
       candidateIds: [stray],
       source: "talent_pool",
     });
-    expect(res).toEqual({ added: 1, skipped: [] });
+    // Map §11 ruling 14 (sync #78): live's insert … onConflictDoNothing on the
+    // (requisition_id, candidate_id) unique index is accepted. A cross-org
+    // "already in pipeline" is unreachable in real data: the core checks that the
+    // requisition and the candidates are in the actor's org, so a row for that
+    // pair can only exist in that org. This fixture forces an impossible stray
+    // row; the core reports it as already in the pipeline and writes nothing.
+    expect(res).toEqual({ added: 0, alreadyInPipeline: [expect.any(String)] });
+    const strayRows = await db
+      .select({ orgId: applications.orgId })
+      .from(applications)
+      .where(and(eq(applications.candidateId, stray), eq(applications.requisitionId, reqId)));
+    expect(strayRows.map((r) => r.orgId)).toEqual([otherOrg!.id]); // nothing written for this org
 
     // The scoping is two-sided: this org's own duplicate still skips.
     const own = await application("applied");
@@ -712,8 +726,6 @@ describe("addApplicationsCore options (order 5)", () => {
       source: "talent_pool",
     });
     expect(dup.added).toBe(0);
-    expect(dup.skipped.length).toBe(1);
-    expect(dup.skipped[0]!.candidateId).toBe(own.candidateId);
-    expect(dup.skipped[0]!.reason).toBe("Already in this requisition's pipeline");
+    expect(dup.alreadyInPipeline?.length).toBe(1);
   });
 });

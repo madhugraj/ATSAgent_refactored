@@ -8,6 +8,9 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
+// Intake reaches the app's identity resolution through @ats/candidates' port; boot.ts
+// wires it in the app, this test imports the package directly.
+await import("../apps/web/src/server/candidates/identity-effects.server");
 
 process.env["SECRET_ENCRYPTION_KEY"] ??= Buffer.alloc(32, 9).toString("base64");
 

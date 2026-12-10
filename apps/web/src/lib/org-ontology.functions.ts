@@ -14,7 +14,10 @@ import { z } from "zod";
 import { db } from "../server/db";
 import { loadOntology } from "../server/org-ontology.server";
 import { masterItems } from "@db/schema";
-import { assertRole, requireOrg } from "./auth.middleware";
+import { assertRole, requireOrg, requirePlatformAdmin } from "./auth.middleware";
+import { writeAudit } from "../server/audit";
+import { organizations } from "@db/schema";
+import { eq } from "drizzle-orm";
 import type { OrgOntology } from "./org-ontology";
 
 export type * from "./org-ontology";
@@ -26,6 +29,72 @@ export const readOrgOntology = createServerFn({ method: "POST" })
   .handler(async ({ context }): Promise<OrgOntology> => {
     await assertRole(context.userId, context.orgId, [...ROLES]);
     return loadOntology(context.orgId);
+  });
+
+/**
+ * The same role map for any organisation, read-only, for the product super
+ * admin on the Talent Brain. Audited as a cross-tenant read.
+ */
+export const readOrgOntologyFor = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAdmin])
+  .validator((input: unknown) => z.object({ orgId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }): Promise<OrgOntology> => {
+    const [org] = await db
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(eq(organizations.id, data.orgId))
+      .limit(1);
+    if (!org) throw new Error("That organisation no longer exists.");
+    await writeAudit({
+      actor: context.email,
+      actorUserId: context.userId,
+      orgId: data.orgId,
+      action: "platform.ontology.read",
+      entityType: "organization",
+      entityId: data.orgId,
+    });
+    return loadOntology(data.orgId);
+  });
+
+/** When the stored insights were built, and whether a rebuild is pending. */
+export const readInsightBuild = createServerFn({ method: "POST" })
+  .middleware([requireOrg])
+  .handler(async ({ context }) => {
+    await assertRole(context.userId, context.orgId, [...ROLES]);
+    const { buildStatus } = await import("../server/insights.server");
+    return buildStatus(context.orgId);
+  });
+
+/**
+ * "Rebuild now": open the offline window for this organisation until its new
+ * CVs and requisitions are all read (src/server/insights.server.ts). Audited.
+ */
+export const requestInsightRebuild = createServerFn({ method: "POST" })
+  .middleware([requireOrg])
+  .handler(async ({ context }) => {
+    await assertRole(context.userId, context.orgId, [...ROLES]);
+    const { requestRebuild } = await import("../server/insights.server");
+    await requestRebuild(context.orgId, context.userId);
+    const { writeAudit } = await import("../server/audit");
+    await writeAudit({
+      actor: `user:${context.userId}`,
+      orgId: context.orgId,
+      actorUserId: context.userId,
+      action: "insights.rebuild_requested",
+      entityType: "organization",
+      detail: {},
+    });
+    return { ok: true as const };
+  });
+
+/** Search the ontology by meaning (nearest concepts) and by the words CVs use. */
+export const searchOntologyMeaning = createServerFn({ method: "POST" })
+  .middleware([requireOrg])
+  .validator((input: unknown) => z.object({ q: z.string().trim().min(2).max(80) }).parse(input))
+  .handler(async ({ context, data }) => {
+    await assertRole(context.userId, context.orgId, [...ROLES]);
+    const { searchMeaning } = await import("../server/ontology/concept-ontology.server");
+    return searchMeaning(context.orgId, data.q);
   });
 
 /** Suggest a clear, conventional name for an emerging role. The person decides. */
@@ -97,6 +166,9 @@ export const confirmEmergingRole = createServerFn({ method: "POST" })
         requisitions: role.requisitions,
       },
     });
+    // a person's decision shows at once: rebuild the stored ontology now
+    const { buildOntologyNow } = await import("../server/insights.server");
+    await buildOntologyNow(context.orgId);
     if (data.suggested) {
       const { captureFeedback } = await import("../server/training/capture.server");
       await captureFeedback({
@@ -112,4 +184,91 @@ export const confirmEmergingRole = createServerFn({ method: "POST" })
       });
     }
     return { ok: true, name: data.name };
+  });
+
+export type PoolGap = {
+  requirement: string;
+  /** Share of the role's reviewed candidates whose CV shows this must-have. */
+  metPct: number;
+  met: number;
+};
+export type RolePoolGaps = {
+  requisitionId: string;
+  title: string;
+  code: string;
+  /** Candidates whose requirements were reviewed (the role's top of the pool). */
+  reviewed: number;
+  strong: number;
+  /** Must-haves, hardest first. */
+  gaps: PoolGap[];
+};
+
+/**
+ * Where the pool falls short, per open role: for each must-have, how many of
+ * the reviewed candidates' CVs show it (from the requirement verdicts behind
+ * Shortlists). Read-only and free — no AI call.
+ */
+export const readPoolGaps = createServerFn({ method: "POST" })
+  .middleware([requireOrg])
+  .handler(async ({ context }): Promise<RolePoolGaps[]> => {
+    await assertRole(context.userId, context.orgId, [...ROLES]);
+    const { and, eq, sql } = await import("drizzle-orm");
+    const { profileMatchScores, requisitions } = await import("@db/schema");
+    // Counted in Postgres: the requirement verdicts run to megabytes for a
+    // large pool, and only the per-role tallies are needed.
+    const open = and(
+      eq(profileMatchScores.orgId, context.orgId),
+      eq(requisitions.orgId, context.orgId),
+      eq(profileMatchScores.reviewStage, "judged"),
+      sql`${requisitions.status} not in ('closed', 'rejected')`,
+    );
+    const [roles, tallies] = await Promise.all([
+      db
+        .select({
+          requisitionId: profileMatchScores.requisitionId,
+          title: requisitions.title,
+          code: requisitions.code,
+          reviewed: sql<number>`count(*)::int`,
+          strong: sql<number>`(count(*) filter (where coalesce(${profileMatchScores.overallScore}, 0) >= 70))::int`,
+        })
+        .from(profileMatchScores)
+        .innerJoin(requisitions, eq(requisitions.id, profileMatchScores.requisitionId))
+        .where(open)
+        .groupBy(profileMatchScores.requisitionId, requisitions.title, requisitions.code),
+      db
+        .select({
+          requisitionId: profileMatchScores.requisitionId,
+          requirement: sql<string>`q->>'requirement'`,
+          met: sql<number>`(count(*) filter (where q->>'verdict' = 'met'))::int`,
+        })
+        .from(profileMatchScores)
+        .innerJoin(requisitions, eq(requisitions.id, profileMatchScores.requisitionId))
+        .innerJoin(
+          sql`jsonb_array_elements(case when jsonb_typeof(${profileMatchScores.requirements}) = 'array' then ${profileMatchScores.requirements} else '[]'::jsonb end) as q`,
+          sql`true`,
+        )
+        .where(and(open, sql`q->>'kind' = 'must'`, sql`coalesce(q->>'requirement', '') <> ''`))
+        .groupBy(profileMatchScores.requisitionId, sql`q->>'requirement'`),
+    ]);
+    const byReq = new Map<string, PoolGap[]>();
+    for (const t of tallies) {
+      const list = byReq.get(t.requisitionId) ?? [];
+      list.push({ requirement: t.requirement, met: t.met, metPct: 0 });
+      byReq.set(t.requisitionId, list);
+    }
+    return roles
+      .map((r) => ({
+        requisitionId: r.requisitionId,
+        title: r.title,
+        code: r.code,
+        reviewed: r.reviewed,
+        strong: r.strong,
+        gaps: (byReq.get(r.requisitionId) ?? [])
+          .map((g) => ({ ...g, metPct: Math.round((100 * g.met) / Math.max(1, r.reviewed)) }))
+          .sort((a, b) => a.metPct - b.metPct || a.requirement.localeCompare(b.requirement)),
+      }))
+      .sort(
+        (a, b) =>
+          (a.gaps[0]?.metPct ?? 100) - (b.gaps[0]?.metPct ?? 100) || a.title.localeCompare(b.title),
+      );
   });

@@ -42,6 +42,12 @@ export type AgentPort = {
   afterSubjectsDeleted: (orgId: string) => Promise<void>;
   /** Best-effort inline kick: drain this org's events and advance its runs now. */
   kick: (orgId: string) => void;
+  /**
+   * Close open agent requests about an interview round that is decided
+   * (runtime.closeRoundRequests; Phase 6 gap G1, so interviews never imports
+   * the agents runtime).
+   */
+  closeRoundRequests: (orgId: string, applicationId: string, level: number) => Promise<number>;
 };
 
 let agentPortImpl: AgentPort | null = null;
@@ -158,4 +164,132 @@ export async function emitSubjectsDeleted(
       });
     }
   }
+}
+
+/**
+ * Hiring-desk roles (map §11 ruling 12): which of these requisitions are run
+ * from the hiring desk. On those the person's pick is the decision, so the
+ * pipeline (stage-events, autoscore) must not auto-shortlist, send the
+ * "you're shortlisted" e-mail or start screening prep. The desk owns the
+ * answer (hiring_conversations); the pipeline asks through this port and the
+ * composition roots (apps/web/src/boot.ts, the voice worker entry) register
+ * the implementation — no pipeline code reads the desk's table.
+ */
+export type DeskRolesPort = (orgId: string, requisitionIds: string[]) => Promise<Set<string>>;
+
+let deskRolesImpl: DeskRolesPort | null = null;
+
+/** The desk registers its implementation (apps/web/src/lib/desk-roles.server.ts). */
+export function registerDeskRolesPort(port: DeskRolesPort | null): void {
+  deskRolesImpl = port;
+}
+
+/**
+ * The registered port. Unregistered FAILS SAFE: outside tests it logs an error
+ * and reports every requisition as a desk role, which suppresses the automatic
+ * shortlist, its e-mail and the prep job (never starts them by mistake). Under
+ * NODE_ENV=test an unwired module sees no desk roles, the pre-desk behaviour.
+ */
+export function deskRolesPort(): DeskRolesPort {
+  if (deskRolesImpl) return deskRolesImpl;
+  if (process.env.NODE_ENV === "test") return async () => new Set();
+  return async (orgId, requisitionIds) => {
+    log.error("kernel.desk_roles_port_unregistered", {
+      org_id: orgId,
+      count: requisitionIds.length,
+    });
+    return new Set(requisitionIds.filter(Boolean));
+  };
+}
+
+/**
+ * Screening-kit prep (@ats/pipeline's assessment timeline → the app's
+ * screening.functions prepareScreeningKitForPairing): after a written
+ * assessment the screening-call kit is rebuilt on its result. The pipeline is
+ * L3 and never imports the app, so the composition root registers the
+ * implementation (agent-port.server, at load). Callers treat a missing port as
+ * a failed refresh (logged, never fails the assessment).
+ */
+export type ScreeningKitPort = (input: {
+  orgId: string;
+  candidateId: string;
+  requisitionId: string;
+  createdBy: string | null;
+}) => Promise<unknown>;
+
+let screeningKitImpl: ScreeningKitPort | null = null;
+
+export function registerScreeningKitPort(port: ScreeningKitPort | null): void {
+  screeningKitImpl = port;
+}
+
+export function screeningKitPort(): ScreeningKitPort | null {
+  return screeningKitImpl;
+}
+
+/**
+ * Labour rules (V3, depcruise-true-count.md; map §11 ruling 20): the approved
+ * labour and hiring rules every agent reads in the organisation context
+ * (@ats/org orgContextFor). The rules live with the labour-policy agent (the
+ * app today, @ats/offers in Phase 6); @ats/org is L2 and never imports the
+ * app, so the composition roots register the implementation
+ * (apps/web/src/lib/labour-rules-port.server.ts, imported by boot.ts and the
+ * voice worker entry).
+ */
+export type LabourRulesPort = (orgId: string) => Promise<string[]>;
+
+let labourRulesImpl: LabourRulesPort | null = null;
+
+export function registerLabourRulesPort(port: LabourRulesPort | null): void {
+  labourRulesImpl = port;
+}
+
+/**
+ * The registered port. Unregistered FAILS LOUD outside tests: it logs and
+ * throws, so no agent ever runs on an organisation context silently missing
+ * the rules the HR head approved. Under NODE_ENV=test an unwired module sees
+ * no rules.
+ */
+export function labourRulesPort(): LabourRulesPort {
+  if (labourRulesImpl) return labourRulesImpl;
+  if (process.env.NODE_ENV === "test") return async () => [];
+  return async (orgId) => {
+    log.error("kernel.labour_rules_port_unregistered", { org_id: orgId });
+    throw new Error("Labour rules port is not registered (import labour-rules-port.server)");
+  };
+}
+
+/**
+ * Scheduling call (Phase 6 first PR, phase6-runbook §0d): interviews' slot
+ * offers ask voice to place the AI scheduling call. Interviews is L3 and voice
+ * L4, so interviews never imports voice: voice registers the implementation
+ * (apps/web/src/server/voice/voice-ports.server.ts, imported by boot.ts and
+ * the voice worker entry). Callers treat a missing port as a refused call
+ * (slot-offers contactCandidate e-mails the link instead), so no fallback is
+ * needed here.
+ */
+export type SchedulingCallInput = {
+  orgId: string;
+  applicationId: string;
+  requestedBy: string | null;
+  requestedRunId: string | null;
+  actor: string;
+  now?: number;
+  /** A person on the team arranged it (may call again about a round already spoken about). */
+  byPerson?: boolean;
+  /** Arranged by offering the times: the call goes first, the link is held. */
+  callFirst?: boolean;
+};
+export type SchedulingCallPort = (
+  input: SchedulingCallInput,
+) => Promise<{ callId: string; dueAt: Date; options: number }>;
+
+let schedulingCallImpl: SchedulingCallPort | null = null;
+
+export function registerSchedulingCallPort(port: SchedulingCallPort | null): void {
+  schedulingCallImpl = port;
+}
+
+export function schedulingCallPort(): SchedulingCallPort | null {
+  return schedulingCallImpl;
 }

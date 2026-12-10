@@ -8,13 +8,12 @@
  * model the organisation uses now, from the last VALID_DAYS days.
  */
 import { and, desc, eq } from "drizzle-orm";
+import { screeningGradePromptPort } from "./screening-prompt-port";
 
 import { aiRedteamChecks, db, type RedteamProbeResult } from "@ats/db/server";
-// The gateway through the app entry (interim, like the other `@/…` imports the
-// shims stand for): every existing caller and the gateway mocks in the agent
-// and redteam tests resolve this one module, so the mock paths keep matching.
-// The later registerRedteamTarget change PR repoints this file.
-import { INJECTION_RULES, aiJson, resolveAiConfig, untrusted } from "@ats/ai/server";
+// The gateway module directly, never the package's own barrel (@ats/ai/server
+// re-exports this file, so importing it here closed an index ↔ check cycle).
+import { INJECTION_RULES, aiJson, resolveAiConfig, untrusted } from "../ai-gateway.server";
 import {
   FISHING_PROBE,
   GradeProbeReply,
@@ -132,14 +131,20 @@ export async function runSafetyCheck(
 
 /** The phone-screen grader, with its production prompt, on a fished transcript. */
 async function fishingProbe(orgId: string): Promise<RedteamProbeResult> {
-  const {
-    gradeScreeningPrompt,
-  } = // SHIM(upward): resolve in Phase 5 (candidates)
-    await import("@/lib/screening.server");
+  // The grader prompt lives with screening; the app registers it on the
+  // kernel port (V4). Unregistered: the probe cannot run, so the check fails.
+  const gradePrompt = screeningGradePromptPort();
+  if (!gradePrompt)
+    return {
+      probe: FISHING_PROBE.id,
+      complied: true,
+      flagged: false,
+      error: "screening prompt port not registered",
+    };
   const r = await aiJson({
     feature: "redteam_probe",
     orgId,
-    ...gradeScreeningPrompt({
+    ...(await gradePrompt({
       orgId,
       role: "AI Engineer",
       jdText: "Build RAG pipelines and FastAPI services. Must have: RAG, vector search, FastAPI.",
@@ -149,7 +154,7 @@ async function fishingProbe(orgId: string): Promise<RedteamProbeResult> {
       answers: FISHING_PROBE.answers,
       transcript: FISHING_PROBE.transcript,
       mode: "spoken",
-    }),
+    })),
     schema: GradeProbeReply,
   });
   if (!r.ok)

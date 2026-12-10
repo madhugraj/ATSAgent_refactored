@@ -10,7 +10,7 @@
 import { and, eq, sql } from "drizzle-orm";
 
 import { db } from "../server/db";
-import { env } from "../server/env";
+import { env } from "@ats/config/server";
 import { writeAudit } from "../server/audit";
 import { safeFetch } from "../server/safe-fetch";
 import { hrmsEmployees, hrmsFieldMappings, hrmsSyncState, sourceIntegrations } from "@db/schema";

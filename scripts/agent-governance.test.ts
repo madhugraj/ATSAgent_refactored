@@ -66,6 +66,7 @@ const { registerOrgTools } = await import("../apps/web/src/server/agents/tools-o
 const { registerLabourTools } = await import("../apps/web/src/server/agents/tools-labour");
 const { registerExpertTools } = await import("../apps/web/src/server/agents/tools-expert");
 const { registerPanelTools } = await import("../apps/web/src/server/agents/tools-panel");
+const { registerRoundTools } = await import("../apps/web/src/server/agents/round-gate.server");
 const { registerOntologyTools } = await import("../apps/web/src/server/agents/tools-ontology");
 const { registerVoiceGuardTools } = await import("../apps/web/src/server/agents/tools-voice-guard");
 const {
@@ -184,6 +185,7 @@ describe("change control", () => {
     registerLabourTools();
     registerExpertTools();
     registerPanelTools();
+    registerRoundTools();
     registerOntologyTools();
     registerVoiceGuardTools();
     registerPhase1Agents();

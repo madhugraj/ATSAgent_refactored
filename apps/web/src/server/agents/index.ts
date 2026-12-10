@@ -18,6 +18,7 @@ import {
 import { registerPhase1Tools } from "./tools";
 import { registerPhase2Tools } from "./tools-phase2";
 import { registerPhase3Tools } from "./tools-phase3";
+import { registerRoundTools } from "./round-gate.server";
 import { registerPhase4Tools } from "./tools-phase4";
 import { registerSourcingTools } from "./tools-sourcing";
 import { registerDistributionTools } from "./tools-distribution";
@@ -27,6 +28,7 @@ import { registerExpertTools } from "./tools-expert";
 import { registerPanelTools } from "./tools-panel";
 import { registerOntologyTools } from "./tools-ontology";
 import { registerVoiceGuardTools } from "./tools-voice-guard";
+import { registerCvTools } from "./tools-cv";
 import type { AgentType } from "@db/schema";
 
 let registered = false;
@@ -38,6 +40,7 @@ export function ensureAgentsRegistered(): void {
   registerPhase1Tools();
   registerPhase2Tools();
   registerPhase3Tools();
+  registerRoundTools();
   registerPhase4Tools();
   registerSourcingTools();
   registerDistributionTools();
@@ -47,6 +50,7 @@ export function ensureAgentsRegistered(): void {
   registerPanelTools();
   registerOntologyTools();
   registerVoiceGuardTools();
+  registerCvTools();
   registerPhase1Agents();
   registerPhase2Agents();
   registerPhase3Agents();

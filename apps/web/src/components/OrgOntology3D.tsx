@@ -13,11 +13,15 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 
 import {
+  roleHasSkill,
   roleSkillNodes,
   type EmergingRole,
   type OrgOntology,
   type OrgRole,
 } from "@/lib/org-ontology";
+
+/** Kinds of node the viewer can hide. */
+export type OntologyLayers = { roles: boolean; skills: boolean; emerging: boolean };
 
 export type OntologyFocus =
   | { kind: "emerging"; id: string }
@@ -97,6 +101,8 @@ export function OrgOntology3D({
   onSelect,
   height = 620,
   recorderRef,
+  layers = { roles: true, skills: true, emerging: true },
+  wheelZoom = false,
 }: {
   ont: OrgOntology;
   time: number;
@@ -105,13 +111,21 @@ export function OrgOntology3D({
   height?: number | string;
   /** Exposes record(ms): the map with its labels as a WebM video. */
   recorderRef?: React.MutableRefObject<OntologyRecorder | null> | undefined;
+  /** Which kinds of node are shown. */
+  layers?: OntologyLayers;
+  /** Plain scrolling zooms (full screen); otherwise Ctrl/⌘ + scroll or a pinch. */
+  wheelZoom?: boolean;
 }) {
   const host = useRef<HTMLDivElement | null>(null);
   const timeRef = useRef(time);
   const focusRef = useRef(focus);
   const selectRef = useRef(onSelect);
   const flyRef = useRef<((f: OntologyFocus) => void) | null>(null);
+  const layersRef = useRef(layers);
+  const wheelRef = useRef(wheelZoom);
   timeRef.current = time;
+  layersRef.current = layers;
+  wheelRef.current = wheelZoom;
   selectRef.current = onSelect;
 
   useEffect(() => {
@@ -140,6 +154,7 @@ export function OrgOntology3D({
     labels.domElement.style.cssText = "position:absolute;inset:0;pointer-events:none";
     el.appendChild(labels.domElement);
 
+    let fly: { target: THREE.Vector3; dist: number } | null = null;
     const scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2(0x0a0b16, 0.0042);
     const camera = new THREE.PerspectiveCamera(48, W() / H(), 1, 2000);
@@ -147,15 +162,41 @@ export function OrgOntology3D({
     camera.position.set(0, 110, home());
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.06;
+    controls.dampingFactor = 0.08;
+    controls.rotateSpeed = 0.55;
+    controls.zoomSpeed = 0.8;
+    controls.panSpeed = 0.7;
+    controls.screenSpacePanning = true;
+    controls.zoomToCursor = true;
+    // never flip under the map or over the top
+    controls.minPolarAngle = 0.2;
+    controls.maxPolarAngle = 2.5;
     controls.autoRotate = true;
     controls.autoRotateSpeed = 0.35;
-    controls.minDistance = 60;
-    controls.maxDistance = 460;
+    controls.minDistance = 40;
+    controls.maxDistance = 520;
     controls.target.set(0, 24, 0);
-    // plain scrolling moves the page; Ctrl/⌘ + scroll (or a pinch) zooms the map
+    controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+    renderer.domElement.style.touchAction = "none";
+    // the hand wins: grabbing stops the spin and any camera glide; the spin
+    // resumes after a quiet spell when nothing is selected
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const onStart = () => {
+      fly = null;
+      controls.autoRotate = false;
+      clearTimeout(idle);
+    };
+    const onEnd = () => {
+      clearTimeout(idle);
+      idle = setTimeout(() => {
+        if (!focusRef.current) controls.autoRotate = true;
+      }, 8000);
+    };
+    controls.addEventListener("start", onStart);
+    controls.addEventListener("end", onEnd);
+    // inline, plain scrolling moves the page; Ctrl/⌘ + scroll (or a pinch) zooms
     const onWheel = (ev: WheelEvent) => {
-      if (!ev.ctrlKey && !ev.metaKey) ev.stopPropagation();
+      if (!wheelRef.current && !ev.ctrlKey && !ev.metaKey) ev.stopPropagation();
     };
     el.addEventListener("wheel", onWheel, { capture: true });
 
@@ -220,6 +261,52 @@ export function OrgOntology3D({
     /* ---- families and skills */
     const skillPos = new Map<string, { p: THREE.Vector3; col: THREE.Color }>();
     const lower = (s: string) => s.toLowerCase();
+    const famAt = new Map<string, { center: THREE.Vector3; col: THREE.Color; n: number }>();
+    const addSkill = (
+      s: { name: string; demand: number; supply: number },
+      center: THREE.Vector3,
+      col: THREE.Color,
+      j: number,
+      n: number,
+      shell = 9,
+    ) => {
+      const y = 1 - (j / Math.max(n - 1, 1)) * 2,
+        r = Math.sqrt(Math.max(0, 1 - y * y)),
+        th = j * 2.399963;
+      const p = center
+        .clone()
+        .add(
+          new THREE.Vector3(
+            Math.cos(th) * r * (shell + 2),
+            y * shell,
+            Math.sin(th) * r * (shell + 2),
+          ),
+        );
+      skillPos.set(lower(s.name), { p, col });
+      const m = new THREE.Mesh(
+        new THREE.SphereGeometry(
+          1.4 + Math.min(1.6, Math.sqrt(s.demand + s.supply) * 0.45),
+          20,
+          20,
+        ),
+        new THREE.MeshStandardMaterial({
+          color: col,
+          emissive: col,
+          emissiveIntensity: 0.35,
+          roughness: 0.45,
+          transparent: true,
+        }),
+      ) as unknown as Pickable;
+      m.position.copy(p);
+      m.userData = { kind: "skill", id: s.name };
+      const sl = makeLabel(s.name, "");
+      sl.position.set(0, 3.4, 0);
+      m.add(sl);
+      m.userData.lbl = sl;
+      scene.add(m);
+      pickables.push(m);
+      return m;
+    };
     ont.families.forEach((f, i) => {
       const a = (i / ont.families.length) * Math.PI * 2;
       const center = new THREE.Vector3(Math.cos(a) * 92, Math.sin(a * 2) * 14, Math.sin(a) * 92);
@@ -255,38 +342,8 @@ export function OrgOntology3D({
           new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.18 }),
         ),
       );
-      f.skills.forEach((s, j) => {
-        const n = f.skills.length,
-          y = 1 - (j / Math.max(n - 1, 1)) * 2,
-          r = Math.sqrt(Math.max(0, 1 - y * y)),
-          th = j * 2.399963;
-        const p = center
-          .clone()
-          .add(new THREE.Vector3(Math.cos(th) * r * 11, y * 9, Math.sin(th) * r * 11));
-        skillPos.set(lower(s.name), { p, col });
-        const m = new THREE.Mesh(
-          new THREE.SphereGeometry(
-            1.4 + Math.min(1.6, Math.sqrt(s.demand + s.supply) * 0.45),
-            20,
-            20,
-          ),
-          new THREE.MeshStandardMaterial({
-            color: col,
-            emissive: col,
-            emissiveIntensity: 0.35,
-            roughness: 0.45,
-            transparent: true,
-          }),
-        ) as unknown as Pickable;
-        m.position.copy(p);
-        m.userData = { kind: "skill", id: s.name };
-        const sl = makeLabel(s.name, "");
-        sl.position.set(0, 3.4, 0);
-        m.add(sl);
-        m.userData.lbl = sl;
-        scene.add(m);
-        pickables.push(m);
-      });
+      famAt.set(f.name, { center, col, n: f.skills.length });
+      f.skills.forEach((s, j) => addSkill(s, center, col, j, f.skills.length));
     });
 
     /* ---- established roles */
@@ -492,10 +549,9 @@ export function OrgOntology3D({
       }
       if (f.kind === "role") {
         const r = ont.roles.find((x) => x.id === f.id);
-        const names = r ? roleSkillNodes(r, ont.families).map(lower) : [];
         return (
           (u.kind === "role" && u.id === f.id) ||
-          (u.kind === "skill" && names.includes(lower(u.id))) ||
+          (u.kind === "skill" && !!r && roleHasSkill(r, u.id)) ||
           (u.kind === "emerging" &&
             !!ont.emerging.find((x) => x.id === u.id)?.parents.includes(f.id))
         );
@@ -504,11 +560,38 @@ export function OrgOntology3D({
       if (u.kind === "skill") return lower(u.id) === name;
       if (u.kind === "role") {
         const r = ont.roles.find((x) => x.id === u.id);
-        return !!r && roleSkillNodes(r, ont.families).some((s) => lower(s) === name);
+        return !!r && roleHasSkill(r, name);
       }
       return !!ont.emerging.find((x) => x.id === u.id)?.skills.some((s) => lower(s) === name);
     };
-    let fly: { target: THREE.Vector3; dist: number } | null = null;
+    // a skill the map does not draw (search found it): bring it into its family,
+    // on the family's outer layer, linked to the roles that ask for it
+    const reveal = (name: string) => {
+      const ix = ont.index?.find((x) => lower(x.name) === lower(name));
+      const fa = ix && famAt.get(ix.family);
+      if (!ix || !fa) return undefined;
+      addSkill(ix, fa.center, fa.col, fa.n++ % 40, 40, 15);
+      const sp = skillPos.get(lower(ix.name))!;
+      for (const r of ont.roles) {
+        const rp = rolePos.get(r.id);
+        if (!rp || !roleHasSkill(r, ix.name)) continue;
+        const curve = new THREE.QuadraticBezierCurve3(
+          rp,
+          rp
+            .clone()
+            .lerp(sp.p, 0.5)
+            .add(new THREE.Vector3(0, 10, 0)),
+          sp.p,
+        );
+        const line = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(curve.getPoints(28)),
+          new THREE.LineBasicMaterial({ color: sp.col, transparent: true, opacity: 0.22 }),
+        );
+        scene.add(line);
+        roleLinks.push({ line, role: r.id, skill: ix.name });
+      }
+      return sp;
+    };
     flyRef.current = (f) => {
       if (!f) {
         fly = { target: new THREE.Vector3(0, 24, 0), dist: home() };
@@ -517,7 +600,7 @@ export function OrgOntology3D({
       }
       controls.autoRotate = false;
       if (f.kind === "skill") {
-        const sp = skillPos.get(lower(f.name));
+        const sp = skillPos.get(lower(f.name)) ?? reveal(f.name);
         if (sp) fly = { target: sp.p.clone(), dist: 90 };
         return;
       }
@@ -643,6 +726,26 @@ export function OrgOntology3D({
               : 0.12 * em.scale
             : 0;
       }
+      const lay = layersRef.current;
+      for (const m of pickables) {
+        const k = m.userData.kind;
+        if (k === "emerging") continue;
+        m.visible = k === "role" ? lay.roles : lay.skills;
+        if (!m.visible && m.userData.lbl) m.userData.lbl.element.style.opacity = "0";
+      }
+      if (!lay.roles || !lay.skills)
+        for (const l of roleLinks) (l.line.material as THREE.LineBasicMaterial).opacity = 0;
+      if (!lay.emerging)
+        for (const em of ems) {
+          em.mesh.visible = false;
+          em.glow.material.opacity = 0;
+          em.label.element.style.opacity = "0";
+          for (const s of em.streams) {
+            (s.line.material as THREE.LineBasicMaterial).opacity = 0;
+            for (const d of s.dots) d.s.material.opacity = 0;
+          }
+          for (const l of em.skillLines) (l.material as THREE.LineDashedMaterial).opacity = 0;
+        }
       controls.update();
       renderer.render(scene, camera);
       labels.render(scene, camera);
@@ -738,6 +841,9 @@ export function OrgOntology3D({
       if (recorderRef) recorderRef.current = null;
       ro.disconnect();
       el.removeEventListener("wheel", onWheel, { capture: true });
+      clearTimeout(idle);
+      controls.removeEventListener("start", onStart);
+      controls.removeEventListener("end", onEnd);
       flyRef.current = null;
       renderer.domElement.removeEventListener("pointermove", onMove);
       renderer.domElement.removeEventListener("pointerdown", onDown);
@@ -759,7 +865,7 @@ export function OrgOntology3D({
   return (
     <div
       ref={host}
-      className="relative w-full overflow-hidden rounded-xl"
+      className="relative isolate w-full overflow-hidden rounded-xl"
       style={{
         height,
         background:

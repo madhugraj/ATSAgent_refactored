@@ -1,7 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CvPreviewButton } from "@/components/CvPreview";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertTriangle,
@@ -18,41 +24,36 @@ import {
   Filter,
 } from "lucide-react";
 
+import { requisitionsQuery, type Candidate, candidateQuery } from "@/lib/data";
 import {
-  applicationsQuery,
-  candidatesQuery,
-  latestScores,
-  latestVerifications,
-  matchScoresQuery,
-  requisitionsQuery,
-  verificationsQuery,
-  type Application,
-  type Candidate,
-} from "@/lib/data";
+  EXP_BANDS,
+  gaps,
+  SAVED_VIEWS,
+  type PoolFilters,
+  type PoolRow,
+  type ViewId,
+} from "@/lib/pool-table";
+import { poolMatches, poolPage, POOL_PAGE_SIZE, type PoolMatch } from "@/lib/pool.functions";
+import { requireRouteCapability } from "@/lib/route-guard";
 import { parseResume } from "@/lib/matching.functions";
 import { verifyCandidates } from "@/lib/verification.functions";
-import { getResumeDownloadUrl } from "@/lib/resume.functions";
-import { downloadResume } from "@ats/candidates/shared";
 import { createCandidate, deleteCandidates } from "@/lib/candidates.functions";
 import { sourceLabel as channelSourceLabel, UPLOAD_SOURCES } from "@/lib/job-channels";
 import { CvUpload } from "@/components/CvUpload";
 import { normalizeExternalUrl } from "@/lib/external-links";
 import { canonical, nextAction, stalledDays, STAGE_LABEL, type Stage } from "@/lib/lifecycle";
 import { computeCareerMetrics, type EmploymentRow } from "@/lib/career";
-import {
-  duplicateIndex,
-  findDuplicateGroups,
-  freshness,
-  mergeCandidates,
-} from "@ats/candidates/shared";
+import { freshness, mergeCandidates } from "@ats/candidates/shared";
 import { mergeCandidatesFn } from "@/lib/dedupe.functions";
 
-import { EmptyState, PageHeader, ScoreChip, StageBadge } from "@/components/ats";
+import { EmptyState, LoadError, PageHeader, ScoreChip, StageBadge } from "@/components/ats";
 import { StageMover } from "@/components/StageMover";
 import { PoolInsightsCard } from "@/components/PoolInsightsCard";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useMe } from "@/hooks/useMe";
+import { useOrg } from "@/hooks/useOrg";
+import { shortAmount } from "@/lib/money";
 import { poolTeam, setCandidateOwner } from "@/lib/collaboration.functions";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -76,6 +77,12 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 export const Route = createFileRoute("/candidates/")({
+  // ?q= opens the pool on a search (links from Aditi and the Talent Brain)
+  validateSearch: (s: Record<string, unknown>): { q?: string } =>
+    s["q"] === undefined || s["q"] === null || s["q"] === ""
+      ? {}
+      : { q: String(s["q"]).slice(0, 120) },
+  beforeLoad: requireRouteCapability,
   head: () => ({
     meta: [
       { title: "Talent Pool — pipeline states, match scores & authenticity" },
@@ -98,74 +105,10 @@ export const Route = createFileRoute("/candidates/")({
   component: Candidates,
 });
 
-const SAVED_VIEWS = [
-  { id: "all", label: "All" },
-  { id: "new", label: "New this week" },
-  { id: "screening", label: "In screening" },
-  { id: "interview", label: "In interview" },
-  { id: "offer", label: "Offer stage" },
-  { id: "joined", label: "Joined" },
-  { id: "closed", label: "Closed / rejected" },
-  { id: "reserve", label: "Reserve & on hold" },
-  { id: "unpooled", label: "Not in any pipeline" },
-  { id: "stalled", label: "Stalled" },
-  { id: "flagged", label: "Authenticity flags" },
-  { id: "incomplete", label: "Incomplete parsing" },
-  { id: "duplicates", label: "Possible duplicates" },
-  { id: "stale", label: "Stale CVs (1yr+)" },
-] as const;
-
-type ViewId = (typeof SAVED_VIEWS)[number]["id"];
-
-const VIEW_STAGES: Partial<Record<ViewId, Stage[]>> = {
-  screening: ["sourced", "applied", "ai_screened", "shortlisted"],
-  interview: ["l1", "l2", "l3"],
-  offer: ["offer_pending", "offer_released", "offer_accepted", "joining_deferred"],
-  joined: ["joined"],
-  closed: ["rejected", "withdrawn", "offer_declined", "no_show"],
-  reserve: ["reserve", "on_hold"],
-};
-
-const EXP_BANDS = [
-  { id: "all", label: "Any experience" },
-  { id: "0-2", label: "0–2 yrs" },
-  { id: "3-5", label: "3–5 yrs" },
-  { id: "6-9", label: "6–9 yrs" },
-  { id: "10-14", label: "10–14 yrs" },
-  { id: "15-60", label: "15+ yrs" },
-];
-
-/** What the CV parser could not fill in — surfaced so nobody schedules blind. */
-function gaps(c: Candidate) {
-  const out: string[] = [];
-  if (!c.email?.trim()) out.push("email");
-  if (!c.phone?.trim()) out.push("phone");
-  if (!c.location?.trim()) out.push("location");
-  if (!c.skills?.length) out.push("skills");
-  if (!Number(c.experience_years)) out.push("experience");
-  if (!c.education?.trim()) out.push("education");
-  if (!c.current_employer?.trim()) out.push("employer");
-  if (!c.resume_text?.trim()) out.push("resume text");
-  if (!(Array.isArray(c.employment_history) ? c.employment_history.length : 0))
-    out.push("work history");
-  return out;
-}
-
-function money(v: number | null) {
-  if (v === null || v === undefined) return "—";
-  return v >= 100000 ? `${(v / 100000).toFixed(1)}L` : v.toLocaleString();
-}
+const NO_MATCHES: PoolMatch[] = [];
 
 /** Human-friendly label for how the candidate entered the talent pool. */
 const sourceLabel = channelSourceLabel;
-
-/** Experience bucket used for the Excel-style column filter. */
-function expBucket(years: number) {
-  if (years <= 2) return "0–2 yrs";
-  if (years <= 5) return "3–5 yrs";
-  if (years <= 10) return "6–10 yrs";
-  return "10+ yrs";
-}
 
 /**
  * Excel-style column filter: a funnel icon on the header opens a checklist of
@@ -277,15 +220,14 @@ function educationLabel(raw: string | null | undefined) {
 }
 
 function Candidates() {
+  const { currency } = useOrg();
+  const money = (v: number | null) => shortAmount(v, currency);
   const qc = useQueryClient();
-  const cands = useQuery(candidatesQuery);
-  const apps = useQuery(applicationsQuery);
   const reqs = useQuery(requisitionsQuery);
-  const scores = useQuery(matchScoresQuery);
-  const verifs = useQuery(verificationsQuery);
+  const fetchPoolPage = useServerFn(poolPage);
+  const fetchPoolMatches = useServerFn(poolMatches);
   const parse = useServerFn(parseResume);
   const reverify = useServerFn(verifyCandidates);
-  const getResumeUrl = useServerFn(getResumeDownloadUrl);
   const removeCandidates = useServerFn(deleteCandidates);
   const assignOwner = useServerFn(setCandidateOwner);
   const fetchTeam = useServerFn(poolTeam);
@@ -296,7 +238,11 @@ function Candidates() {
     staleTime: 300_000,
   });
 
-  const [q, setQ] = useState("");
+  const linked = Route.useSearch();
+  const [q, setQ] = useState(linked.q ?? "");
+  useEffect(() => {
+    if (linked.q !== undefined) setQ(linked.q);
+  }, [linked.q]);
   const [view, setView] = useState<ViewId>("all");
   const [sourceFilter, setSourceFilter] = useState("all");
   const [reqFilter, setReqFilter] = useState("all");
@@ -345,178 +291,81 @@ function Candidates() {
   });
   const [willingToRelocate, setWillingToRelocate] = useState<"yes" | "no" | "unknown">("unknown");
 
-  // Pool hygiene is computed client-side and is fully explainable: which two rows
-  // look like the same person, and why.
-  const dupGroups = useMemo(() => findDuplicateGroups(cands.data ?? []), [cands.data]);
-  const dupMap = useMemo(() => duplicateIndex(dupGroups), [dupGroups]);
-
-  const scoreMap = latestScores(scores.data ?? []);
-  const verifMap = latestVerifications(verifs.data ?? []);
-
-  /**
-   * One row per candidate. The "primary" application is the most advanced /
-   * best-scoring pipeline the candidate sits in, so the table shows real state
-   * rather than a card with no lifecycle at all.
-   */
-  type Row = {
-    candidate: Candidate;
-    apps: Application[];
-    primary: Application | null;
-    stage: Stage | null;
-    score: number | null;
-    stalled: number | null;
-  };
-
-  const rows = useMemo<Row[]>(() => {
-    const byCandidate = new Map<string, Application[]>();
-    for (const a of apps.data ?? []) {
-      const list = byCandidate.get(a.candidate_id) ?? [];
-      list.push(a);
-      byCandidate.set(a.candidate_id, list);
-    }
-    const order = [
-      "joined",
-      "offer_accepted",
-      "offer_released",
-      "offer_pending",
-      "l3",
-      "l2",
-      "l1",
-      "shortlisted",
-      "ai_screened",
-      "applied",
-      "sourced",
-      "joining_deferred",
-      "on_hold",
-      "reserve",
-      "offer_declined",
-      "no_show",
-      "withdrawn",
-      "rejected",
-    ];
-    const rank = (s: string) => {
-      const i = order.indexOf(canonical(s as Stage));
-      return i === -1 ? order.length : i;
-    };
-
-    return (cands.data ?? []).map((c) => {
-      const list = (byCandidate.get(c.id) ?? [])
-        .slice()
-        .sort((a, b) => rank(a.stage) - rank(b.stage));
-      const primary = list[0] ?? null;
-      const best = list.reduce<number | null>((acc, a) => {
-        const s = scoreMap.get(a.id)?.overall_score;
-        return s === undefined ? acc : Math.max(acc ?? 0, s);
-      }, null);
-      return {
-        candidate: c,
-        apps: list,
-        primary,
-        stage: primary ? (primary.stage as Stage) : null,
-        score: best,
-        stalled: primary ? stalledDays(primary.stage as Stage, primary.last_activity_at) : null,
-      };
-    });
-  }, [cands.data, apps.data, scoreMap]);
-
-  /** Distinct values per filterable column, built from the current pool. */
-  const colOptions = useMemo(() => {
-    const sources = new Set<string>();
-    const employers = new Set<string>();
-    const exps = new Set<string>();
-    const stages = new Set<string>();
-    for (const r of rows) {
-      sources.add(sourceLabel(r.candidate.source));
-      employers.add((r.candidate.current_employer ?? "").trim() || "Unknown");
-      exps.add(expBucket(Number(r.candidate.experience_years) || 0));
-      stages.add(r.stage ? STAGE_LABEL[canonical(r.stage)] : "Not in pipeline");
-    }
-    const sort = (s: Set<string>) => Array.from(s).sort((a, b) => a.localeCompare(b));
-    return {
-      sources: sort(sources),
-      employers: sort(employers),
-      exps: sort(exps),
-      stages: sort(stages),
-    };
-  }, [rows]);
-
-  const filtered = useMemo(() => {
-    const t = q.toLowerCase().trim();
-    const weekAgo = Date.now() - 7 * 86_400_000;
-    const floor = Number(minScore) || 0;
-
-    return rows.filter((r) => {
-      const c = r.candidate;
-      if (t) {
-        const hit =
-          c.full_name.toLowerCase().includes(t) ||
-          c.email.toLowerCase().includes(t) ||
-          (c.phone ?? "").toLowerCase().includes(t) ||
-          (c.current_employer ?? "").toLowerCase().includes(t) ||
-          (c.education ?? "").toLowerCase().includes(t) ||
-          (c.location ?? "").toLowerCase().includes(t) ||
-          c.skills.some((s) => s.toLowerCase().includes(t));
-        if (!hit) return false;
-      }
-      if (sourceFilter !== "all" && c.source !== sourceFilter) return false;
-      if (ownerFilter === "mine" && c.owner_id !== me.userId) return false;
-      if (ownerFilter === "unassigned" && c.owner_id) return false;
-      if (reqFilter !== "all" && !r.apps.some((a) => a.requisition_id === reqFilter)) return false;
-      // Excel-style column filters
-      if (fSource.size > 0 && !fSource.has(sourceLabel(c.source))) return false;
-      if (fEmployer.size > 0 && !fEmployer.has((c.current_employer ?? "").trim() || "Unknown"))
-        return false;
-      if (fExp.size > 0 && !fExp.has(expBucket(Number(c.experience_years) || 0))) return false;
-      if (
-        fStage.size > 0 &&
-        !fStage.has(r.stage ? STAGE_LABEL[canonical(r.stage)] : "Not in pipeline")
-      )
-        return false;
-      if (floor > 0 && (r.score ?? 0) < floor) return false;
-      if (expBand !== "all") {
-        const y = Number(c.experience_years) || 0;
-        const [lo, hi] = expBand.split("-").map(Number) as [number, number];
-        if (y < lo || y > hi) return false;
-      }
-
-      const stages = VIEW_STAGES[view];
-      if (stages) return r.stage ? stages.includes(canonical(r.stage)) : false;
-      if (view === "new") return new Date(c.created_at).getTime() >= weekAgo;
-      if (view === "unpooled") return r.apps.length === 0;
-      if (view === "stalled") return r.stalled !== null;
-      if (view === "incomplete") return gaps(c).length > 0;
-      if (view === "duplicates") return dupMap.has(c.id);
-      if (view === "stale") return freshness(c).tier === "stale";
-      if (view === "flagged") {
-        const v = verifMap.get(c.id);
-        return !!v && (v.authenticity_score < 60 || (v.red_flags ?? []).length > 0);
-      }
-      return true;
-    });
-  }, [
-    rows,
-    q,
-    sourceFilter,
-    ownerFilter,
-    me.userId,
-    reqFilter,
-    minScore,
-    expBand,
+  // The server filters and pages the pool (perf plan, Phase 2): the browser
+  // holds only the pages it has shown, plus the ids of every match for bulk actions.
+  const [debouncedQ, setDebouncedQ] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQ(q), 250);
+    return () => clearTimeout(t);
+  }, [q]);
+  const filters: PoolFilters = {
+    q: debouncedQ,
     view,
-    verifMap,
-    dupMap,
-    fSource,
-    fEmployer,
-    fExp,
-    fStage,
-  ]);
+    source: sourceFilter,
+    owner: ownerFilter,
+    requisitionId: reqFilter,
+    minScore: Number(minScore) || 0,
+    expBand,
+    fSource: [...fSource],
+    fEmployer: [...fEmployer],
+    fExp: [...fExp],
+    fStage: [...fStage],
+  };
+  const pool = useInfiniteQuery({
+    queryKey: ["candidates", "pool-page", filters],
+    queryFn: ({ pageParam }) =>
+      fetchPoolPage({ data: { filters, offset: pageParam, limit: POOL_PAGE_SIZE } }),
+    initialPageParam: 0,
+    getNextPageParam: (last, all) => {
+      const loaded = all.reduce((n, p) => n + p.rows.length, 0);
+      return loaded < last.matched ? loaded : undefined;
+    },
+    placeholderData: keepPreviousData,
+  });
+  const firstPage = pool.data?.pages[0];
+  const filtered = useMemo<PoolRow[]>(
+    () => (pool.data?.pages ?? []).flatMap((p) => p.rows),
+    [pool.data],
+  );
+  const total = firstPage?.total ?? 0;
+  const matchedCount = firstPage?.matched ?? 0;
+  // The full match list (bulk select across pages) loads only once a row is selected.
+  const matchesQuery = {
+    queryKey: ["candidates", "pool-matches", filters],
+    queryFn: () => fetchPoolMatches({ data: { filters } }),
+  };
+  const matches = useQuery({ ...matchesQuery, enabled: selected.size > 0 });
+  const matchedIds = matches.data ?? NO_MATCHES;
+  const colOptions = firstPage?.options ?? {
+    rawSources: [],
+    sources: [],
+    employers: [],
+    exps: [],
+    stages: [],
+  };
+  const matchIndex = useMemo(
+    () => new Map(matchedIds.map(([id, primary, created]) => [id, { primary, created }])),
+    [matchedIds],
+  );
+  const nameOf = useMemo(
+    () => new Map(filtered.map((r) => [r.candidate.id, r.candidate.full_name])),
+    [filtered],
+  );
 
-  const selectedRows = filtered.filter((r) => selected.has(r.candidate.id));
-  const selectedAppIds = selectedRows.flatMap((r) => (r.primary ? [r.primary.id] : []));
-  const allChecked = filtered.length > 0 && filtered.every((r) => selected.has(r.candidate.id));
+  // Selection is by id and may span pages; only ids still matching the filters count.
+  const selectedIds = matches.data
+    ? [...selected].filter((id) => matchIndex.has(id))
+    : [...selected];
+  const selectedAppIds = selectedIds.flatMap((id) => {
+    const p = matchIndex.get(id)?.primary;
+    return p ? [p] : [];
+  });
+  const allChecked = matchedIds.length > 0 && matchedIds.every(([id]) => selected.has(id));
 
-  function toggleAll() {
-    setSelected(allChecked ? new Set() : new Set(filtered.map((r) => r.candidate.id)));
+  async function toggleAll() {
+    if (allChecked) return setSelected(new Set());
+    const all = matches.data ?? (await qc.fetchQuery(matchesQuery));
+    setSelected(new Set((all ?? []).map(([id]) => id)));
   }
 
   function toggleOne(id: string) {
@@ -529,11 +378,11 @@ function Candidates() {
   }
 
   async function resyncSelected() {
-    if (selectedRows.length === 0) return;
+    if (selectedIds.length === 0) return;
     setSyncing(true);
     try {
       const out = await reverify({
-        data: { candidateIds: selectedRows.slice(0, 50).map((r) => r.candidate.id) },
+        data: { candidateIds: selectedIds.slice(0, 50) },
       });
       await qc.invalidateQueries({ queryKey: ["candidate_verifications"] });
       await qc.invalidateQueries({ queryKey: ["candidates"] });
@@ -548,11 +397,16 @@ function Candidates() {
 
   /** Merge the selected rows into the oldest record, keeping every field and application. */
   async function mergeSelected() {
-    if (selectedRows.length < 2) return;
-    const members = selectedRows
-      .map((r) => r.candidate)
-      .slice()
-      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+    if (selectedIds.length < 2) return;
+    const members = selectedIds
+      .map((id) => ({
+        id,
+        full_name: nameOf.get(id) ?? "the oldest record",
+        created_at: matchIndex.get(id)?.created ?? "",
+      }))
+      .sort(
+        (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+      ) as Candidate[];
     const survivor = members[0]!;
     setMerging(true);
     try {
@@ -573,11 +427,11 @@ function Candidates() {
 
   /** Permanent removal: the candidate and every application, score and file attached. */
   async function removeSelected() {
-    if (selectedRows.length === 0) return;
+    if (selectedIds.length === 0) return;
     setDeleting(true);
     try {
       const out = await removeCandidates({
-        data: { candidateIds: selectedRows.slice(0, 100).map((r) => r.candidate.id) },
+        data: { candidateIds: selectedIds.slice(0, 100) },
       });
       await qc.invalidateQueries();
       setSelected(new Set());
@@ -664,13 +518,27 @@ function Candidates() {
     qc.invalidateQueries({ queryKey: ["applications"] });
   }
 
-  const sources = [...new Set((cands.data ?? []).map((c) => c.source))].sort();
+  const sources = colOptions.rawSources;
 
   /** Master-detail: the dossier follows the selected row, defaulting to the first match. */
   const activeRow = filtered.find((r) => r.candidate.id === activeId) ?? filtered[0] ?? null;
+  // The list is slim (no work history, CV preview only); the open dossier loads
+  // the selected candidate in full.
+  const activeFull = useQuery({
+    ...candidateQuery(activeRow?.candidate.id ?? ""),
+    enabled: Boolean(activeRow),
+  });
 
   /** Download the current filtered view as CSV for offline slicing. */
-  function exportCsv() {
+  async function exportCsv() {
+    let all: PoolRow[];
+    try {
+      const out = await fetchPoolPage({ data: { filters, offset: 0, limit: 10_000 } });
+      all = out.rows;
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Export failed");
+      return;
+    }
     const head = [
       "Name",
       "Email",
@@ -686,9 +554,9 @@ function Candidates() {
       "Skills",
     ];
     const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const lines = filtered.map((r) => {
+    const lines = all.map((r) => {
       const c = r.candidate;
-      const v = verifMap.get(c.id);
+      const v = r.verification;
       return [
         c.full_name,
         c.email,
@@ -725,7 +593,7 @@ function Candidates() {
         description="Every candidate, their live pipeline state, next action, match score and authenticity verdict — one table that scales past thousands of rows."
         actions={
           <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={exportCsv} disabled={filtered.length === 0}>
+            <Button variant="outline" onClick={exportCsv} disabled={matchedCount === 0}>
               <Download className="size-4" /> Export CSV
             </Button>
             <Dialog open={bulkOpen} onOpenChange={setBulkOpen}>
@@ -848,8 +716,8 @@ function Candidates() {
                       ["x_url", "X profile URL"],
                       ["current_employer", "Current employer"],
                       ["notice_period_days", "Notice period (days)"],
-                      ["current_ctc", "Current CTC (₹)"],
-                      ["expected_ctc", "Expected CTC (₹)"],
+                      ["current_ctc", `Current CTC (${currency})`],
+                      ["expected_ctc", `Expected CTC (${currency})`],
                       ["work_authorization", "Work authorisation"],
                     ] as const
                   ).map(([key, label]) => (
@@ -934,10 +802,10 @@ function Candidates() {
 
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <span className="num text-muted-foreground">
-          {filtered.length} of {rows.length} candidates
-          {selected.size > 0 ? ` · ${selected.size} selected` : ""}
+          {matchedCount} of {total} candidates
+          {selectedIds.length > 0 ? ` · ${selectedIds.length} selected` : ""}
         </span>
-        {selected.size > 0 ? (
+        {selectedIds.length > 0 ? (
           <>
             <Button
               size="sm"
@@ -953,11 +821,11 @@ function Candidates() {
             <Button
               size="sm"
               variant="outline"
-              disabled={selectedRows.length < 2 || merging}
+              disabled={selectedIds.length < 2 || merging}
               onClick={mergeSelected}
               title="Merge the selected rows into the oldest record"
             >
-              <Merge className="size-4" /> Merge ({selectedRows.length})
+              <Merge className="size-4" /> Merge ({selectedIds.length})
             </Button>
             <Button size="sm" variant="outline" onClick={resyncSelected} disabled={syncing}>
               <RefreshCw className={"size-4" + (syncing ? " animate-spin" : "")} /> Re-verify
@@ -969,7 +837,7 @@ function Candidates() {
               onClick={() => setDeleteOpen(true)}
               title="Permanently delete the selected candidates"
             >
-              <Trash2 className="size-4" /> Delete ({selectedRows.length})
+              <Trash2 className="size-4" /> Delete ({selectedIds.length})
             </Button>
             <select
               className="h-8 rounded-md border border-input bg-background px-2 text-xs"
@@ -980,7 +848,7 @@ function Candidates() {
                 try {
                   await assignOwner({
                     data: {
-                      candidateIds: selectedRows.map((r) => r.candidate.id),
+                      candidateIds: selectedIds,
                       ownerId: v === "none" ? null : v,
                       reason: "Bulk assignment from the talent pool",
                     },
@@ -1008,8 +876,21 @@ function Candidates() {
         ) : null}
       </div>
 
-      {filtered.length === 0 ? (
-        <EmptyState title="No candidates match" hint="Change the view or clear the filters." />
+      {pool.isError && !firstPage ? (
+        <LoadError onRetry={() => pool.refetch()} />
+      ) : pool.isPending ? (
+        <p className="p-6 text-sm text-muted-foreground">Loading the talent pool…</p>
+      ) : filtered.length === 0 ? (
+        q ? (
+          <div className="panel flex flex-col items-center gap-2 p-10 text-center">
+            <p className="font-medium">No candidates match “{q}”</p>
+            <Button size="sm" variant="outline" onClick={() => setQ("")}>
+              Clear search
+            </Button>
+          </div>
+        ) : (
+          <EmptyState title="No candidates match" hint="Change the view or clear the filters." />
+        )
       ) : (
         <div className="panel flex flex-col overflow-hidden lg:h-[calc(100dvh-15rem)] lg:min-h-[540px] lg:flex-row">
           {/* Left: focused candidate list */}
@@ -1112,14 +993,14 @@ function Candidates() {
                   className="size-3.5"
                 />
                 <span className="num">
-                  {filtered.length} of {rows.length} candidates
+                  {matchedCount} of {total} candidates
                 </span>
               </div>
-              {filtered.slice(0, 300).map((r) => {
+              {filtered.map((r) => {
                 const c = r.candidate;
-                const v = verifMap.get(c.id);
+                const v = r.verification;
                 const isActive = activeRow?.candidate.id === c.id;
-                const dup = dupMap.get(c.id);
+                const dup = r.dup;
                 return (
                   <div
                     key={c.id}
@@ -1187,7 +1068,7 @@ function Candidates() {
                           className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.625rem] text-amber-700 dark:text-amber-400"
                           title={`Possible duplicate (${dup.confidence}) — matched on ${dup.reasons.join(", ")}`}
                         >
-                          <Copy className="size-3" /> dup ×{dup.members.length}
+                          <Copy className="size-3" /> dup ×{dup.count}
                         </span>
                       ) : null}
                       {r.stalled !== null ? (
@@ -1199,11 +1080,19 @@ function Candidates() {
                   </div>
                 );
               })}
-              {filtered.length > 300 ? (
-                <p className="num p-3 text-center text-xs text-muted-foreground">
-                  Showing the first 300 of {filtered.length} matches — narrow the filters to see the
-                  rest.
-                </p>
+              {pool.hasNextPage ? (
+                <div className="p-3 text-center">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => pool.fetchNextPage()}
+                    disabled={pool.isFetchingNextPage}
+                  >
+                    {pool.isFetchingNextPage
+                      ? "Loading…"
+                      : `Show more (${filtered.length} of ${matchedCount})`}
+                  </Button>
+                </div>
               ) : null}
             </div>
           </div>
@@ -1212,8 +1101,11 @@ function Candidates() {
           <div className="flex-1 overflow-y-auto">
             {activeRow ? (
               (() => {
-                const c = activeRow.candidate;
-                const v = verifMap.get(c.id);
+                const c =
+                  activeFull.data?.id === activeRow.candidate.id
+                    ? { ...activeRow.candidate, ...activeFull.data }
+                    : activeRow.candidate;
+                const v = activeRow.verification;
                 const flags = (v?.red_flags ?? []).length;
                 const missing = gaps(c);
                 const history = (
@@ -1315,17 +1207,7 @@ function Candidates() {
                             </Link>
                           )}
                           {c.resume_file_path ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={async () => {
-                                const out = await getResumeUrl({ data: { candidateId: c.id } });
-                                if (out.ok) downloadResume(out);
-                                else toast.error(out.error);
-                              }}
-                            >
-                              <Download className="size-4" /> Open CV
-                            </Button>
+                            <CvPreviewButton candidateId={c.id} candidateName={c.full_name} />
                           ) : null}
                         </div>
                       </div>
@@ -1603,6 +1485,7 @@ function Candidates() {
         onDone={() => {
           setSelected(new Set());
           qc.invalidateQueries({ queryKey: ["applications"] });
+          qc.invalidateQueries({ queryKey: ["candidates", "pool-page"] });
           qc.invalidateQueries({ queryKey: ["stage_events"] });
         }}
       />
@@ -1610,17 +1493,28 @@ function Candidates() {
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete {selectedRows.length} candidate(s)?</DialogTitle>
+            <DialogTitle>Delete {selectedIds.length} candidate(s)?</DialogTitle>
             <DialogDescription>
               This permanently removes the candidate records along with their applications,
               interviews, scores, assessments and stored CVs. It cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <ul className="max-h-40 overflow-y-auto text-sm text-muted-foreground">
-            {selectedRows.slice(0, 20).map((r) => (
-              <li key={r.candidate.id}>{r.candidate.full_name}</li>
-            ))}
-            {selectedRows.length > 20 ? <li>+{selectedRows.length - 20} more</li> : null}
+            {selectedIds
+              .filter((id) => nameOf.has(id))
+              .slice(0, 20)
+              .map((id) => (
+                <li key={id}>{nameOf.get(id)}</li>
+              ))}
+            {selectedIds.length >
+            Math.min(20, selectedIds.filter((id) => nameOf.has(id)).length) ? (
+              <li>
+                +
+                {selectedIds.length -
+                  Math.min(20, selectedIds.filter((id) => nameOf.has(id)).length)}{" "}
+                more
+              </li>
+            ) : null}
           </ul>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setDeleteOpen(false)} disabled={deleting}>

@@ -32,14 +32,22 @@ export const AGENT_EVENT_TYPES = [
   "negotiation.agreed",
   "negotiation.needs_call",
   "screening_call.ended",
+  /** The Publishing agent finished publishing a role: advertising it can start. */
+  "role.published",
 ] as const;
 
 export type AgentEventType = (typeof AGENT_EVENT_TYPES)[number];
 
+/**
+ * Internal: an agent was busy on a candidate when work for it arrived; the
+ * work waits as this event until that run is done (not offered to workflows).
+ */
+export const DEFERRED_DISPATCH = "agent.dispatch_deferred";
+
 /** The event as emitted (and stored): the same shape the lifecycle cores pass. */
 export type AgentEvent = {
   orgId: string;
-  type: AgentEventType;
+  type: AgentEventType | typeof DEFERRED_DISPATCH;
   subjectType: "requisition" | "jd" | "application" | "offer";
   subjectId: string;
   actorUserId: string | null;

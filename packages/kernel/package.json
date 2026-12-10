@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@ats/ai": "workspace:*",
+    "@ats/audit": "workspace:*",
     "@ats/auth": "workspace:*",
     "@ats/db": "workspace:*",
     "@ats/observability": "workspace:*",

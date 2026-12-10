@@ -45,6 +45,7 @@ const tools = [
   await import("../apps/web/src/server/agents/tools-org").then((m) => m.registerOrgTools),
   await import("../apps/web/src/server/agents/tools-expert").then((m) => m.registerExpertTools),
   await import("../apps/web/src/server/agents/tools-panel").then((m) => m.registerPanelTools),
+  await import("../apps/web/src/server/agents/round-gate.server").then((m) => m.registerRoundTools),
 ];
 const defs = await import("../apps/web/src/server/agents/definitions");
 /** Every real agent and tool, as production registers them (scenarios that

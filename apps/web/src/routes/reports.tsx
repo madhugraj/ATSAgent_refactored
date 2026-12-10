@@ -1,15 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { requireRouteCapability } from "@/lib/route-guard";
 import { sourceLabel } from "@/lib/job-channels";
 
 import {
   applicationsQuery,
-  candidatesQuery,
+  candidateDirectoryQuery,
   departmentsQuery,
   interviewsQuery,
   latestScores,
-  matchScoresQuery,
+  matchScoreSummariesQuery,
   offersQuery,
   requisitionsQuery,
 } from "@/lib/data";
@@ -25,7 +26,7 @@ import {
 } from "@/lib/lifecycle";
 import { useOrg } from "@/hooks/useOrg";
 import { HrPerformance } from "@/components/HrPerformance";
-import { EmptyState, PageHeader, ScoreBar, StatCard, inr } from "@/components/ats";
+import { EmptyState, PageHeader, ScoreBar, StatCard, money } from "@/components/ats";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,6 +39,7 @@ import {
 } from "@/components/ui/select";
 
 export const Route = createFileRoute("/reports")({
+  beforeLoad: requireRouteCapability,
   head: () => ({
     meta: [
       { title: "Hiring Analytics — funnel, SLA, offers & interview load" },
@@ -106,12 +108,12 @@ function downloadCsv(name: string, rows: (string | number)[][]) {
 }
 
 function Reports() {
-  const { org } = useOrg();
+  const { org, currency } = useOrg();
   const slaDays = org?.hiring_sla_days ?? DEFAULT_HIRING_SLA_DAYS;
   const apps = useQuery(applicationsQuery);
   const reqs = useQuery(requisitionsQuery);
-  const cands = useQuery(candidatesQuery);
-  const scores = useQuery(matchScoresQuery);
+  const cands = useQuery(candidateDirectoryQuery);
+  const scores = useQuery(matchScoreSummariesQuery);
   const depts = useQuery(departmentsQuery);
   const offers = useQuery(offersQuery);
   const ivs = useQuery(interviewsQuery);
@@ -621,7 +623,7 @@ function Reports() {
                     <td
                       className={`num p-3 text-right ${d.budget && d.committed > d.budget ? "text-destructive" : ""}`}
                     >
-                      {inr(d.committed)} / {inr(d.budget)}
+                      {money(d.committed, currency)} / {money(d.budget, currency)}
                     </td>
                   </tr>
                 ))}

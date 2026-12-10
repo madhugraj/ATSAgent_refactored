@@ -1,6 +1,6 @@
 # Production catch-up release plan (PLAN ONLY — not executed)
 
-**Status:** plan. The product owner approves the release and its timing; nothing here has been run.
+**Status:** plan. **See §0: the production target is now `ats-agent-prod`; §1–3 describe the old `atsiq` namespace.** The product owner approves the release and its timing; nothing here has been run.
 **Written:** 2026-11-24, Dev 3. Revised same day after the product owner's read-only production check
 (CloudNativePG database, real migration state, backupless instance). Sources: the source repo
 (`/Users/yavar/Documents/CoE/ATSAgent` @ origin/main `3d55eb1`), `scripts/deploy.sh`, `DEPLOYMENT-GCP.md`,
@@ -8,6 +8,148 @@
 marked **[VERIFY LIVE]** need cluster access on the day.
 
 ---
+
+## 0. Update 2026-12-09: the production target has moved (read-only check, Dev 3)
+
+**Sections 1–3 below describe the old `atsiq` namespace and are now historical.** Production moved to a
+new namespace on 2026-11-25. Checked read-only on 2026-12-09 (`kubectl get`, `helm list` / `history`;
+nothing was changed). Context: `gke_yavar-studio_asia-south1_yavar-studio-cluster`.
+
+|                | **`ats-agent-prod`: production, the cut-over target**                                                                                                   | `atsiq`: the old target, still running                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Cluster        | Same cluster: `yavar-studio-cluster` (project `yavar-studio`, `asia-south1`). **`ats-agent-prod` is a namespace, not a cluster.**                       | same                                                           |
+| Age            | 14 days (created about 2026-11-25)                                                                                                                      | 81 days                                                        |
+| Host           | HTTPRoute `ats-agent` → `www.scouts.yavar.ai` (plus `ats-agent-redirect`)                                                                               | HTTPRoute `atsiq-httproute` → `z-atsiq.yavar.ai`               |
+| How it deploys | **Helm** release `ats-agent`, chart `infra/helm/ats-agent` (live repo, `dev/combined`), overrides `values-prod.yaml`. Revision 91, 2026-12-08 16:07 IST | `scripts/deploy.sh` (`kubectl set image`)                      |
+| Image          | `…/yavar-platform/ats-agent:9484682` = live repo `9484682b` "Merge main (#223) into dev/combined", 2026-12-08, on `dev/combined`                        | `…/yavar-platform/atsiq:c426ce7` (rolled 2026-12-08 10:27 UTC) |
+| Web            | `deploy/ats-agent-app`, 2/2                                                                                                                             | `deploy/atsiq`, 1/1                                            |
+| Parser         | `deploy/ats-agent-parser`, 2/2 (same image)                                                                                                             | none                                                           |
+| Voice          | `deploy/ats-agent-voice-worker`, 1/1 (same image)                                                                                                       | none                                                           |
+| Other          | `ats-agent-minio` (object storage); CronJobs `agent-tick` (1 min), `cv-processing` (2 min), `process-email-outbox` (5 min)                              | `careers-smtp` (mailpit)                                       |
+| Database       | CNPG `ats-agent-db`, PostgreSQL 16.4, **2 instances**, 10Gi, healthy. **No `spec.backup`, no ScheduledBackup, no Backup objects.**                      | CNPG `atsiq-db`, 1 instance, healthy, no backups (§1)          |
+
+**My notes were right:** cut-over targets `ats-agent-prod`, which is fed from the live repo's `dev/combined`
+branch. The live repo's `docs/deployment-scouts-gcp.md` says the same: `dev/combined` is the single deployed
+line. **Two corrections:** it's a namespace in `yavar-studio-cluster`, not a separate GKE cluster; and its
+deploy path is Helm, not `deploy.sh`.
+
+**What this means for the refactor (each needs a decision; none has been acted on):**
+
+1. **`scripts/deploy.sh` in this repo targets the old namespace** (`NS=atsiq`, `deploy/atsiq`, registry
+   `…/atsiq`). So does the live repo's copy. Phase 8 has to deploy through the Helm chart into
+   `ats-agent-prod` instead: `ats-agent-app`, `ats-agent-parser` and `ats-agent-voice-worker`, image
+   `…/ats-agent`. The chart isn't in this repo yet; it has to come over with the sync
+   (`infra/helm/ats-agent`, owned by Dev 1).
+2. **#66 (CNPG backups) targets `atsiq/atsiq-db`.** The database that matters is `ats-agent-prod/ats-agent-db`,
+   and it has no backups either. #66 has to be retargeted. In `ats-agent-prod` the CNPG `Cluster` is
+   rendered by the chart (`templates/postgres-cnpg.yaml`), so backup config belongs in the chart values,
+   not in a separate manifest. Applying it is still the product owner's call.
+3. The live doc notes that the CNPG operator (`cnpg-system`) is scaled to zero 9 PM–8 AM IST and at weekends.
+   A cut-over Helm upgrade that touches the database must happen inside working hours.
+4. Whether `atsiq` / `z-atsiq.yavar.ai` should be retired is for the product owner. It still serves an
+   image rolled on 2026-12-08.
+
+---
+
+## 0b. Objects cut-over must carry (read-only inventory, 2026-12-10, Dev 3)
+
+Ruling 27. Every listable namespaced object in `ats-agent-prod`, compared by kind and name with
+`helm -n ats-agent-prod get manifest ats-agent` (revision v94). Commands used: `kubectl get <all namespaced
+types> -o json` and `helm get manifest`. Only names, keys and specs were read; no secret values were read,
+and nothing was changed.
+
+The chart renders 13 objects: 3 Deployments, 2 Services, an HPA, a PDB, a ServiceAccount, 2 HTTPRoutes, the
+parser NetworkPolicy, the CNPG `Cluster` `ats-agent-db`, and a Certificate in `envoy-gateway-system`.
+Everything below exists in the namespace **outside the release**.
+
+### A. Must carry: workloads and state the chart does not create
+
+| Object                                                                                                       | What it is                                                                                                                                                                                                                                                                                       | How it gets carried                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| CronJob `ats-agent-agent-tick`, `-cv-processing`, `-process-email-outbox`, `-inbox-sync`                     | Live `infra/k8s/cronjobs.yaml`, applied with `kubectl`                                                                                                                                                                                                                                           | PR #108 (chart templates). At cut-over, adopt them into Helm or delete them, or `helm upgrade` fails                                     |
+| **Deployment `ats-agent-minio`** (1 replica, `pgsty/minio:RELEASE.2026-08-04T00-00-00Z`, created 2026-11-27) | S3-compatible object store. `ats-agent-env` has `S3_ENDPOINT` / `S3_BUCKET` / `S3_*` keys pointing at it                                                                                                                                                                                         | **Not in the chart and not in any PR.** Decision needed: template it, or keep it outside the chart and record it here                    |
+| **Service `ats-agent-minio`** (ClusterIP :9000)                                                              | MinIO endpoint                                                                                                                                                                                                                                                                                   | Same as above                                                                                                                            |
+| **PVC `ats-agent-minio`** (20Gi, `standard-rwo`, Bound)                                                      | **The stored objects themselves.** No backup is known                                                                                                                                                                                                                                            | Must never be deleted at cut-over. If MinIO moves into the chart, adopt the existing PVC; do not recreate it                             |
+| CronJob `backfill-role-closed` + ConfigMap `backfill-role-closed` (`postgres:16-alpine`, `backfill.sql`)     | One-off SQL backfill. **Gone from prod at the 2026-12-10 03:45 UTC re-check.** The only trace was an event about 38 min earlier: a manual Job `backfill-role-closed-now` (created by hand, not by the CronJob). The Job and its pods were also deleted, so its exit status can no longer be read | **Not carried** (ruling 28). The live owner should confirm the manual run succeeded. Until then it is an open item for the product owner |
+
+### B. Must exist before the chart deploys (created by hand, referenced by the chart)
+
+| Secret               | Keys (names only)                                                                                                                    | Used by                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `ats-agent-env`      | 34 keys, including `CRON_SECRET`, `DATABASE_URL`, `S3_*`, `SESSION_SECRET`, `SECRET_ENCRYPTION_KEY`, `MICROSOFT_OAUTH_*`, `VERTEX_*` | app `envFrom`, migrate Job, CronJobs                                     |
+| `ats-agent-parser`   | `PARSER_TOKEN`                                                                                                                       | parser and app                                                           |
+| `ats-agent-voice`    | `SIP_*` (5)                                                                                                                          | voice worker                                                             |
+| `ats-agent-db-owner` | `username`, `password`                                                                                                               | CNPG `Cluster` bootstrap (password must equal the one in `DATABASE_URL`) |
+| `ats-agent-minio`    | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`                                                                                             | MinIO                                                                    |
+
+Cut-over keeps the same namespace, so these carry over automatically. They must **not** be deleted or
+recreated, and they are not in Git.
+
+### C. Created by controllers; nothing to carry
+
+- **CNPG operator** (owner `Cluster/ats-agent-db`): PVCs `ats-agent-db-1` and `-2` (the database volumes),
+  Services `ats-agent-db-{r,ro,rw}`, PDB `ats-agent-db-primary`, Role, RoleBinding and ServiceAccount
+  `ats-agent-db`, Secrets `ats-agent-db-{ca,replication,server}`, ConfigMap `cnpg-default-monitoring`.
+- **Kubernetes:** ServiceAccount `default`, ConfigMap `kube-root-ca.crt`, ReplicaSets, Pods, CiliumEndpoints.
+- **Trivy operator** reports (ConfigAuditReport, ExposedSecretReport, SbomReport, VulnerabilityReport,
+  RbacAssessmentReport), one per workload.
+- **Helm** release Secrets `sh.helm.release.v1.ats-agent.v85` to `v94` (history; keep them for `helm rollback`).
+
+### D. Leftovers (safe to leave; optional cleanup)
+
+40 finished Jobs: 19 `build-app-*`, 13 `build-migrate-*` and 3 `kaniko-*` (in-cluster image builds), plus
+`ats-agent-migrate` and the four CronJob runs.
+
+### Actions for cut-over
+
+1. Land #108 and #113, then follow the adoption runbook below (adopt, never delete).
+2. Product owner / reviewer decision on **MinIO**: chart it, adopting the existing PVC, or keep it outside the chart and recorded. Either way, its PVC needs a backup plan, like the database (#66).
+3. `backfill-role-closed` was already removed from prod after a manual run. The live owner should confirm that run succeeded.
+4. Pre-flight: check that the 5 secrets in B exist with these key names.
+
+### Adoption runbook (Phase 10; for the first `helm upgrade` from this repo, needs the product owner's approval)
+
+> **This is a production change.** Relabelling and annotating live objects changes production. It happens
+> **only inside the cut-over window the product owner approved**, immediately before
+> `scripts/deploy-helm.sh --cutover-approved`. Never do it in advance.
+>
+> **One owner only.** After adoption, Helm owns these 7 objects. The live repo must stop applying them, or two
+> owners fight over the same objects. Checked on live main `65e851d`: no script or workflow applies
+> `infra/k8s/cronjobs.yaml`. It is only ever applied by hand, as its header says
+> (`kubectl -n ats-agent-prod apply -f infra/k8s/cronjobs.yaml`), and nothing in the live repo applies MinIO.
+> At cut-over: (1) tell the live owner to stop that manual `kubectl apply`; (2) retire the live file, or mark
+> it "Helm-owned, do not apply". From then on, live changes to it reach Dev 3 through the sync report
+> ("Helm: Dev 3 converts").
+
+The objects in A that the chart now renders, the 4 CronJobs (#108) and MinIO's PVC, Service and Deployment
+(#113), already exist outside the release. Helm refuses to create over them ("exists and cannot be imported"),
+and they must **never** be deleted and recreated: the PVC is the stored data. Adopt them in place:
+
+```bash
+N=ats-agent-prod
+for o in pvc/ats-agent-minio svc/ats-agent-minio deploy/ats-agent-minio \
+         cronjob/ats-agent-agent-tick cronjob/ats-agent-cv-processing \
+         cronjob/ats-agent-process-email-outbox cronjob/ats-agent-inbox-sync; do
+  kubectl -n $N label    "$o" app.kubernetes.io/managed-by=Helm --overwrite
+  kubectl -n $N annotate "$o" meta.helm.sh/release-name=ats-agent \
+                              meta.helm.sh/release-namespace=$N --overwrite
+done
+```
+
+Then, **before** the real upgrade, every one of these is required:
+
+1. Check the labels and annotations: every object above shows `managed-by=Helm` and `release-name=ats-agent`
+   (`kubectl -n $N get <o> -o jsonpath='{.metadata.labels.app\.kubernetes\.io/managed-by} {.metadata.annotations.meta\.helm\.sh/release-name}'`).
+2. Server-side dry run: `helm upgrade ats-agent infra/helm/ats-agent -n $N -f values-prod.yaml --set image.tag=<sha>
+--set bootProof.imageDigest=<sha256:…> --dry-run=server` must succeed. Any object not adopted makes it fail
+   with "cannot be imported".
+3. Zero creates for existing objects: `helm diff upgrade` (same arguments) must show **no** `has been added` line
+   for `PersistentVolumeClaim ats-agent-minio` or any of the other six objects. They may show only `has changed`
+   (labels and metadata). A `has been added` on the PVC means **stop**.
+4. Only then run `scripts/deploy-helm.sh --cutover-approved`.
+
+Rollback for adoption alone: remove the label and the two annotations again. Nothing else changes, because
+adoption does not touch the spec.
 
 ## 1. What production runs
 
