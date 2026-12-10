@@ -70,6 +70,8 @@ came with sync 60c03b7 and were hidden by the old whole-file exemption:
 | A1  | `schema.ts:2303` `$type<import(".../apps/web/src/lib/thesaurus-confidence").CheckSignals>`  | Dev 2 (matching owns the thesaurus tables) | Move `CheckSignals` to `packages/db/src/server/json-types/` | before Phase 6 (with V4) |
 | A2  | `schema.ts:5784` `$type<import(".../apps/web/src/lib/jd-requirements").RequirementProfile>` | Dev 2 (requisitions)                       | Move `RequirementProfile` to `json-types/`                  | before Phase 6           |
 
+**V1/V2 resolved by ruling 25:** `@ats/audit` is L0 (it imports only `@ats/db`), so the edge is legal. WARN_MAX 408 → 406.
+
 Ratchet cap: 7 → **9**, the true count. It drops by 1 per fix: V3–V8 and A1–A2 (the
 `meeting-ref` line counts with V7). That gives 0 by Phase 8.
 
