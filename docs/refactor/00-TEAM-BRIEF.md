@@ -216,7 +216,7 @@ Steps:
    - `domains.mjs`: the **final** mapping from map §4. Start from `domains-draft-v1.mjs` and apply every correction in the map
      (pipeline package, intake → candidates, shortlist/logistics/screening-coverage → matching, meetings/linkedin → integrations,
      job-channels → shared catalogue, apply → distribution, collaboration/queries → candidates, kernel files, and so on).
-   - `inventory.mjs`: writes `docs/refactor/inventory.csv` (`old_path,new_package,entry(shared|server|web|app)`). Exits 1 on any unmapped file.
+   - `inventory.mjs`: writes `docs/refactor/inventory.csv` (`old_path,new_package,entry,status,new_path`; status `moved` = where it lives now, `planned` = the domains.mjs target). Exits 1 on any unmapped file. `--check` (CI, `scripts/inventory-fresh.test.ts`) fails when the committed CSV is stale; real syncs regenerate it.
    - `matrix.mjs`: package-level import counts. Diff against `evidence/baseline-matrix.txt`.
    - `table-owners.mjs`: parses `pgTable("…")` names (they span lines; use a multiline regex) and checks each against map §7.
 6. `tools/depcruise.cjs` with all map §5 rules at **warn**.
