@@ -160,7 +160,7 @@ src/lib/capture.functions.ts,web/server-fn,web,planned,apps/web/src/lib/capture.
 src/lib/capture.server.ts,candidates,server,planned,apps/web/src/lib/capture.server.ts
 src/lib/career-ladder.ts,analytics,shared,planned,apps/web/src/lib/career-ladder.ts
 src/lib/career.ts,analytics,shared,planned,apps/web/src/lib/career.ts
-src/lib/catalogue-export.ts,web/client,shared,planned,apps/web/src/lib/catalogue-export.ts
+src/lib/catalogue-export.ts,web/client,web,planned,apps/web/src/lib/catalogue-export.ts
 src/lib/catalogue.functions.ts,web/server-fn,web,planned,apps/web/src/lib/catalogue.functions.ts
 src/lib/collaboration.functions.ts,web/server-fn,web,planned,apps/web/src/lib/collaboration.functions.ts
 src/lib/collect.functions.ts,web/server-fn,web,planned,apps/web/src/lib/collect.functions.ts
@@ -175,9 +175,9 @@ src/lib/cv-extract.ts,candidates,shared,planned,apps/web/src/lib/cv-extract.ts
 src/lib/cv-format.functions.ts,web/server-fn,web,planned,apps/web/src/lib/cv-format.functions.ts
 src/lib/cv-format.server.ts,candidates,server,planned,apps/web/src/lib/cv-format.server.ts
 src/lib/cv-format.ts,candidates,shared,planned,apps/web/src/lib/cv-format.ts
-src/lib/cv-intake.ts,candidates,shared,planned,apps/web/src/lib/cv-intake.ts
+src/lib/cv-intake.ts,web/client,web,planned,apps/web/src/lib/cv-intake.ts
 src/lib/cv-text.server.ts,std,server,planned,apps/web/src/lib/cv-text.server.ts
-src/lib/data.ts,web/client,shared,planned,apps/web/src/lib/data.ts
+src/lib/data.ts,web/client,web,planned,apps/web/src/lib/data.ts
 src/lib/database.types.ts,db,shared,moved,packages/db/src/shared/database.types.ts
 src/lib/dedupe.functions.ts,web/server-fn,web,planned,apps/web/src/lib/dedupe.functions.ts
 src/lib/dedupe.ts,candidates,shared,planned,apps/web/src/lib/dedupe.ts
@@ -230,7 +230,7 @@ src/lib/glossary.functions.ts,web/server-fn,web,planned,apps/web/src/lib/glossar
 src/lib/hiring-cost.functions.ts,web/server-fn,web,planned,apps/web/src/lib/hiring-cost.functions.ts
 src/lib/hiring-desk.functions.ts,web/server-fn,web,planned,apps/web/src/lib/hiring-desk.functions.ts
 src/lib/hiring-oversight.functions.ts,web/server-fn,web,planned,apps/web/src/lib/hiring-oversight.functions.ts
-src/lib/home-prefetch.ts,web/src,shared,planned,apps/web/src/lib/home-prefetch.ts
+src/lib/home-prefetch.ts,web/src,web,planned,apps/web/src/lib/home-prefetch.ts
 src/lib/hr-performance.functions.ts,web/server-fn,web,planned,apps/web/src/lib/hr-performance.functions.ts
 src/lib/hr-performance.server.ts,analytics,server,planned,apps/web/src/lib/hr-performance.server.ts
 src/lib/hrms.functions.ts,web/server-fn,web,planned,apps/web/src/lib/hrms.functions.ts
@@ -358,7 +358,7 @@ src/lib/product-catalogue.ts,std,shared,planned,apps/web/src/lib/product-catalog
 src/lib/prompt-echo.ts,ai,server,moved,packages/ai/src/server/prompt-echo.ts
 src/lib/public-paths.ts,std,shared,moved,packages/std/src/shared/public-paths.ts
 src/lib/queries.functions.ts,web/server-fn,web,planned,apps/web/src/lib/queries.functions.ts
-src/lib/query-client.ts,web/src,shared,planned,apps/web/src/lib/query-client.ts
+src/lib/query-client.ts,web/src,web,planned,apps/web/src/lib/query-client.ts
 src/lib/report-window.ts,std,shared,planned,apps/web/src/lib/report-window.ts
 src/lib/requisitions.functions.ts,web/server-fn,web,planned,apps/web/src/lib/requisitions.functions.ts
 src/lib/requisitions.server.ts,requisitions,server,moved,packages/requisitions/src/server/requisitions.server.ts
@@ -370,7 +370,7 @@ src/lib/role-hiring-manager.functions.ts,web/server-fn,web,planned,apps/web/src/
 src/lib/role-hiring-manager.server.ts,requisitions,server,moved,packages/requisitions/src/server/role-hiring-manager.server.ts
 src/lib/role-profile.functions.ts,web/server-fn,web,planned,apps/web/src/lib/role-profile.functions.ts
 src/lib/role-profile.server.ts,requisitions,server,moved,packages/requisitions/src/server/role-profile.server.ts
-src/lib/route-guard.ts,web/src,shared,planned,apps/web/src/lib/route-guard.ts
+src/lib/route-guard.ts,web/src,web,planned,apps/web/src/lib/route-guard.ts
 src/lib/salary-benchmark.functions.ts,web/server-fn,web,planned,apps/web/src/lib/salary-benchmark.functions.ts
 src/lib/salary-benchmark.server.ts,offers,server,planned,apps/web/src/lib/salary-benchmark.server.ts
 src/lib/sanitize-untrusted.ts,ai,shared,moved,packages/ai/src/shared/sanitize-untrusted.ts
@@ -385,7 +385,7 @@ src/lib/screening-queue.functions.ts,web/server-fn,web,planned,apps/web/src/lib/
 src/lib/screening-rationale.functions.ts,web/server-fn,web,planned,apps/web/src/lib/screening-rationale.functions.ts
 src/lib/screening.functions.ts,web/server-fn,web,planned,apps/web/src/lib/screening.functions.ts
 src/lib/screening.server.ts,matching,server,planned,apps/web/src/lib/screening.server.ts
-src/lib/search-query.ts,web/src,shared,planned,apps/web/src/lib/search-query.ts
+src/lib/search-query.ts,web/src,web,planned,apps/web/src/lib/search-query.ts
 src/lib/shortlist-eval.ts,matching,shared,planned,apps/web/src/lib/shortlist-eval.ts
 src/lib/shortlist.functions.ts,web/server-fn,web,planned,apps/web/src/lib/shortlist.functions.ts
 src/lib/shortlist.ts,matching,shared,planned,apps/web/src/lib/shortlist.ts
@@ -414,7 +414,7 @@ src/lib/work-email.ts,auth,shared,moved,packages/auth/src/shared/work-email.ts
 src/lib/work-mode.ts,requisitions,shared,moved,packages/requisitions/src/shared/work-mode.ts
 src/lib/workflow-profile.functions.ts,web/server-fn,web,planned,apps/web/src/lib/workflow-profile.functions.ts
 src/lib/workflow-templates.ts,agents,shared,planned,apps/web/src/lib/workflow-templates.ts
-src/routeTree.gen.ts,web/src,shared,planned,apps/web/src/routeTree.gen.ts
+src/routeTree.gen.ts,web/src,web,planned,apps/web/src/routeTree.gen.ts
 src/router.tsx,web/src,web,planned,apps/web/src/router.tsx
 src/routes/__root.tsx,web/src,web,planned,apps/web/src/routes/__root.tsx
 src/routes/agents.call-reviews.tsx,web/src,web,planned,apps/web/src/routes/agents.call-reviews.tsx
@@ -694,5 +694,5 @@ src/server/voice/turns.ts,voice,server,planned,apps/web/src/server/voice/turns.t
 src/server/voice/vad.ts,voice,server,planned,apps/web/src/server/voice/vad.ts
 src/server/voice/worker.ts,app/voice-worker,app,planned,apps/web/src/server/voice/worker.ts
 src/start.ts,web/src,web,planned,apps/web/src/start.ts
-src/stubs/browser-3d-stub.ts,web/src,shared,planned,apps/web/src/stubs/browser-3d-stub.ts
-src/types/mammoth-browser.d.ts,web/src,shared,planned,apps/web/src/types/mammoth-browser.d.ts
+src/stubs/browser-3d-stub.ts,web/src,web,planned,apps/web/src/stubs/browser-3d-stub.ts
+src/types/mammoth-browser.d.ts,web/src,web,planned,apps/web/src/types/mammoth-browser.d.ts

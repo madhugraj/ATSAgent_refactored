@@ -20,6 +20,15 @@
 // src/server.ts, start.ts          -> apps/web composition root
 // --------------------------------------------------------------------------
 
+/**
+ * Single files placed by the map itself. They win over every prefix rule below
+ * (PR #121 review: the `cv-` prefix rule was overriding map §4's
+ * "cv-intake (client helper → web)").
+ */
+export const EXPLICIT = {
+  "src/lib/cv-intake.ts": "web/client", // map §4: client helper → web
+};
+
 export const RULES = [
   // ---- APP composition roots and web-only code --------------------------
   ["web/src", /^src\/(components|routes|hooks|router|start|styles|routeTree|assets|stubs|types)/],
@@ -148,7 +157,7 @@ export const RULES = [
   ["voice", /^src\/lib\/voice-quality/],
 ];
 
-export const domainOf = (f) => (RULES.find(([, r]) => r.test(f)) || ["UNMAPPED"])[0];
+export const domainOf = (f) => EXPLICIT[f] ?? (RULES.find(([, r]) => r.test(f)) || ["UNMAPPED"])[0];
 
 /**
  * Entry point per file: shared (browser-safe), server (server-only), web
@@ -158,6 +167,7 @@ export const domainOf = (f) => (RULES.find(([, r]) => r.test(f)) || ["UNMAPPED"]
  * node:/db/server-only (checked by inventory.mjs, refined per package).
  */
 export const entryOf = (f) => {
+  if (/^web\//.test(domainOf(f))) return "web"; // web-app code has no package entry
   if (/\.functions\.ts$/.test(f)) return "web";
   if (/^src\/(components|routes|hooks|router|styles|assets)/.test(f)) return "web";
   if (/^src\/(server\.ts|start\.ts)$/.test(f)) return "web";
