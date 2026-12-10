@@ -23,7 +23,7 @@ process.env["SIP_PASSWORD"] ??= "test-only";
 const { db } = await import("../apps/web/src/server/db");
 const { aiProviderCredentials, auditLog, organizations, phoneScreeningSettings, users } =
   await import("../apps/web/drizzle/schema");
-const { dialNumber } = await import("../apps/web/src/server/voice/phone");
+const { dialNumber } = await import("../packages/std/src/shared/phone");
 const settings = await import("../apps/web/src/server/voice/settings.server");
 const gw = await import("../apps/web/src/lib/ai-gateway.server");
 

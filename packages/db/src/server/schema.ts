@@ -2299,9 +2299,7 @@ export const thesaurusLabels = pgTable(
     checkNote: text("check_note"),
     /** The evidence the check saw (src/lib/thesaurus-confidence.ts scores it). */
     checkSignals:
-      jsonb("check_signals").$type<
-        import("../../../../apps/web/src/lib/thesaurus-confidence").CheckSignals
-      >(),
+      jsonb("check_signals").$type<import("./json-types/thesaurus-check").CheckSignals>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -5781,7 +5779,7 @@ export const jdRequirementProfiles = pgTable(
       onDelete: "cascade",
     }),
     profile: jsonb("profile")
-      .$type<import("../../../../apps/web/src/lib/jd-requirements").RequirementProfile>()
+      .$type<import("./json-types/requirement-profile").RequirementProfile>()
       .notNull(),
     roleFamily: text("role_family"),
     sector: text("sector"),

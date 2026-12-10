@@ -5,6 +5,8 @@
  */
 import { z } from "zod";
 
+import type { Pay, RequirementProfile } from "@ats/db/server";
+
 const loose = <T extends z.ZodTypeAny>(inner: T) => inner.nullish().catch(null);
 const list = z
   .array(z.string())
@@ -102,43 +104,21 @@ export const RequirementProfileSchema = z
   })
   .transform((v): RequirementProfile => normaliseProfile(v));
 
-export type Pay =
-  | { status: "unknown" }
-  | {
-      status: "known";
-      currency: string | null;
-      period: (typeof PAY_PERIODS)[number] | null;
-      bound: (typeof PAY_BOUNDS)[number] | null;
-      min: number | null;
-      max: number | null;
-      exact: number | null;
-    };
-
-export type RequirementProfile = {
-  title: string;
-  roleFamily: string | null;
-  seniority: (typeof SENIORITIES)[number];
-  sector: string;
-  employmentType: (typeof EMPLOYMENT_TYPES)[number];
-  location: {
-    city: string | null;
-    country: string | null;
-    remotePolicy: (typeof REMOTE_POLICIES)[number];
-  };
-  rightToWork: string | null;
-  languages: { name: string; level: string | null }[];
-  experienceYears: { min: number | null; max: number | null } | null;
-  mustHave: string[];
-  niceToHave: string[];
-  responsibilities: string[];
-  hiringClient: string | null;
-  jobCode: string | null;
-  pay: Pay;
-  suspectedPromptInjection: boolean;
-  /** False for a proposal, tender, brochure, CV, contract… (nothing is filed). */
-  isJobDescription: boolean;
-  notJobDescriptionReason: string | null;
-};
+// RequirementProfile and Pay moved to @ats/db/server
+// (json-types/requirement-profile.ts, A2) so the schema stops importing app
+// code. Type-only: erased at build, so this module stays client-safe. The
+// enums above stay here (runtime values); the checks below fail to compile
+// if they drift from the moved unions.
+export type { Pay, RequirementProfile } from "@ats/db/server";
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const enumsMatch: [
+  Same<(typeof SENIORITIES)[number], RequirementProfile["seniority"]>,
+  Same<(typeof EMPLOYMENT_TYPES)[number], RequirementProfile["employmentType"]>,
+  Same<(typeof REMOTE_POLICIES)[number], RequirementProfile["location"]["remotePolicy"]>,
+  Same<(typeof PAY_PERIODS)[number], Extract<Pay, { status: "known" }>["period"] & string>,
+  Same<(typeof PAY_BOUNDS)[number], Extract<Pay, { status: "known" }>["bound"] & string>,
+] = [true, true, true, true, true];
+void enumsMatch;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type RawPay = {
