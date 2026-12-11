@@ -79,7 +79,7 @@ export async function roundsWithoutTime(orgId: string | null, hours: number, now
 export async function sweepRoundsWithoutTime(orgId?: string, now = Date.now()): Promise<number> {
   const rows = await roundsWithoutTime(orgId ?? null, ROUND_UNBOOKED_HOURS, now);
   if (!rows.length) return 0;
-  const { enqueueEmail } = await import("./email-outbox.server");
+  const { enqueueEmail } = await import("@ats/comms/server");
   const { deciders } = await import("./interview-reminders.server");
   const { env } = await import("../server/env");
   const site = env.PUBLIC_SITE_URL.replace(/\/$/, "");
@@ -145,7 +145,7 @@ export async function sweepDecisionsWaiting(orgId?: string, now = Date.now()): P
     code: string | null;
   }[];
   if (!rows.length) return 0;
-  const { enqueueEmail } = await import("./email-outbox.server");
+  const { enqueueEmail } = await import("@ats/comms/server");
   const { deciders } = await import("./interview-reminders.server");
   const { env } = await import("../server/env");
   const site = env.PUBLIC_SITE_URL.replace(/\/$/, "");
@@ -213,7 +213,7 @@ export async function sweepUnconfirmedCandidates(
   }[];
   if (!rows.length) return 0;
   const { enqueueEmail, formatInOrgTZ, getOrgEmailSettings } =
-    await import("./email-outbox.server");
+    await import("@ats/comms/server");
   const { deciders } = await import("./interview-reminders.server");
   const { env } = await import("../server/env");
   const site = env.PUBLIC_SITE_URL.replace(/\/$/, "");

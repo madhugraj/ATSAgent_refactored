@@ -153,7 +153,7 @@ async function act(r: Rec, due: Nudge, now: number) {
     return;
   }
   // tell_owner: the decider by e-mail and the desk thread, with the chat line.
-  const { enqueueEmail } = await import("./email-outbox.server");
+  const { enqueueEmail } = await import("@ats/comms/server");
   const { deciders } = await import("./interview-reminders.server");
   const { env } = await import("../server/env");
   const [c] = (await db.execute(sql`

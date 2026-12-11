@@ -102,7 +102,7 @@ else
   for _ in $(seq 1 20); do grep -q "boot.wired" "$LOGS/web-server.log" && break; sleep 0.25; done
   kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null
   rm -rf "$wdir"
-  expect_wired web-server $WIRED_COMMON screening-grade-prompt-port
+  expect_wired web-server $WIRED_COMMON screening-grade-prompt-port m365-mailbox-connect
 fi
 rm -rf "$LOGS"
 exit $fail

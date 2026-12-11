@@ -31,6 +31,8 @@ import { db } from "../server/db";
 import { env } from "../server/env";
 import type { OAuthState } from "./oauth-state";
 import type { InboundAttachment, InboundMail } from "./local-inbox.server";
+import { registerMailboxConnectFinisher } from "@ats/integrations/server";
+import { markWired } from "../boot-wired";
 
 export const M365_PROVIDER = "m365_mailbox";
 export const M365_FIELDS = ["tenant_id", "client_id", "client_secret", "mailbox"] as const;
@@ -479,3 +481,18 @@ export async function finishMailboxConnect(
   });
   return null;
 }
+
+let wired = false;
+/**
+ * Register the careers-mailbox store with @ats/integrations' Microsoft OAuth
+ * callback (sync 0d8455a). Called by boot.ts (explicit, so the build keeps it);
+ * idempotent, and also runs at load for direct importers (tests).
+ */
+export function wireM365Mailbox(): void {
+  if (wired) return;
+  wired = true;
+  markWired("m365-mailbox-connect");
+  registerMailboxConnectFinisher(finishMailboxConnect);
+}
+
+wireM365Mailbox();

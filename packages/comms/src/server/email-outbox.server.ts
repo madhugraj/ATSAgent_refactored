@@ -92,7 +92,7 @@ async function noteCapped(
 ): Promise<void> {
   if (!applicationId) return;
   try {
-    const { applications, candidates } = await import("@db/schema");
+    const { applications, candidates } = await import("@ats/db/server");
     const [app] = await db
       .select({ req: applications.requisitionId, name: candidates.fullName })
       .from(applications)
@@ -100,7 +100,8 @@ async function noteCapped(
       .where(and(eq(applications.orgId, orgId), eq(applications.id, applicationId)))
       .limit(1);
     if (!app?.req) return;
-    const { conversationForRequisition, postMessage } = await import("../server/desk/desk.server");
+    // Sync 0d8455a: the desk thread store is @ats/desk-core (L2 lateral).
+    const { conversationForRequisition, postMessage } = await import("@ats/desk-core/server");
     const conv = await conversationForRequisition(orgId, app.req);
     if (!conv) return;
     const what = kind.replace(/_/g, " ");

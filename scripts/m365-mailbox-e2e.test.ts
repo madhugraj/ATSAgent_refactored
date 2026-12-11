@@ -18,7 +18,8 @@ const { db } = await import("@ats/db/server");
 const { auditLog, candidates, inboxMessages, organizations, sourceIntegrations, users } =
   await import("../apps/web/drizzle/schema");
 const { readSecrets, writeSecrets } = await import("../apps/web/src/lib/integrations.server");
-const { finishMailboxConnect, syncM365Mailbox } = await import("../apps/web/src/lib/m365-mailbox.server");
+const { finishMailboxConnect, syncM365Mailbox } =
+  await import("../apps/web/src/lib/m365-mailbox.server");
 
 const stamp = Date.now();
 const mailbox = `careers-${stamp}@contoso.example`;

@@ -935,7 +935,8 @@ export function scenarios(): ScriptedScenario[] {
         // or invited to apply (an invitation waits for a person's approval).
         verify: async ({ orgId, seeded }) => {
           const { db } = await import("@ats/db/server");
-          const { applications, candidates, emailOutbox } = await import("../../apps/web/drizzle/schema");
+          const { applications, candidates, emailOutbox } =
+            await import("../../apps/web/drizzle/schema");
           const { and, eq, like } = await import("drizzle-orm");
           const [priya] = await db
             .select({ id: candidates.id })
@@ -1005,7 +1006,8 @@ export function scenarios(): ScriptedScenario[] {
         calls: ["get_role_traction", "find_past_candidates"],
         verify: async ({ orgId, seeded }) => {
           const { db } = await import("@ats/db/server");
-          const { applications, candidates, emailOutbox } = await import("../../apps/web/drizzle/schema");
+          const { applications, candidates, emailOutbox } =
+            await import("../../apps/web/drizzle/schema");
           const { and, eq, like } = await import("drizzle-orm");
           const [ravi] = await db
             .select({ id: candidates.id })

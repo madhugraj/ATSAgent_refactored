@@ -1,9 +1,20 @@
 import { and, eq } from "drizzle-orm";
 
 import { env } from "@ats/config/server";
-import { verifyOAuthState } from "@ats/auth/server";
+import { verifyOAuthState, type OAuthState } from "@ats/auth/server";
 import { readSecrets, writeSecrets } from "@ats/org/server";
 import { db, sourceIntegrations } from "@ats/db/server";
+
+/** Stores a careers-mailbox sign-in; returns a message for the person on failure. */
+export type MailboxConnectFinisher = (
+  state: OAuthState,
+  tokens: Record<string, string>,
+) => Promise<string | null>;
+let mailboxConnectFinisher: MailboxConnectFinisher | null = null;
+/** The app registers its Microsoft 365 careers-mailbox store (sync 0d8455a). */
+export function registerMailboxConnectFinisher(fn: MailboxConnectFinisher): void {
+  mailboxConnectFinisher = fn;
+}
 
 /**
  * Delegated OAuth configuration for the three meeting providers. The product
@@ -351,8 +362,19 @@ export async function finishProviderConnect(
       });
 
     if (mailbox) {
-      const { finishMailboxConnect } = await import("./m365-mailbox.server");
-      const failure = await finishMailboxConnect(state, secretsPatch);
+      // Sync 0d8455a: the careers-mailbox store is app-side (m365-mailbox,
+      // ruling 26 → comms later); the app registers it (wireM365Mailbox).
+      const finish = mailboxConnectFinisher;
+      if (!finish) {
+        const { log } = await import("@ats/observability/server");
+        log.error("integrations.mailbox_finisher_unregistered", { org_id: state.orgId });
+        return back({
+          meetings: "error",
+          provider: oauthProvider,
+          detail: "The careers mailbox could not be saved. Try again shortly.",
+        });
+      }
+      const failure = await finish(state, secretsPatch);
       return failure
         ? back({ meetings: "error", provider: oauthProvider, detail: failure })
         : back({ meetings: "connected", provider: oauthProvider });

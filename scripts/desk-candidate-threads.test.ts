@@ -20,7 +20,8 @@ const {
   requisitions,
   users,
 } = await import("../apps/web/drizzle/schema");
-const { onRunFinished, onTaskOpened, candidateOf } = await import("../apps/web/src/server/desk/desk.server");
+const { onRunFinished, onTaskOpened, candidateOf } =
+  await import("../apps/web/src/server/desk/desk.server");
 const { rejectionRows } = await import("../apps/web/src/server/agents/rejection-view.server");
 
 const stamp = Date.now();

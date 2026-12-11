@@ -2062,7 +2062,7 @@ async function agentStepKeepingSignatures(
     return aiAgentStepCall({ ...base, messages: withSkippedSignatures(opts.messages) });
   const first = await aiAgentStepCall(base);
   if (first.ok || !isThoughtSignatureError(first.message)) return first;
-  const { log } = await import("../server/log");
+  const { log } = await import("@ats/observability/server");
   log.warn("ai.thought_signature_retry", {
     ...(opts.orgId ? { org_id: opts.orgId } : {}),
     feature: opts.feature,
