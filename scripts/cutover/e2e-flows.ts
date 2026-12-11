@@ -21,6 +21,7 @@
  * was sent: email_outbox rows marked sent must not grow.
  */
 import { SQL } from "bun";
+import { realSends } from "./reserved-mail";
 import { loadApp, Pacer, Session } from "./client";
 
 const env = (k: string) => {
@@ -73,9 +74,15 @@ const call = async <T>(s: Session, fn: string, data?: unknown, method?: "GET" | 
 const count = async (q: string, ...p: unknown[]) =>
   Number((await db.unsafe(q, p as never[]))[0]?.n ?? 0);
 
-const sentBefore = await count(
-  `select count(*)::int as n from email_outbox where status = 'sent' and to_email !~* '@([^@]*\\.)?(test|local|localhost|example|invalid)$' and lower(split_part(to_email, '@', 2)) not in ('example.com', 'example.org', 'example.net')`,
-);
+// Only sends to non-reserved domains count (reserved-mail.ts): per-domain counts, no addresses.
+const realSent = async () =>
+  realSends(
+    (await db.unsafe(
+      `select lower(split_part(to_email, '@', 2)) as domain, count(*)::int as n
+         from email_outbox where status = 'sent' group by 1`,
+    )) as unknown as Array<{ domain: string; n: number }>,
+  );
+const sentBefore = await realSent();
 const callsBefore = await count(
   `select count(*)::int as n from screening_calls where status not in ('queued','scheduled','cancelled')`,
 );
@@ -394,9 +401,7 @@ if (applicationId) {
 
 // Outbound check: nothing was sent and no call was dialled.
 {
-  const sentAfter = await count(
-    `select count(*)::int as n from email_outbox where status = 'sent' and to_email !~* '@([^@]*\\.)?(test|local|localhost|example|invalid)$' and lower(split_part(to_email, '@', 2)) not in ('example.com', 'example.org', 'example.net')`,
-  );
+  const sentAfter = await realSent();
   const callsAfter = await count(
     `select count(*)::int as n from screening_calls where status not in ('queued','scheduled','cancelled')`,
   );
