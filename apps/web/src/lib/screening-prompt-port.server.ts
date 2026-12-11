@@ -8,7 +8,7 @@
 import { registerScreeningGradePromptPort } from "@ats/ai/server";
 
 registerScreeningGradePromptPort(async (input) => {
-  const { gradeScreeningPrompt } = await import("./screening.server");
+  const { gradeScreeningPrompt } = await import("@ats/matching/server");
   return gradeScreeningPrompt({
     ...input,
     questions: input.questions as Parameters<typeof gradeScreeningPrompt>[0]["questions"],

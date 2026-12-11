@@ -19,6 +19,8 @@ import {
   socialProfiles,
 } from "@ats/db/server";
 import { aiJson } from "@ats/ai/server";
+import { claimVerificationPort, domainEventHandlers, emitDomainEvent } from "@ats/kernel/server";
+import { log as obsLog } from "@ats/observability/server";
 import { ingestCandidate } from "./intake.server";
 
 export type CaptureKind = "cv" | "jd";
@@ -278,9 +280,13 @@ export async function capture(input: CaptureInput): Promise<CaptureResult> {
 
       let verificationNote = "verification queued";
       try {
-        // SHIM(upward): resolve in Phase 6 — verification.server moves to
-        // @ats/matching/server (map §4 L3 matching); relative interim until then.
-        const { verifyClaims } = await import("../../../../apps/web/src/lib/verification.server");
+        // Matching verifies the claims through the kernel port (V6: candidates
+        // never imports matching); the answer comes back, so this stays inline.
+        const verifyClaims = claimVerificationPort();
+        if (!verifyClaims) {
+          obsLog.error("kernel.claim_verification_port_unregistered", { org_id: org.id });
+          throw new Error("claim verification port not registered");
+        }
         const verified = await verifyClaims({
           orgId: org.id,
           name: ingested.name,
@@ -376,10 +382,15 @@ export async function capture(input: CaptureInput): Promise<CaptureResult> {
 
       if (input.requisitionId) {
         try {
-          // SHIM(upward): resolve in Phase 6 — autoscore.server moves to
-          // @ats/matching/server (map §4 L3 matching); relative interim until then.
-          const { scoreUnscored } = await import("../../../../apps/web/src/lib/autoscore.server");
-          await scoreUnscored({ orgId: org.id, requisitionId: input.requisitionId, limit: 1 });
+          // Matching scores the new application on candidate.captured (V5:
+          // candidates never imports matching; handlers registered at boot).
+          if (!domainEventHandlers("candidate.captured").length)
+            obsLog.error("kernel.candidate_captured_unhandled", { org_id: org.id });
+          await emitDomainEvent({
+            orgId: org.id,
+            type: "candidate.captured",
+            payload: { candidateId: ingested.candidateId, requisitionId: input.requisitionId },
+          });
         } catch (e) {
           console.error("capture background match failed", e);
         }

@@ -293,3 +293,44 @@ export function registerSchedulingCallPort(port: SchedulingCallPort | null): voi
 export function schedulingCallPort(): SchedulingCallPort | null {
   return schedulingCallImpl;
 }
+
+/**
+ * Claim verification (Phase 6 matching move, V6): candidates' capture asks
+ * matching to verify a new CV's claims and stores the result itself, so it
+ * needs the answer back — a port, not an event. Matching registers the
+ * implementation (apps/web/src/matching-ports.server.ts, imported by boot.ts
+ * and the voice worker). Unregistered: capture logs
+ * kernel.claim_verification_port_unregistered and records "verification
+ * needs retry", as for any failed verification.
+ */
+export type ClaimVerificationInput = {
+  orgId?: string | null | undefined;
+  name: string;
+  resumeText: string | null | undefined;
+  skills: string[];
+  linkedinUrl?: string | null;
+  githubUrl?: string | null;
+  websiteUrl?: string | null;
+  linkedinProfileText?: string | null;
+};
+export type ClaimVerificationResult = {
+  authenticity_score: number;
+  claims: unknown;
+  red_flags: string[];
+  evidence: unknown;
+  summary: string;
+  model: string;
+};
+export type ClaimVerificationPort = (
+  input: ClaimVerificationInput,
+) => Promise<ClaimVerificationResult>;
+
+let claimVerificationImpl: ClaimVerificationPort | null = null;
+
+export function registerClaimVerificationPort(port: ClaimVerificationPort | null): void {
+  claimVerificationImpl = port;
+}
+
+export function claimVerificationPort(): ClaimVerificationPort | null {
+  return claimVerificationImpl;
+}

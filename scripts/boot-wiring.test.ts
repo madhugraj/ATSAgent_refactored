@@ -271,7 +271,7 @@ test("boot registers @ats/pipeline's ports; an unregistered port fails safe", as
   // whose implementation registers the built-in agents first.
   expect(typeof agentPort()?.enqueue).toBe("function");
   const lp = await Bun.file(
-    joinPath(import.meta.dir, "../apps/web/src/lib/labour-policy.server.ts"),
+    joinPath(import.meta.dir, "../packages/offers/src/server/labour-policy.server.ts"),
   ).text();
   expect(lp).not.toContain("server/agents/runtime.server");
   expect(lp).not.toContain("ensureAgentsRegistered");
@@ -297,4 +297,37 @@ test("boot registers @ats/pipeline's ports; an unregistered port fails safe", as
     const before = src.slice(0, at);
     expect(before.lastIndexOf("try {")).toBeGreaterThan(before.lastIndexOf("} catch"));
   }
+});
+
+test("boot registers @ats/matching's port, event handler and shadow hook (V5/V6, ruling 31)", async () => {
+  await import(BOOT_MODULE);
+  const k = await import("../packages/kernel/src/server/ports");
+  // V6: capture verifies claims through the port and needs the answer back.
+  expect(typeof k.claimVerificationPort()).toBe("function");
+  // V5: capture's background match runs on candidate.captured.
+  expect(k.domainEventHandlers("candidate.captured").length).toBeGreaterThan(0);
+  const { matchShadowHook } = await import("../packages/matching/src/server/match-shadow-hook");
+  expect(typeof matchShadowHook()).toBe("function");
+  // The voice worker captures too, so it wires the same file.
+  const worker = await Bun.file(
+    joinPath(import.meta.dir, "../apps/web/src/server/voice/worker.ts"),
+  ).text();
+  expect(worker).toContain('import "../../matching-ports.server";');
+  // Unregistered is loud, never silent: capture logs before falling back.
+  const capture = await Bun.file(
+    joinPath(import.meta.dir, "../packages/candidates/src/server/capture.server.ts"),
+  ).text();
+  expect(capture).toContain('obsLog.error("kernel.claim_verification_port_unregistered"');
+  expect(capture).toContain('obsLog.error("kernel.candidate_captured_unhandled"');
+  expect(capture).not.toContain("apps/web/src");
+});
+
+test("boot registers the 9b parser shadow as @ats/std's parse-shadow hook (offers prerequisite)", async () => {
+  await import(BOOT_MODULE);
+  const { parseShadowHook } = await import("../packages/std/src/server/cv-text.server");
+  expect(typeof parseShadowHook()).toBe("function");
+  const worker = await Bun.file(
+    joinPath(import.meta.dir, "../apps/web/src/server/voice/worker.ts"),
+  ).text();
+  expect(worker).toContain('import "../../std-ports.server";');
 });

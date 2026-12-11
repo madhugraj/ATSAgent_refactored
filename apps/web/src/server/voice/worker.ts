@@ -28,6 +28,8 @@ import "../candidates/identity-effects.server";
 import "../../pipeline-ports.server";
 import "../../lib/labour-rules-port.server";
 import "./voice-ports.server";
+import "../../matching-ports.server";
+import "../../std-ports.server";
 
 const POLL_MS = 15_000;
 

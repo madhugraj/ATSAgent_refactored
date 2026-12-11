@@ -154,7 +154,7 @@ export async function drainInsights() {
     const { drainThesaurus } = await import("./thesaurus/thesaurus.server");
     const { drainCompetencies } = await import("./candidates/competencies.server");
     const { drainConceptIndex } = await import("./candidates/concept-index.server");
-    const { refreshMeaning } = await import("./thesaurus/meaning.server");
+    const { refreshMeaning } = await import("./candidates/concept-index.server");
     const out = [];
     for (const orgId of scopes) {
       const scope = orgId ? { orgId } : {};
