@@ -7,8 +7,7 @@ import { describe, expect, test } from "bun:test";
 
 // INTERIM (Phase 6): meetingRefOf/parseVtt stay app-side until they move
 // to @ats/interviews/shared (same app-relative import as legal's test).
-import { meetingRefOf } from "../../../apps/web/src/lib/meeting-ref";
-import { parseVtt } from "../../../apps/web/src/lib/vtt";
+import { meetingRefOf, parseVtt } from "@ats/std/shared";
 
 describe("meetingRefOf", () => {
   test("Zoom: the numeric meeting id, from any zoom host and path form", () => {

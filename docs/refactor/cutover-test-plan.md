@@ -53,7 +53,8 @@ and logs were removed).
 | Port     | What                                                                                    | When                         |
 | -------- | --------------------------------------------------------------------------------------- | ---------------------------- |
 | **9001** | the refactored app (web server, which also serves the cron routes the agent tick calls) | §B, §C                       |
-| **9000** | the **live** app at its frozen SHA                                                      | **§D only** (the comparison) |
+| **9002** | the **live** app at its frozen SHA (built in `/tmp`, never from the live checkout)      | **§D only** (the comparison) |
+| 9000     | the product owner's desk dev server: **not ours**, never started, stopped or tested     | never                        |
 | 54377    | the **existing** local Postgres (already running): §A suite DBs only                    | §A                           |
 | none     | temporary PG16 for the prod copy: **Unix socket only** (`listen_addresses=''`)          | §B, §D                       |
 
@@ -125,8 +126,9 @@ One Playwright script, `scripts/cutover/e2e-flows.ts`, using the installed Chrom
 
 ## D. Live vs refactored on the same copy (read-only diff)
 
-- The **live** app at its frozen SHA runs on **9000**; the **refactored** RC runs on **9001**. Both point at the
-  same restored DB (§B), with ticks off and SMTP unset.
+- The **live** app at its frozen SHA runs on **9002**; the **refactored** RC runs on **9001**. Both point at the
+  same restored DB (§B) with the same safety env: a throwaway `SECRET_ENCRYPTION_KEY`, no SMTP / Microsoft OAuth / SIP,
+  `AGENT_INLINE_KICK=0`. Check 9002 is free first, record both PIDs, and stop both by PID after each run.
 - `scripts/cutover/compare.ts` signs in as the same users on both and replays a fixed list of **GET-only**
   requests: candidate scores, shortlists, pipeline views, role and requisition lists, the reports dashboards, and
   search. It diffs the JSON after normalising (ids sorted, timestamps dropped).
@@ -154,7 +156,7 @@ in runbook §3.
 ## G. Approvals
 
 1. ✅ Product owner (2026-12-10): a copy of the production DB for local testing, under §0's rules.
-2. ⏳ **Product owner, through the reviewer:** ports **9001** and **9000** (§0b). Nothing starts until then.
+2. ⏳ **Product owner, through the reviewer:** ports **9001** and **9002** (§0b; 9002 approved 2026-12-11). Nothing starts until then.
 3. ⏳ Product owner (the reviewer is asking): a fresh copy for the Mon 14 final rehearsal. The PO's §0.1 rule says the source is `gs://atsiq/backups/` only, not a dump from the cluster, so a streamed read-only `pg_dump` needs that rule changed explicitly.
 4. Not needed: anonymisation. The PO approved a real copy under §0's rules.
 

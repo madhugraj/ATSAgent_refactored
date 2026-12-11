@@ -284,7 +284,7 @@ src/lib/market.server.ts,offers,server,moved,packages/offers/src/server/market.s
 src/lib/master.functions.ts,web/server-fn,web,planned,apps/web/src/lib/master.functions.ts
 src/lib/matching.functions.ts,web/server-fn,web,planned,apps/web/src/lib/matching.functions.ts
 src/lib/matching.server.ts,matching,server,moved,packages/matching/src/server/matching.server.ts
-src/lib/meeting-ref.ts,std,shared,planned,apps/web/src/lib/meeting-ref.ts
+src/lib/meeting-ref.ts,std,shared,moved,packages/std/src/shared/meeting-ref.ts
 src/lib/meeting-transcripts.server.ts,integrations,server,planned,apps/web/src/lib/meeting-transcripts.server.ts
 src/lib/meetings-oauth.server.ts,integrations,server,planned,apps/web/src/lib/meetings-oauth.server.ts
 src/lib/meetings.functions.ts,web/server-fn,web,planned,apps/web/src/lib/meetings.functions.ts
@@ -408,7 +408,7 @@ src/lib/verification.functions.ts,web/server-fn,web,planned,apps/web/src/lib/ver
 src/lib/verification.server.ts,matching,server,moved,packages/matching/src/server/verification.server.ts
 src/lib/voice-observability.functions.ts,web/server-fn,web,planned,apps/web/src/lib/voice-observability.functions.ts
 src/lib/voice-quality.ts,voice,shared,planned,apps/web/src/lib/voice-quality.ts
-src/lib/vtt.ts,interviews,shared,planned,apps/web/src/lib/vtt.ts
+src/lib/vtt.ts,std,shared,moved,@ats/std/shared
 src/lib/weight-advice.ts,matching,shared,moved,packages/matching/src/shared/weight-advice.ts
 src/lib/work-email.ts,auth,shared,moved,packages/auth/src/shared/work-email.ts
 src/lib/work-mode.ts,requisitions,shared,moved,packages/requisitions/src/shared/work-mode.ts
