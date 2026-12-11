@@ -6,7 +6,7 @@
  * Output is counts and JSON paths only, never values (the DB copy holds
  * candidate PII; plan §0.4). Exit 1 if scores or shortlists differ.
  *
- *   LIVE_URL=http://localhost:9000  LIVE_FN_NAMES=<live>/.output/server/server-fn-names.json \
+ *   LIVE_URL=http://localhost:9002  LIVE_FN_NAMES=<live>/.output/server/server-fn-names.json \
  *   NEW_URL=http://localhost:9001   NEW_FN_NAMES=apps/web/.output/server/server-fn-names.json \
  *   CUTOVER_USERS='[{"email":"cutover-recruiter-a@example.test"}, …]' CUTOVER_PASSWORD=… \
  *   bun scripts/cutover/compare.ts [--sample 10]

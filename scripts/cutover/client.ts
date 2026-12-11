@@ -83,8 +83,9 @@ export class Session {
       let body: string | undefined;
       if (m === "GET" && payload) url += `?payload=${encodeURIComponent(payload)}`;
       if (m === "POST") {
+        // Always a body: an empty POST with a JSON content-type fails to parse server-side.
         headers["content-type"] = "application/json";
-        body = payload;
+        body = payload ?? JSON.stringify(await toJSONAsync({}, { plugins: defaultSerovalPlugins }));
       }
       return fetch(url, { method: m, headers, redirect: "manual", ...(body ? { body } : {}) });
     };
