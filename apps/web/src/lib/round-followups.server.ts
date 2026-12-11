@@ -212,8 +212,7 @@ export async function sweepUnconfirmedCandidates(
     title: string | null;
   }[];
   if (!rows.length) return 0;
-  const { enqueueEmail, formatInOrgTZ, getOrgEmailSettings } =
-    await import("@ats/comms/server");
+  const { enqueueEmail, formatInOrgTZ, getOrgEmailSettings } = await import("@ats/comms/server");
   const { deciders } = await import("./interview-reminders.server");
   const { env } = await import("../server/env");
   const site = env.PUBLIC_SITE_URL.replace(/\/$/, "");
