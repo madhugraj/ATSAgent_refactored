@@ -166,6 +166,33 @@ if (reqId) {
     reqId,
   );
   record("2 JD imported", !r.error && n > 0 ? "PASS" : "FAIL", r.error ?? `${n} JD rows`);
+  // 2b. The JD has its own approval chain; matching builds a profile only for an approved JD.
+  const jdRow = (
+    await db.unsafe(
+      `select id from job_descriptions where requisition_id = $1 order by created_at desc limit 1`,
+      [reqId],
+    )
+  )[0] as { id?: string } | undefined;
+  for (const role of ["department_head", "hr_head", "president_cbo"]) {
+    if (!jdRow?.id) break;
+    const st = String(
+      (
+        (await db.unsafe(`select status from job_descriptions where id = $1`, [jdRow.id]))[0] as {
+          status?: string;
+        }
+      )?.status ?? "",
+    );
+    if (st === "approved") break;
+    const a = await call(await as(role, "a"), "approveJobDescription", { id: jdRow.id });
+    record(`2b JD approval by ${role}`, a.error ? "FAIL" : "PASS", a.error ?? st);
+  }
+  const jdApproved = jdRow?.id
+    ? await count(
+        `select count(*)::int as n from job_descriptions where id = $1 and status = 'approved'`,
+        jdRow.id,
+      )
+    : 0;
+  record("2c JD approved in DB", jdApproved ? "PASS" : "FAIL", "");
 }
 
 // 3–4. CV intake and screening need AI (parse + score).
@@ -192,6 +219,16 @@ if (!AI) {
     email: "cutover-applicant@example.test",
   });
   record("3b careers apply (unauthenticated)", ap.error ? "FAIL" : "PASS", ap.error ?? "");
+  // Scoring drains on the cv-processing cron route (profile matching), not inline.
+  for (let i = 0; i < 3; i++)
+    await recruiter.http("/api/public/cv-processing", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${env("CRON_SECRET")}`,
+        "content-type": "application/json",
+      },
+      body: "{}",
+    });
   const scored = await count(
     `select count(*)::int as n from profile_match_scores where requisition_id = $1`,
     reqId,
@@ -280,6 +317,14 @@ if (applicationId) {
 
 // 7. Offer: create, then walk statuses with the approver roles.
 if (applicationId) {
+  // HR approval needs the candidate's expected CTC and notice period for this
+  // application: the recruiter records them from a call (the app's own path).
+  const comp = await call(recruiter, "recordCandidateCompensation", {
+    applicationId,
+    source: "recruiter",
+    details: { expectedCtc: 1500000, noticePeriodDays: 30 },
+  });
+  record("7 pay details recorded (recruiter)", comp.error ? "FAIL" : "PASS", comp.error ?? "");
   const o = await call<{ id?: string }>(recruiter, "createOffer", {
     applicationId,
     offeredCtc: "1",
