@@ -254,16 +254,8 @@ export async function peopleOnRound(orgId: string, interviewId: string): Promise
 /** Send the held candidate invite once the whole panel has accepted. */
 export async function releaseIfAgreed(orgId: string, interviewId: string): Promise<boolean> {
   const rows = await liveRows(orgId, { interviewId });
-<<<<<<< refactor
-  if (!panelAgreed(rows)) return false;
-  const { releaseHeldEmails } = await import("@ats/comms/server");
-||||||| 60c03b7
-  if (!panelAgreed(rows)) return false;
-  const { releaseHeldEmails } = await import("./email-outbox.server");
-=======
   if (!panelAgreed(rows, await peopleOnRound(orgId, interviewId))) return false;
-  const { releaseHeldEmails } = await import("./email-outbox.server");
->>>>>>> live 0d8455a
+  const { releaseHeldEmails } = await import("@ats/comms/server");
   return (await releaseHeldEmails(orgId, invitePrefix(interviewId))) > 0;
 }
 

@@ -7,6 +7,7 @@
  * import them directly are all wired. Registering twice is safe.
  */
 import { registerScreeningKitPort } from "@ats/kernel/server";
+import { registerPipelineDomainEvents } from "@ats/pipeline/server";
 import { registerAppAgentPort } from "./agent-port.server";
 import { markWired } from "./boot-wired";
 
@@ -25,6 +26,8 @@ export function wirePipelinePorts(): void {
     const { prepareScreeningKitForPairing } = await import("./lib/screening-kit.server");
     return prepareScreeningKitForPairing(input);
   });
+  // requisition.closed → close the role's open applications (live 0d8455a).
+  registerPipelineDomainEvents();
 }
 
 wirePipelinePorts();

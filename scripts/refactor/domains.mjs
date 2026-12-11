@@ -28,6 +28,13 @@
 export const EXPLICIT = {
   "src/lib/cv-intake.ts": "web/client", // map §4: client helper → web
   "src/lib/vtt.ts": "std", // runbook V7: pure parseVtt → @ats/std/shared
+  // Ruling 37 (sync 0d8455a, live dev/combined): one-pipeline splits on arrival
+  // (pipeline half + requisitions role-twins; the old path is a shim);
+  // round negotiation/follow-ups are interviews (app-side until that move).
+  "src/lib/one-pipeline.server.ts": "pipeline",
+  "src/lib/round-followups.server.ts": "interviews",
+  "src/lib/round-negotiation.server.ts": "interviews",
+  "src/lib/round-negotiation-drive.server.ts": "interviews",
 };
 
 export const RULES = [

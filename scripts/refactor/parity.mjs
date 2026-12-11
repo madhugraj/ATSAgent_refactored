@@ -3,13 +3,20 @@
 // new path, or appear on the written exclusion list
 // (docs/refactor/sync-exclusions.txt). Exits 1 on any gap.
 //
-// Usage: node parity.mjs <source-checkout> [--cutover]
+// Usage: node parity.mjs <source-repo> [--ref <ref>] [--cutover]
+//   Reads the source tree at --ref (default SOURCE_REF, ruling 38:
+//   origin/dev/combined), so a shared no-checkout clone works.
 //   --cutover (Phase 10 gate): also fails while any live infra/k8s manifest
-//   is still pending Helm conversion (ruling 27).
+//   is still pending Helm conversion (ruling 27), or while any live
+//   drizzle/pg-migrations file is missing from packages/db or differs from it
+//   (same name, same content hash; ruling 38).
 import { execSync } from "node:child_process";
 import fs from "node:fs";
+import { SOURCE_REF } from "./source-ref.mjs";
 
-const SRC = process.argv.slice(2).find((a) => !a.startsWith("--"));
+const SRC = process.argv
+  .slice(2)
+  .find((a, i, all) => !a.startsWith("--") && all[i - 1] !== "--ref");
 const CUTOVER = process.argv.includes("--cutover");
 if (!SRC) {
   console.error("usage: node parity.mjs <source-checkout-at-SOURCE_SHA>");
@@ -18,7 +25,13 @@ if (!SRC) {
 
 const git = (dir, cmd) =>
   execSync(`git -C ${dir} ${cmd}`, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-const sourceFiles = git(SRC, "ls-files").trim().split("\n").filter(Boolean);
+const refArg = process.argv.indexOf("--ref");
+const REF = refArg > 0 ? process.argv[refArg + 1] : SOURCE_REF;
+const SRC_SHA = git(SRC, `rev-parse ${REF}`).trim();
+const sourceFiles = git(SRC, `ls-tree -r --name-only ${SRC_SHA}`)
+  .trim()
+  .split("\n")
+  .filter(Boolean);
 const newFiles = new Set(git(process.cwd(), "ls-files").trim().split("\n").filter(Boolean));
 
 /**
@@ -85,6 +98,17 @@ const EXCLUDED_PROD_OBJECTS = {
   },
 };
 
+/** old_path -> new_path for every moved file (docs/refactor/inventory.csv). */
+const movedTo = new Map(
+  fs
+    .readFileSync(new URL("../../docs/refactor/inventory.csv", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .slice(1)
+    .map((l) => l.split(","))
+    .filter((r) => r[3] === "moved")
+    .map((r) => [r[0], r[4]]),
+);
 const missing = [];
 const reasons = new Set();
 const pendingHelm = [];
@@ -105,7 +129,25 @@ for (const f of sourceFiles) {
     continue;
   }
   const target = mapPath(f);
-  if (!target || !newFiles.has(target)) missing.push(`${f}  ->  ${target ?? "(dropped)"}`);
+  if (target && newFiles.has(target)) continue;
+  // Moved since bootstrap: the inventory (observed, kept fresh in CI) records
+  // the package path; migrations/drizzle live in packages/db.
+  const moved = movedTo.get(f) ?? (f.startsWith("drizzle/") ? `packages/db/${f}` : null);
+  if (moved && (newFiles.has(moved) || moved.startsWith("@ats/"))) continue;
+  // Phase 1–6 relocations outside src/: the extension app, and scripts tests/
+  // tools that moved into their package (packages/<pkg>/test|scripts), found
+  // by unique basename.
+  if (f.startsWith("extension/") && newFiles.has(`apps/${f}`)) continue;
+  if (f.startsWith("scripts/")) {
+    const base = f.slice("scripts/".length);
+    if (
+      [...newFiles].some(
+        (n) => /^packages\/[^/]+\/(test|scripts)\//.test(n) && n.endsWith(`/${base}`),
+      )
+    )
+      continue;
+  }
+  missing.push(`${f}  ->  ${moved ?? target ?? "(dropped)"}`);
 }
 
 const exclusionList = new URL("../../docs/refactor/sync-exclusions.txt", import.meta.url).pathname;
@@ -135,6 +177,45 @@ if (pending.length) {
 if (missing.length) {
   console.error("\nMISSING (in source, not on the exclusion list, absent at the new path):");
   for (const m of missing) console.error("  " + m);
+  process.exit(1);
+}
+// Ruling 38: every live migration must exist in packages/db with the same
+// content (git blob hash), so prod's schema history is carried exactly.
+const LIVE_MIG = "drizzle/pg-migrations/";
+const OUR_MIG = "packages/db/drizzle/pg-migrations/";
+const blobs = (dir, treeish, prefix) =>
+  new Map(
+    git(dir, `ls-tree -r ${treeish} -- ${prefix}`)
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => {
+        const [meta, file] = l.split("\t");
+        return [file.slice(prefix.length), meta.split(" ")[2]];
+      })
+      .filter(([f]) => f.endsWith(".sql")),
+  );
+const liveMig = blobs(SRC, SRC_SHA, LIVE_MIG);
+const ourMig = new Map(
+  [...blobs(process.cwd(), "HEAD", OUR_MIG).keys()].map((f) => [
+    f,
+    git(process.cwd(), `hash-object ${OUR_MIG}${f}`).trim(),
+  ]),
+);
+const migGaps = [];
+for (const [f, hash] of liveMig) {
+  if (!ourMig.has(f)) migGaps.push(`${f}: missing from ${OUR_MIG}`);
+  else if (ourMig.get(f) !== hash) migGaps.push(`${f}: content differs from live`);
+}
+console.log(
+  `migrations: ${liveMig.size} live at ${REF} (${SRC_SHA.slice(0, 7)}), ${migGaps.length} missing/different`,
+);
+if (migGaps.length) {
+  console.error("\nMIGRATIONS NOT CARRIED EXACTLY (ruling 38):");
+  for (const g of migGaps) console.error("  " + g);
+}
+if (CUTOVER && migGaps.length) {
+  console.error(`\ncut-over blocked: ${migGaps.length} live migration(s) missing or different`);
   process.exit(1);
 }
 const unacked = Object.entries(EXCLUDED_PROD_OBJECTS)

@@ -158,7 +158,7 @@ export async function createRequisitionCore(
   const { assertProfileAllowsRequisition } = await import("@ats/org/server");
   await assertProfileAllowsRequisition(actor.orgId);
   // One open role per title, department and location: a second hire raises the openings.
-  const { openRoleWithSameTitle } = await import("./one-pipeline.server");
+  const { openRoleWithSameTitle } = await import("./role-twins.server");
   const twin = opts.allowSameTitle
     ? null
     : await openRoleWithSameTitle(actor.orgId, f.title, f.departmentId ?? null, f.location ?? null);
@@ -356,7 +356,10 @@ export async function advanceRequisitionCore(
       "Someone else decided this requisition at the same moment — refresh to see where it is now.",
     );
 
-  // Closing a role takes its job-board postings down with it — best-effort,
+  // Closing a role takes its job-board postings down with it, and (live
+  // 0d8455a, one live pipeline) closes its open applications: @ats/pipeline's
+  // requisition.closed subscriber keeps everyone before an offer for later and
+  // cancels their waiting screening calls. Postings close best-effort,
   // announced through the kernel domain event (map §5): distribution's
   // subscriber (registered in boot.ts) fronts the same
   // closePostingsForRequisition this core used to call directly, and
@@ -365,29 +368,15 @@ export async function advanceRequisitionCore(
   if (input.status === "closed") {
     await emitDomainEvent({
       orgId: actor.orgId,
-<<<<<<< refactor
       type: "requisition.closed",
       payload: {
         requisitionId: input.id,
         actor: { memberEmail: actor.memberEmail, userId: actor.userId },
+        // Live 0d8455a: @ats/pipeline's subscriber closes the role's open
+        // applications, labelling an agent-driven close "(via agent)".
+        via: actor.via ?? null,
       },
     });
-||||||| 60c03b7
-      actor: { memberEmail: actor.memberEmail, userId: actor.userId },
-      requisitionId: input.id,
-    }).catch(() => undefined);
-=======
-      actor: { memberEmail: actor.memberEmail, userId: actor.userId },
-      requisitionId: input.id,
-    }).catch(() => undefined);
-    // …and its open applications: no one waits on, or is contacted for, a closed role.
-    const { closeApplicationsForRole } = await import("./pipeline.server");
-    await closeApplicationsForRole(
-      actor.orgId,
-      input.id,
-      actor.via ? `${actor.memberEmail} (via agent)` : actor.memberEmail,
-    );
->>>>>>> live 0d8455a
   }
 
   await emitAgentEvent({

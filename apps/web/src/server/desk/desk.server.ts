@@ -341,53 +341,6 @@ export function describeNeed(s: DeskSlots): string {
 /** "1 candidate", "3 candidates". */
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-<<<<<<< refactor
-||||||| 60c03b7
-export async function postMessage(
-  conv: { id: string; orgId: string },
-  m: { role: "user" | "desk" | "agent"; body: string; agentType?: string | null; card?: DeskCard },
-): Promise<void> {
-  await db.insert(hiringMessages).values({
-    conversationId: conv.id,
-    orgId: conv.orgId,
-    role: m.role,
-    agentType: m.agentType ?? null,
-    body: clipText(m.body, MESSAGE_MAX),
-    card: (m.card ?? null) as never,
-  });
-  await db
-    .update(hiringConversations)
-    .set({ updatedAt: new Date() })
-    .where(eq(hiringConversations.id, conv.id));
-}
-
-=======
-export async function postMessage(
-  conv: { id: string; orgId: string },
-  m: {
-    role: "user" | "desk" | "agent";
-    body: string;
-    agentType?: string | null;
-    card?: DeskCard;
-    /** The candidate the message is about; omit for the requisition as a whole. */
-    applicationId?: string | null;
-  },
-): Promise<void> {
-  await db.insert(hiringMessages).values({
-    conversationId: conv.id,
-    orgId: conv.orgId,
-    role: m.role,
-    agentType: m.agentType ?? null,
-    body: clipText(m.body, MESSAGE_MAX),
-    card: (m.card ?? null) as never,
-    applicationId: m.applicationId ?? null,
-  });
-  await db
-    .update(hiringConversations)
-    .set({ updatedAt: new Date() })
-    .where(eq(hiringConversations.id, conv.id));
-}
-
 /**
  * The first of these ids that is an application in this organisation: which
  * candidate a run result or request is about (null = the whole requisition).
@@ -406,7 +359,6 @@ export async function candidateOf(
   return want.find((id) => ok.has(id)) ?? null;
 }
 
->>>>>>> live 0d8455a
 /** Refusal for desk actions that would start work inside a workflow's thread. */
 export const WORKFLOW_THREAD_MESSAGE =
   "This role runs in its workflow — use Retry or Skip on the workflow step.";

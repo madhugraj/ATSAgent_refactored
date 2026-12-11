@@ -19,7 +19,14 @@ export const MESSAGE_MAX = 12_000;
 
 export async function postMessage(
   conv: { id: string; orgId: string },
-  m: { role: "user" | "desk" | "agent"; body: string; agentType?: string | null; card?: DeskCard },
+  m: {
+    role: "user" | "desk" | "agent";
+    body: string;
+    agentType?: string | null;
+    card?: DeskCard;
+    /** The candidate the message is about; omit for the requisition as a whole (live 0d8455a). */
+    applicationId?: string | null;
+  },
 ): Promise<void> {
   await db.insert(hiringMessages).values({
     conversationId: conv.id,
@@ -28,6 +35,7 @@ export async function postMessage(
     agentType: m.agentType ?? null,
     body: clipText(m.body, MESSAGE_MAX),
     card: (m.card ?? null) as never,
+    applicationId: m.applicationId ?? null,
   });
   await db
     .update(hiringConversations)

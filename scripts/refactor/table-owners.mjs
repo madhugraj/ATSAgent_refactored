@@ -68,6 +68,7 @@ const OWNERS = {
     "candidate_verifications",
   ],
   interviews: [
+    "round_negotiations", // ruling 37 (sync 0d8455a)
     "interviews",
     "interview_slot_offers",
     "round_substitutes",

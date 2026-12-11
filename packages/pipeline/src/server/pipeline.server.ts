@@ -4,14 +4,8 @@
  * check, attaching talent-pool candidates, and candidate notes. Every core
  * predicates on the organisation and applies the same role rules as the UI.
  */
-<<<<<<< refactor
 import { sourceLabel } from "@ats/std/shared";
-||||||| 60c03b7
-import { sourceLabel } from "./job-channels";
-=======
-import { sourceLabel } from "./job-channels";
 import { CLOSE_WITH_ROLE, ROLE_CLOSED_REASON } from "./one-pipeline.server";
->>>>>>> live 0d8455a
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { db } from "@ats/db/server";
@@ -326,7 +320,6 @@ export function assertReusable(
 
 export async function addApplicationsCore(
   actor: LifecycleActor,
-<<<<<<< refactor
   input: {
     requisitionId: string;
     candidateIds: string[];
@@ -335,20 +328,15 @@ export async function addApplicationsCore(
     skipReusable?: boolean;
     /** Entry stage instead of the DB default "applied" (§8: createCandidate parity — sourced only; phase-5 review P3). */
     entryStage?: "applied" | "sourced";
+    /** Added by an agent: candidates active in another open role are skipped (live 0d8455a). */
+    byAgent?: boolean;
   },
-): Promise<{ added: number; alreadyInPipeline?: string[] }> {
-||||||| 60c03b7
-  input: { requisitionId: string; candidateIds: string[]; source: string },
-): Promise<{ added: number; alreadyInPipeline?: string[] }> {
-=======
-  input: { requisitionId: string; candidateIds: string[]; source: string; byAgent?: boolean },
 ): Promise<{
   added: number;
   alreadyInPipeline?: string[];
   /** In another open role's interviews or offer: agents skip them, people are told. */
   activeElsewhere?: { name: string; code: string; title: string; stage: string }[];
 }> {
->>>>>>> live 0d8455a
   const [requisition] = await db
     .select({ id: requisitions.id })
     .from(requisitions)
@@ -367,12 +355,7 @@ export async function addApplicationsCore(
   if (owned.length !== new Set(input.candidateIds).size) {
     throw new Error("Some candidates are not in this organisation's talent pool.");
   }
-<<<<<<< refactor
   if (!input.skipReusable) assertReusable(owned);
-||||||| 60c03b7
-  assertReusable(owned);
-=======
-  assertReusable(owned);
   // One live pipeline per candidate: someone interviewing or holding an offer in
   // another open role is not added by an agent; a person may, and is told where.
   const { activeElsewhere } = await import("./one-pipeline.server");
@@ -384,7 +367,6 @@ export async function addApplicationsCore(
     ? input.candidateIds.filter((id) => !busy.has(id))
     : input.candidateIds;
   if (!toAdd.length) return { added: 0, ...(busyList.length ? { activeElsewhere: busyList } : {}) };
->>>>>>> live 0d8455a
   // Someone already in the role (another agent or a person added them) is not an
   // error: skipped, and reported back by name.
   const inserted = await db
