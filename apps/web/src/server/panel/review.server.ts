@@ -357,7 +357,7 @@ export async function performReviewGate(
     if (a.held) {
       reviewDecision = "go_with_panel";
       const { progressOf } = await import("@/lib/interview-plan.server");
-      const { progressionFor } = await import("@/lib/interviews.functions");
+      const { progressionFor } = await import("@/lib/interviews-core.server");
       const progress = await progressOf(orgId, a.applicationId);
       const target = progressionFor(
         a.level,

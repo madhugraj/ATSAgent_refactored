@@ -408,7 +408,7 @@ export function registerPhase3Tools(): void {
         meetingLink = meeting.joinUrl;
       }
 
-      const { scheduleInterviewCore } = await import("@/lib/interviews.functions");
+      const { scheduleInterviewCore } = await import("@/lib/interviews-core.server");
       const r = await scheduleInterviewCore(
         { orgId: ctx.orgId, actor: await actorLabel(ctx) },
         {

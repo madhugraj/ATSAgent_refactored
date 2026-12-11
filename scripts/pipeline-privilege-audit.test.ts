@@ -16,7 +16,8 @@ const ALLOWED = [
   "apps/web/src/lib/autoscore.server.ts", // stage-writers §3
   "apps/web/src/lib/matching.functions.ts", // §4 (matching/screening cores)
   "apps/web/src/lib/screening.server.ts", // §4
-  "apps/web/src/lib/interviews.functions.ts", // §5
+  "apps/web/src/lib/interviews.functions.ts", // §5 (endpoints)
+  "apps/web/src/lib/interviews-core.server.ts", // §5 (cores, G4)
 ];
 
 function sourceFiles(dir: string): string[] {
