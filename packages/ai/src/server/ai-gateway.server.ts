@@ -1998,7 +1998,7 @@ export async function aiJson<T>(
 ): Promise<AiJsonResult<T>> {
   // Stub first: before capture (no training row) and before any org key or fallback.
   if (AI_STUB) {
-    const f = stubFixture<T>(opts.schema);
+    const f = stubFixture<T>(opts.schema, opts.feature);
     await stubLedger(opts.feature, opts.orgId, f.ok);
     return f.ok
       ? {

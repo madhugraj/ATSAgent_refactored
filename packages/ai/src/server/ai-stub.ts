@@ -139,11 +139,62 @@ function fromJsonSchema(s: JsonSchema | undefined, depth = 0): unknown {
 type SchemaLike<T> = { safeParse: (v: unknown) => { success: boolean; data?: T } };
 
 /**
+ * Happy-path answers per feature slug (AI_FEATURES), merged over the
+ * schema-built fixture so §C walks the flow a real model would take: the JD
+ * import sees a JD, the CV parse finds a synthetic candidate, scoring returns
+ * a mid-range score. Synthetic values only (@example.test, no real data).
+ * Still validated by the caller's schema; a feature without an entry gets the
+ * plain schema-built fixture.
+ */
+export const STUB_FEATURE_FIXTURES: Readonly<Record<string, Record<string, unknown>>> = {
+  jd_import: {
+    is_job_description: true,
+    not_job_description_reason: "",
+    detected_title: "Senior Backend Engineer",
+  },
+  jd_duplicate_check: { duplicate: false, is_duplicate: false },
+  resume_parse: {
+    full_name: "Cutover Stub Candidate",
+    email: "cutover-stub-candidate@example.test",
+    phone: null,
+    location: "Bengaluru",
+    experience_years: 6,
+    education: "B.Tech Computer Science",
+    skills: ["TypeScript", "PostgreSQL", "Kubernetes"],
+    current_employer: "Example Corp",
+    suspected_prompt_injection: false,
+  },
+  candidate_score: {
+    skills_score: 70,
+    education_score: 70,
+    matched_skills: ["TypeScript", "PostgreSQL"],
+    missing_skills: [],
+    rationale: "AI stub: fixed mid-range score (proves the flow, not the score).",
+  },
+  match_score: {
+    skills_score: 70,
+    education_score: 70,
+    matched_skills: ["TypeScript", "PostgreSQL"],
+    missing_skills: [],
+    rationale: "AI stub: fixed mid-range score (proves the flow, not the score).",
+  },
+};
+
+function overlay(base: unknown, over: Record<string, unknown> | undefined): unknown {
+  if (!over || !base || typeof base !== "object" || Array.isArray(base)) return base;
+  const out: Record<string, unknown> = { ...(base as Record<string, unknown>) };
+  // Only keys the schema knows: an override never adds fields the caller didn't ask for.
+  for (const [k, v] of Object.entries(over)) if (k in out) out[k] = v;
+  return out;
+}
+
+/**
  * A fixture for the caller's schema, returned only if the schema itself
  * accepts it (condition d). No schema → an empty object.
  */
 export function stubFixture<T>(
   schema: SchemaLike<T> | undefined,
+  feature?: string,
 ): { ok: true; data: T } | { ok: false } {
   if (!schema) return { ok: true, data: {} as T };
   let json: JsonSchema | undefined;
@@ -152,8 +203,11 @@ export function stubFixture<T>(
   } catch {
     json = undefined;
   }
-  const candidate = fromJsonSchema(json);
-  const check = schema.safeParse(candidate);
+  const base = fromJsonSchema(json);
+  const planned = overlay(base, feature ? STUB_FEATURE_FIXTURES[feature] : undefined);
+  // The feature's happy path first; if the schema rejects it, the plain fixture.
+  let check = schema.safeParse(planned);
+  if (!check.success && planned !== base) check = schema.safeParse(base);
   return check.success ? { ok: true, data: check.data as T } : { ok: false };
 }
 

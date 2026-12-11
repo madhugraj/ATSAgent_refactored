@@ -32,3 +32,8 @@ describe("AI stub fixtures pass each shared feature schema", () => {
       if (f.ok) expect(schema.safeParse(f.data).success).toBe(true);
     });
 });
+
+test("scoring under the stub is a mid-range happy path", () => {
+  const f = stubFixture(schemas["ScoreAiSchema"] as never, "candidate_score");
+  expect(f.ok && (f.data as { skills_score: number }).skills_score).toBe(70);
+});

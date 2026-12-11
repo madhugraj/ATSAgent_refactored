@@ -4,7 +4,13 @@
  */
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
-import { resolveAiStub, STUB_ACK, STUB_FORBIDDEN_KEYS, stubFixture } from "../src/server/ai-stub";
+import {
+  resolveAiStub,
+  STUB_ACK,
+  STUB_FEATURE_FIXTURES,
+  STUB_FORBIDDEN_KEYS,
+  stubFixture,
+} from "../src/server/ai-stub";
 
 const ON = {
   AI_STUB: "1",
@@ -73,5 +79,32 @@ describe("AI stub: fixtures pass the caller's schema (d)", () => {
   test("a schema no fixture can satisfy is refused, not faked", () => {
     const Impossible = z.object({ a: z.string() }).refine(() => false);
     expect(stubFixture(Impossible).ok).toBe(false);
+  });
+});
+
+describe("AI stub: per-feature happy-path fixtures", () => {
+  test("jd_import says it is a JD (the import flow proceeds)", () => {
+    // Same shape as ImportedJdSchema (apps/web/src/lib/matching.functions.ts).
+    const ImportedJd = z.object({
+      is_job_description: z.boolean().catch(false),
+      not_job_description_reason: z.string().catch(""),
+      detected_title: z.string().catch(""),
+    });
+    const f = stubFixture(ImportedJd, "jd_import");
+    expect(f.ok && f.data.is_job_description).toBe(true);
+    expect(f.ok && f.data.detected_title.length > 0).toBe(true);
+  });
+  test("an override never adds keys the schema does not have", () => {
+    const f = stubFixture(z.object({ full_name: z.string() }).strict(), "resume_parse");
+    expect(f.ok && Object.keys(f.data)).toEqual(["full_name"]);
+  });
+  test("a happy path the schema rejects falls back to the plain fixture", () => {
+    const f = stubFixture(z.object({ is_job_description: z.literal(false) }), "jd_import");
+    expect(f.ok && f.data.is_job_description).toBe(false);
+  });
+  test("synthetic data only: every override email is a reserved test domain", () => {
+    const json = JSON.stringify(STUB_FEATURE_FIXTURES);
+    for (const m of json.matchAll(/[\w.+-]+@([\w.-]+)/g))
+      expect(m[1]!.endsWith(".test")).toBe(true);
   });
 });
