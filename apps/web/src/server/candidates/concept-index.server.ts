@@ -534,7 +534,7 @@ export async function conceptsFor(orgId: string, candidateIds: string[]) {
  */
 export async function refreshMeaning(
   orgId: string,
-  opts: { conceptsChanged?: boolean; settled?: boolean; due?: Date | null } = {},
+  opts: Parameters<typeof refreshMeaningLinks>[1] = {},
 ) {
   const r = await refreshMeaningLinks(orgId, opts);
   if (!r.ok) return { ok: false as const, concepts: r.concepts, terms: r.terms };

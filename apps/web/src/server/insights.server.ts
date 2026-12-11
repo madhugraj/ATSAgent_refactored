@@ -184,8 +184,14 @@ export async function orgsWithRelinkDue(): Promise<string[]> {
 /** Embed, relink and rebuild for one organisation, keeping relink_due_at. */
 async function refreshMeaningOnce(orgId: string, conceptsChanged: boolean, settled: boolean) {
   const { refreshMeaning } = await import("./candidates/concept-index.server");
-  const r = await refreshMeaning(orgId, { conceptsChanged, settled, due: await relinkDue(orgId) });
-  if (r.ok && r.relinkDue !== undefined) await setRelinkDue(orgId, r.relinkDue);
+  const r = await refreshMeaning(orgId, {
+    conceptsChanged,
+    settled,
+    due: await relinkDue(orgId),
+    noteDue: (due) => setRelinkDue(orgId, due),
+  });
+  // full relink done (after the index rebuild, as live): clear what was owed
+  if (r.ok && r.relinkDue === null) await setRelinkDue(orgId, null);
   return r;
 }
 

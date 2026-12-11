@@ -178,12 +178,19 @@ export type MeaningScope = "all" | "none" | "new" | "deferred" | "new, full reli
  * put off ("deferred" / "new, full relink put off"); only the new terms are
  * linked. When it fell due is kept by the caller (org_insight_builds.relink_due_at
  * is analytics' table, so knowledge only reads `due` and returns `relinkDue`):
- * null = clear it, a Date = note it (keeping the first), undefined = leave it.
+ * relinkDue null = clear it (after the full relink); a put-off one is noted via
+ * opts.noteDue before the new terms are linked, in live's order.
  * It runs once when the queues are empty, or after two hours.
  */
 export async function refreshMeaningLinks(
   orgId: string,
-  opts: { conceptsChanged?: boolean; settled?: boolean; due?: Date | null } = {},
+  opts: {
+    conceptsChanged?: boolean;
+    settled?: boolean;
+    due?: Date | null;
+    /** Called with when the put-off relink fell due, before the new terms are linked (as live). */
+    noteDue?: (due: Date) => Promise<void>;
+  } = {},
 ): Promise<
   | { ok: false; concepts: number; terms: number }
   | {
@@ -214,7 +221,7 @@ export async function refreshMeaningLinks(
       relinkDue: null,
     };
   }
-  const relinkDue = changed ? due : undefined;
+  if (changed && due) await opts.noteDue?.(due);
   if (!t.keys.length)
     return {
       ok: true,
@@ -223,7 +230,6 @@ export async function refreshMeaningLinks(
       links: 0,
       scope: changed ? "deferred" : "none",
       termKeys: [],
-      relinkDue,
     };
   const { links } = await linkTerms(orgId, t.keys);
   return {
@@ -233,6 +239,5 @@ export async function refreshMeaningLinks(
     links,
     scope: changed ? "new, full relink put off" : "new",
     termKeys: t.keys,
-    relinkDue,
   };
 }
