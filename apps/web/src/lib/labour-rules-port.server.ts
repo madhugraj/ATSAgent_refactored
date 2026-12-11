@@ -8,8 +8,22 @@
  * the old dynamic import did. Moves to @ats/offers in Phase 6.
  */
 import { registerLabourRulesPort } from "@ats/kernel/server";
+import { markWired } from "../boot-wired";
 
-registerLabourRulesPort(async (orgId) => {
-  const { approvedRuleLines } = await import("@ats/offers/server");
-  return approvedRuleLines(orgId);
-});
+let wired = false;
+/**
+ * Explicit registration (called by boot.ts / the voice worker): a called named
+ * import cannot be tree-shaken from the production build, unlike a bare
+ * side-effect import. Idempotent; also runs at load for direct importers (tests).
+ */
+export function wireLabourRulesPort(): void {
+  if (wired) return;
+  wired = true;
+  markWired("labour-rules-port");
+  registerLabourRulesPort(async (orgId) => {
+    const { approvedRuleLines } = await import("@ats/offers/server");
+    return approvedRuleLines(orgId);
+  });
+}
+
+wireLabourRulesPort();
