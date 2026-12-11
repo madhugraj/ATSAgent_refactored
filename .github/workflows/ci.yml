@@ -168,6 +168,12 @@ jobs:
           grep -q "helm.sh/resource-policy: keep" /tmp/render-values-prod.yaml || { echo "::error::MinIO PVC is not resource-policy: keep"; exit 1; }
           ! $HELM template ats-agent $C -f $C/values-prod.yaml --set image.tag=ci00000 >/dev/null 2>&1 \
             || { echo "::error::chart renders without bootProof.imageDigest"; exit 1; }
+          # AI stub (local cut-over rig only): no render may carry it, and setting it must fail.
+          ! grep -q "AI_STUB" /tmp/render-values.yaml /tmp/render-values-prod.yaml || { echo "::error::a render carries AI_STUB"; exit 1; }
+          for k in AI_STUB AI_STUB_ACK ai_stub; do
+            ! $HELM template ats-agent $C -f $C/values-prod.yaml --set image.tag=ci00000 --set bootProof.imageDigest=$D \
+              --set env.plain.$k=1 >/dev/null 2>&1 || { echo "::error::chart renders with env.plain.$k"; exit 1; }
+          done
 
       # The prod image copies only .output — no node_modules — so the worker
       # bundles must boot on their own (phase-2 review B1). Copy them into
