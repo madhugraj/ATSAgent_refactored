@@ -11,10 +11,12 @@
  *
  * This module is imported for side effects only (server.ts: `import "./boot"`),
  * and the app's package.json marks everything else `"sideEffects": false` —
- * so "./src/boot.ts" is listed in that `sideEffects` array. Remove it from the
- * array and rolldown tree-shakes every registration below out of the
- * production build (silently: dev still works). scripts/worker-boot-smoke.sh
- * fails when this file's registrations are missing from the built bundle.
+ * so "./src/boot.ts" is listed in that `sideEffects` array. Every app-side
+ * port/effect module is imported BY NAME and its wire*() function CALLED
+ * below: a bare `import "./x"` of a sideEffects:false module is tree-shaken
+ * out of the production build (that silently dropped six registrations).
+ * scripts/boot-built.test.ts asserts the registrations against the BUILT
+ * bundle, not the source.
  */
 import { onAgentEvent, onSubjectsDeleted } from "@ats/kernel/server";
 import { log, setAgentAlertMailer, setSloNotifier } from "@ats/observability/server";
@@ -23,21 +25,21 @@ import { platformAdmins } from "@db/schema";
 import { registerDistributionDomainEvents } from "@ats/distribution/server";
 import { registerDeskThreadEffects } from "@ats/desk-core/server";
 import { registerAppAgentPort } from "./agent-port.server";
-import "./server/candidates/identity-effects.server";
-import "./pipeline-ports.server";
+import { wireCandidateIdentityEffects } from "./server/candidates/identity-effects.server";
+import { wirePipelinePorts } from "./pipeline-ports.server";
 // Hiring-desk roles for the pipeline (kernel port, map §11 ruling 12); the
 // module registers at load.
-import "./lib/desk-roles.server";
+import { wireDeskRolesPort } from "./lib/desk-roles.server";
 // Approved labour rules for @ats/org's organisation context (V3).
-import "./lib/labour-rules-port.server";
+import { wireLabourRulesPort } from "./lib/labour-rules-port.server";
 // Production phone-screen grader prompt for @ats/ai's model safety check (V4).
-import "./lib/screening-prompt-port.server";
+import { wireScreeningPromptPort } from "./lib/screening-prompt-port.server";
 // @ats/matching: claim-verification port, candidate.captured handler, 9b shadow hook.
-import "./matching-ports.server";
+import { wireMatchingPorts } from "./matching-ports.server";
 // @ats/std: the 9b parser shadow hook.
-import "./std-ports.server";
+import { wireStdPorts } from "./std-ports.server";
 // Voice's implementations of the ports interviews calls (scheduling call).
-import "./server/voice/voice-ports.server";
+import { wireVoicePorts } from "./server/voice/voice-ports.server";
 import { afterSubjectsDeleted, cancelRun } from "./server/agents/runtime.server";
 
 // Load-once assertion for the platform packages (map §5 rule 10): importing
@@ -53,6 +55,7 @@ import { localInboxHandler } from "./lib/local-inbox.server";
 import { emailTransportConfigured, sendTemplateEmail } from "@ats/comms/server";
 import { db } from "./server/db";
 import { kickAgents } from "./server/agents/orchestrator.server";
+import { wiredNames } from "./boot-wired";
 
 // An inserted agent event drains this org's pending events and advances its
 // runs right away (the orchestrator's inline kick). kickAgents keeps its own
@@ -134,3 +137,17 @@ registerDistributionDomainEvents();
 // candidates, so later subscribers (training-data capture) can cascade the
 // erasure into their own records without re-querying the gone rows.
 onSubjectsDeleted((orgId) => afterSubjectsDeleted(orgId));
+
+// App-side kernel ports and effects, called explicitly (see header).
+wireCandidateIdentityEffects();
+wirePipelinePorts();
+wireDeskRolesPort();
+wireLabourRulesPort();
+wireScreeningPromptPort();
+wireMatchingPorts();
+wireStdPorts();
+wireVoicePorts();
+
+// One startup line naming every wired port; worker-boot-smoke.sh checks it in
+// the built bundle.
+console.info(`boot.wired ${wiredNames().join(",")}`);

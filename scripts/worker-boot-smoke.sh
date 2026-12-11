@@ -14,6 +14,25 @@
 #    exactly once per bundle — a second copy would throw at boot (false split).
 set -u
 fail=0
+LOGS=$(mktemp -d)
+
+# Every app-side kernel port/effect must have RUN in the built bundle: boot.ts
+# and the voice worker print "boot.wired <names>" (apps/web/src/boot-wired.ts).
+# A bare `import "./x"` of a sideEffects:false module is tree-shaken out of the
+# production build while dev and source tests stay green.
+expect_wired() { # name, wanted names...
+  local name=$1; shift
+  local line
+  line=$(grep -o "boot.wired [a-z,-]*" "$LOGS/$name.log" | head -1)
+  for w in "$@"; do
+    case ",${line#boot.wired }," in
+      *",$w,"*) ;;
+      *) echo "::error::$name built bundle did not wire '$w' (got: ${line:-no boot.wired line})"; fail=1 ;;
+    esac
+  done
+  [ $fail = 0 ] && echo "ok: $name wired $*"
+}
+WIRED_COMMON="candidate-identity-effects pipeline-ports desk-roles-port labour-rules-port matching-ports parse-shadow-hook scheduling-call-port"
 rand() { head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 
 # exactly-once grep: pattern must occur N times in file (or dir tree)
@@ -43,12 +62,14 @@ boot() { # name, output-dir, expected line, env...
   else
     echo "$name boots without node_modules"
   fi
+  cp "$log" "$LOGS/$name.log"
   rm -rf "$dir"
 }
 
 boot voice-worker apps/web/.output/voice-worker "voice_worker.started" \
   DATABASE_URL=postgres://127.0.0.1:1/none SESSION_SECRET="$(rand)" \
   SIP_SERVER=127.0.0.1 SIP_PORT=5060 SIP_USER=smoke SIP_PASSWORD="$(rand)" SIP_DOMAIN=smoke.invalid
+expect_wired voice-worker $WIRED_COMMON
 boot parser-worker apps/web/.output/parser-worker "parser worker listening" PARSER_TOKEN="$(rand)" PORT=0
 
 # Web: boot.ts compiled in + one load-once guard per platform package, then boot.
@@ -61,5 +82,7 @@ else
   done
   boot web-server apps/web/.output/server "Listening on" \
     DATABASE_URL=postgres://127.0.0.1:1/none SESSION_SECRET="$(rand)" PORT=0
+  expect_wired web-server $WIRED_COMMON screening-grade-prompt-port
 fi
+rm -rf "$LOGS"
 exit $fail

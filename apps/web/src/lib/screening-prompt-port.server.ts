@@ -6,11 +6,25 @@
  * call, exactly as the old dynamic import did.
  */
 import { registerScreeningGradePromptPort } from "@ats/ai/server";
+import { markWired } from "../boot-wired";
 
-registerScreeningGradePromptPort(async (input) => {
-  const { gradeScreeningPrompt } = await import("@ats/matching/server");
-  return gradeScreeningPrompt({
-    ...input,
-    questions: input.questions as Parameters<typeof gradeScreeningPrompt>[0]["questions"],
+let wired = false;
+/**
+ * Explicit registration (called by boot.ts / the voice worker): a called named
+ * import cannot be tree-shaken from the production build, unlike a bare
+ * side-effect import. Idempotent; also runs at load for direct importers (tests).
+ */
+export function wireScreeningPromptPort(): void {
+  if (wired) return;
+  wired = true;
+  markWired("screening-grade-prompt-port");
+  registerScreeningGradePromptPort(async (input) => {
+    const { gradeScreeningPrompt } = await import("@ats/matching/server");
+    return gradeScreeningPrompt({
+      ...input,
+      questions: input.questions as Parameters<typeof gradeScreeningPrompt>[0]["questions"],
+    });
   });
-});
+}
+
+wireScreeningPromptPort();
