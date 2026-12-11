@@ -84,6 +84,20 @@ scripts/deploy-helm.sh --sha <refactor SHA>     # default dry run: guards, diges
 Read the diff. Expected changes: the image (tag and digest), the hook objects, and the objects in §5 that are
 about to be adopted. Anything else means **stop** and explain it.
 
+**Gate: the database is not ahead of the image (read-only).** Production must never run an image that does not
+ship every migration production has applied (a prod schema the code does not know). From a checkout of the refactor
+SHA, on the **standby** pod (read-only; no port-forward, nothing written):
+
+```bash
+kubectl -n ats-agent-prod exec ats-agent-db-1 -- psql -At -d scouts -c 'select name from pg_migrations' \
+  | node packages/db/scripts/migration-guard.mjs     # exit 2 + the names = STOP: sync them in first
+```
+
+The only names allowed without a matching file are the three renumbered ones (`RENUMBERED` in
+`migration-guard.mjs`: 0046/0052 org_agreements, 0068/0070 panel_directory, 0094/0095 candidate_identity), and only
+while their replacement ships. The migrate Job (`migrate-pg.mjs`) runs the same check first and refuses to apply
+anything if it fails; `migrate-pg.mjs --check` is its read-only form.
+
 ## 5. Adoption (🔒 PO: this is a production change, done only now)
 
 Follow `prod-catch-up.md` §0b exactly. In short:

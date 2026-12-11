@@ -13,6 +13,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { registerDeskRolesPort } from "@ats/kernel/server";
 import { hiringConversations } from "@db/schema";
 import { db } from "../server/db";
+import { markWired } from "../boot-wired";
 
 export async function deskRequisitions(
   orgId: string,
@@ -33,4 +34,17 @@ export async function deskRequisitions(
   return new Set(rows.map((r) => r.id).filter((x): x is string => Boolean(x)));
 }
 
-registerDeskRolesPort(deskRequisitions);
+let wired = false;
+/**
+ * Explicit registration (called by boot.ts / the voice worker): a called named
+ * import cannot be tree-shaken from the production build, unlike a bare
+ * side-effect import. Idempotent; also runs at load for direct importers (tests).
+ */
+export function wireDeskRolesPort(): void {
+  if (wired) return;
+  wired = true;
+  markWired("desk-roles-port");
+  registerDeskRolesPort(deskRequisitions);
+}
+
+wireDeskRolesPort();
