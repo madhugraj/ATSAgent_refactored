@@ -17,6 +17,13 @@
  * out of the production build (that silently dropped six registrations).
  * scripts/boot-built.test.ts asserts the registrations against the BUILT
  * bundle, not the source.
+ *
+ * Load timing: the production server (nitro) loads server.ts, and with it this
+ * file, on the FIRST HTTP request, not at process start. That is safe because
+ * the web process does no work before a request: cron jobs and the agent
+ * scheduler arrive as HTTP requests (/api/public/*-tick), and the SLI flusher
+ * starts inside the request handler (ensureSliFlusher). Never add module-scope
+ * timers or startup jobs to the web entry; they would run unwired.
  */
 import { onAgentEvent, onSubjectsDeleted } from "@ats/kernel/server";
 import { log, setAgentAlertMailer, setSloNotifier } from "@ats/observability/server";

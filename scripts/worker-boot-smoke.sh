@@ -13,6 +13,12 @@
 #  - the kernel/ai/observability load-once guards (map §5 rule 10) must exist
 #    exactly once per bundle — a second copy would throw at boot (false split).
 set -u
+# CI only: this boots the bundles and listens on ports (parser PORT=0, web on
+# a fixed CI port). Developer machines keep strict port rules, so refuse.
+if [ "${CI:-}" != "true" ]; then
+  echo "worker-boot-smoke.sh runs in CI only (CI=true); it starts listeners. Skipped locally." >&2
+  exit 2
+fi
 fail=0
 LOGS=$(mktemp -d)
 
