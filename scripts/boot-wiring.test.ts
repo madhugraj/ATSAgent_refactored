@@ -271,7 +271,7 @@ test("boot registers @ats/pipeline's ports; an unregistered port fails safe", as
   // whose implementation registers the built-in agents first.
   expect(typeof agentPort()?.enqueue).toBe("function");
   const lp = await Bun.file(
-    joinPath(import.meta.dir, "../apps/web/src/lib/labour-policy.server.ts"),
+    joinPath(import.meta.dir, "../packages/offers/src/server/labour-policy.server.ts"),
   ).text();
   expect(lp).not.toContain("server/agents/runtime.server");
   expect(lp).not.toContain("ensureAgentsRegistered");
