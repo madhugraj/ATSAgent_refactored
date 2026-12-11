@@ -9,7 +9,8 @@
 //   --cutover (Phase 10 gate): also fails while any live infra/k8s manifest
 //   is still pending Helm conversion (ruling 27), or while any live
 //   drizzle/pg-migrations file is missing from packages/db or differs from it
-//   (same name, same content hash; ruling 38).
+//   (same name, same content hash; ruling 38), or while live's branch tip
+//   (ls-remote) differs from docs/refactor/SOURCE_SHA (the freeze check).
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import { SOURCE_REF } from "./source-ref.mjs";
@@ -217,6 +218,29 @@ if (migGaps.length) {
 if (CUTOVER && migGaps.length) {
   console.error(`\ncut-over blocked: ${migGaps.length} live migration(s) missing or different`);
   process.exit(1);
+}
+// Freeze check (product owner, 2026-12-11): live dev/combined is frozen until
+// cut-over at docs/refactor/SOURCE_SHA. --cutover asks the live remote for the
+// branch tip (ls-remote, so a stale clone cannot hide a change) and fails if
+// it moved.
+const SOURCE_SHA = fs
+  .readFileSync(new URL("../../docs/refactor/SOURCE_SHA", import.meta.url), "utf8")
+  .trim();
+if (CUTOVER) {
+  const branch = REF.replace(/^origin\//, "");
+  let tip = "";
+  try {
+    tip = git(SRC, `ls-remote origin refs/heads/${branch}`).trim().split(/\s+/)[0] ?? "";
+  } catch {
+    tip = "";
+  }
+  if (tip !== SOURCE_SHA) {
+    console.error(
+      `\ncut-over blocked: live ${branch} tip is ${tip || "(unreachable)"}, not the synced SOURCE_SHA ${SOURCE_SHA}. Live changed during the freeze: sync again.`,
+    );
+    process.exit(1);
+  }
+  console.log(`freeze: live ${branch} tip = SOURCE_SHA ${SOURCE_SHA.slice(0, 7)}`);
 }
 const unacked = Object.entries(EXCLUDED_PROD_OBJECTS)
   .filter(([, e]) => !e.ackedBy.trim())
