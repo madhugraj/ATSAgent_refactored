@@ -4,7 +4,14 @@
  * check, attaching talent-pool candidates, and candidate notes. Every core
  * predicates on the organisation and applies the same role rules as the UI.
  */
+<<<<<<< refactor
 import { sourceLabel } from "@ats/std/shared";
+||||||| 60c03b7
+import { sourceLabel } from "./job-channels";
+=======
+import { sourceLabel } from "./job-channels";
+import { CLOSE_WITH_ROLE, ROLE_CLOSED_REASON } from "./one-pipeline.server";
+>>>>>>> live 0d8455a
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { db } from "@ats/db/server";
@@ -319,6 +326,7 @@ export function assertReusable(
 
 export async function addApplicationsCore(
   actor: LifecycleActor,
+<<<<<<< refactor
   input: {
     requisitionId: string;
     candidateIds: string[];
@@ -329,6 +337,18 @@ export async function addApplicationsCore(
     entryStage?: "applied" | "sourced";
   },
 ): Promise<{ added: number; alreadyInPipeline?: string[] }> {
+||||||| 60c03b7
+  input: { requisitionId: string; candidateIds: string[]; source: string },
+): Promise<{ added: number; alreadyInPipeline?: string[] }> {
+=======
+  input: { requisitionId: string; candidateIds: string[]; source: string; byAgent?: boolean },
+): Promise<{
+  added: number;
+  alreadyInPipeline?: string[];
+  /** In another open role's interviews or offer: agents skip them, people are told. */
+  activeElsewhere?: { name: string; code: string; title: string; stage: string }[];
+}> {
+>>>>>>> live 0d8455a
   const [requisition] = await db
     .select({ id: requisitions.id })
     .from(requisitions)
@@ -347,13 +367,30 @@ export async function addApplicationsCore(
   if (owned.length !== new Set(input.candidateIds).size) {
     throw new Error("Some candidates are not in this organisation's talent pool.");
   }
+<<<<<<< refactor
   if (!input.skipReusable) assertReusable(owned);
+||||||| 60c03b7
+  assertReusable(owned);
+=======
+  assertReusable(owned);
+  // One live pipeline per candidate: someone interviewing or holding an offer in
+  // another open role is not added by an agent; a person may, and is told where.
+  const { activeElsewhere } = await import("./one-pipeline.server");
+  const busy = await activeElsewhere(actor.orgId, input.candidateIds, input.requisitionId);
+  const busyList = owned
+    .filter((o) => busy.has(o.id))
+    .map((o) => ({ name: o.name, ...busy.get(o.id)! }));
+  const toAdd = input.byAgent
+    ? input.candidateIds.filter((id) => !busy.has(id))
+    : input.candidateIds;
+  if (!toAdd.length) return { added: 0, ...(busyList.length ? { activeElsewhere: busyList } : {}) };
+>>>>>>> live 0d8455a
   // Someone already in the role (another agent or a person added them) is not an
   // error: skipped, and reported back by name.
   const inserted = await db
     .insert(applications)
     .values(
-      input.candidateIds.map((candidateId) => ({
+      toAdd.map((candidateId) => ({
         requisitionId: input.requisitionId,
         candidateId,
         orgId: actor.orgId,
@@ -366,8 +403,14 @@ export async function addApplicationsCore(
     .onConflictDoNothing({ target: [applications.requisitionId, applications.candidateId] })
     .returning({ candidateId: applications.candidateId });
   const addedIds = new Set(inserted.map((r) => r.candidateId));
-  const alreadyIn = owned.filter((o) => !addedIds.has(o.id)).map((o) => o.name);
-  return { added: inserted.length, ...(alreadyIn.length ? { alreadyInPipeline: alreadyIn } : {}) };
+  const alreadyIn = owned
+    .filter((o) => toAdd.includes(o.id) && !addedIds.has(o.id))
+    .map((o) => o.name);
+  return {
+    added: inserted.length,
+    ...(alreadyIn.length ? { alreadyInPipeline: alreadyIn } : {}),
+    ...(busyList.length ? { activeElsewhere: busyList } : {}),
+  };
 }
 
 export async function addCandidateNoteCore(
@@ -463,4 +506,59 @@ export async function screeningOnRecord(orgId: string, applicationId: string): P
       )
     ) as ok`)) as unknown as { ok: boolean }[];
   return Boolean(r?.ok);
+}
+
+/**
+ * Close a closed role's open applications: kept for later, reason "Role closed",
+ * recorded as stage events; waiting screening calls cancelled. Idempotent.
+ */
+export async function closeApplicationsForRole(
+  orgId: string,
+  requisitionId: string,
+  actorLabel: string,
+): Promise<number> {
+  const open = await db
+    .select({ id: applications.id, stage: applications.stage })
+    .from(applications)
+    .where(
+      and(
+        eq(applications.orgId, orgId),
+        eq(applications.requisitionId, requisitionId),
+        inArray(applications.stage, CLOSE_WITH_ROLE),
+      ),
+    );
+  if (!open.length) return 0;
+  const ids = open.map((a) => a.id);
+  await db
+    .update(applications)
+    .set({ stage: "reserve", stageReason: ROLE_CLOSED_REASON, lastActivityAt: new Date() })
+    .where(and(eq(applications.orgId, orgId), inArray(applications.id, ids)));
+  await db
+    .update(screeningCalls)
+    .set({ status: "cancelled", dueAt: null, endReason: ROLE_CLOSED_REASON, updatedAt: new Date() })
+    .where(
+      and(
+        eq(screeningCalls.orgId, orgId),
+        inArray(screeningCalls.applicationId, ids),
+        inArray(screeningCalls.status, [
+          "requested",
+          "approved",
+          "callback",
+          "no_answer",
+          "failed",
+        ]),
+      ),
+    );
+  const { recordStageTransitions } = await import("./stage-events.server");
+  await recordStageTransitions(
+    open.map((a) => ({
+      orgId,
+      applicationId: a.id,
+      fromStage: a.stage as Stage,
+      toStage: "reserve" as Stage,
+      actor: actorLabel,
+      reason: ROLE_CLOSED_REASON,
+    })),
+  );
+  return open.length;
 }

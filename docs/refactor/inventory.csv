@@ -79,6 +79,7 @@ src/components/board-connect-panel.tsx,web/src,web,planned,apps/web/src/componen
 src/components/board-enterprise-panel.tsx,web/src,web,planned,apps/web/src/components/board-enterprise-panel.tsx
 src/components/candidate-profile.tsx,web/src,web,planned,apps/web/src/components/candidate-profile.tsx
 src/components/code-select.tsx,web/src,web,planned,apps/web/src/components/code-select.tsx
+src/components/desk/CandidateThreads.tsx,web/src,web,planned,apps/web/src/components/desk/CandidateThreads.tsx
 src/components/hiring-oversight.tsx,web/src,web,planned,apps/web/src/components/hiring-oversight.tsx
 src/components/home/RequisitionPipelines.tsx,web/src,web,planned,apps/web/src/components/home/RequisitionPipelines.tsx
 src/components/interviews/ConfirmLine.tsx,web/src,web,planned,apps/web/src/components/interviews/ConfirmLine.tsx
@@ -278,6 +279,7 @@ src/lib/local-inbox.functions.ts,web/server-fn,web,planned,apps/web/src/lib/loca
 src/lib/local-inbox.server.ts,comms,server,planned,apps/web/src/lib/local-inbox.server.ts
 src/lib/local-time.ts,std,shared,moved,packages/std/src/shared/local-time.ts
 src/lib/logistics.ts,matching,shared,moved,packages/matching/src/shared/logistics.ts
+src/lib/m365-mailbox.server.ts,comms,server,planned,apps/web/src/lib/m365-mailbox.server.ts
 src/lib/manual-export.ts,desk,shared,planned,apps/web/src/lib/manual-export.ts
 src/lib/market.functions.ts,web/server-fn,web,planned,apps/web/src/lib/market.functions.ts
 src/lib/market.server.ts,offers,server,moved,packages/offers/src/server/market.server.ts
@@ -616,6 +618,7 @@ src/server/hiring-sla.server.ts,desk,server,planned,apps/web/src/server/hiring-s
 src/server/http-metrics.ts,observability,server,moved,packages/observability/src/server/http-metrics.ts
 src/server/identity.ts,auth,server,moved,packages/auth/src/server/identity.ts
 src/server/insight-window.ts,analytics,server,planned,apps/web/src/server/insight-window.ts
+src/server/insights-runner.server.ts,analytics,server,planned,apps/web/src/server/insights-runner.server.ts
 src/server/insights.server.ts,analytics,server,planned,apps/web/src/server/insights.server.ts
 src/server/integration-seeds.server.ts,org,server,planned,apps/web/src/server/integration-seeds.server.ts
 src/server/log.ts,observability,server,moved,packages/observability/src/server/log.ts

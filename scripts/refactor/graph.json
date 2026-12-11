@@ -82,7 +82,7 @@
   "nodeImports": false
  },
  "src/components/AgentUtilisation.tsx": {
-  "lines": 532,
+  "lines": 530,
   "deps": [
    "src/components/ats.tsx",
    "src/components/ui/collapsible.tsx",
@@ -1224,8 +1224,9 @@
   "nodeImports": false
  },
  "src/components/agents/RunFlow.tsx": {
-  "lines": 111,
+  "lines": 112,
   "deps": [
+   "src/lib/agents.catalog.ts",
    "drizzle/schema.ts"
   ],
   "ext": [
@@ -1264,8 +1265,9 @@
   "nodeImports": false
  },
  "src/components/agents/WorkflowApp.tsx": {
-  "lines": 735,
+  "lines": 736,
   "deps": [
+   "src/lib/agents.catalog.ts",
    "src/components/ats.tsx",
    "src/server/desk/desk.server.ts",
    "src/components/agents/AgentTaskCard.tsx",
@@ -1362,6 +1364,16 @@
    "src/lib/iso.ts",
    "src/lib/utils.ts"
   ],
+  "ext": [
+   "react",
+   "lucide-react"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/components/desk/CandidateThreads.tsx": {
+  "lines": 215,
+  "deps": [],
   "ext": [
    "react",
    "lucide-react"
@@ -2051,7 +2063,7 @@
   "nodeImports": false
  },
  "src/lib/agents.catalog.ts": {
-  "lines": 291,
+  "lines": 315,
   "deps": [
    "drizzle/schema.ts"
   ],
@@ -2103,7 +2115,7 @@
   "nodeImports": false
  },
  "src/lib/ai-gateway.server.ts": {
-  "lines": 3085,
+  "lines": 3134,
   "deps": [
    "src/server/ai-priority.ts",
    "src/server/db.ts",
@@ -2188,7 +2200,7 @@
   "nodeImports": false
  },
  "src/lib/assessment-timeline.server.ts": {
-  "lines": 485,
+  "lines": 495,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -2637,7 +2649,7 @@
   "nodeImports": false
  },
  "src/lib/compensation.server.ts": {
-  "lines": 859,
+  "lines": 869,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -2908,12 +2920,13 @@
   "nodeImports": false
  },
  "src/lib/email-outbox.server.ts": {
-  "lines": 344,
+  "lines": 503,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/email-templates/send-email.ts",
    "src/lib/email-settings.shared.ts",
+   "src/server/desk/desk.server.ts",
    "src/lib/local-inbox.server.ts"
   ],
   "ext": [
@@ -2996,7 +3009,7 @@
   "nodeImports": false
  },
  "src/lib/email-templates/document-request.tsx": {
-  "lines": 79,
+  "lines": 86,
   "deps": [
    "src/lib/email-templates/registry.ts",
    "src/lib/email-templates/email-layout.tsx"
@@ -3334,7 +3347,7 @@
   "nodeImports": false
  },
  "src/lib/eval-catalog.ts": {
-  "lines": 800,
+  "lines": 809,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -3398,7 +3411,7 @@
   "nodeImports": false
  },
  "src/lib/hiring-desk.functions.ts": {
-  "lines": 958,
+  "lines": 990,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -3407,6 +3420,7 @@
    "src/lib/ai-gateway.server.ts",
    "src/server/agents/index.ts",
    "src/server/agents/rejection-view.server.ts",
+   "src/lib/lifecycle.ts",
    "src/lib/capabilities.server.ts",
    "src/server/guards.ts",
    "src/server/audit.ts",
@@ -3571,12 +3585,13 @@
   "nodeImports": false
  },
  "src/lib/integrations-oauth.functions.ts": {
-  "lines": 70,
+  "lines": 102,
   "deps": [
    "src/lib/auth.middleware.ts",
    "src/lib/meetings-oauth.server.ts",
    "src/lib/oauth-state.ts",
-   "src/server/panel/transcripts.server.ts"
+   "src/server/panel/transcripts.server.ts",
+   "src/lib/m365-mailbox.server.ts"
   ],
   "ext": [
    "@tanstack/react-start",
@@ -3586,7 +3601,7 @@
   "nodeImports": false
  },
  "src/lib/integrations.functions.ts": {
-  "lines": 408,
+  "lines": 410,
   "deps": [
    "src/lib/job-channels.ts",
    "src/server/db.ts",
@@ -3606,12 +3621,13 @@
   "nodeImports": false
  },
  "src/lib/integrations.server.ts": {
-  "lines": 284,
+  "lines": 297,
   "deps": [
    "src/server/db.ts",
    "src/server/env.ts",
    "drizzle/schema.ts",
    "src/server/crypto.ts",
+   "src/lib/m365-mailbox.server.ts",
    "src/lib/meetings.server.ts"
   ],
   "ext": [
@@ -3640,13 +3656,14 @@
   "nodeImports": false
  },
  "src/lib/interview-confirmations.server.ts": {
-  "lines": 1278,
+  "lines": 1371,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/email-outbox.server.ts",
    "src/server/env.ts",
    "src/lib/panel-changes.server.ts",
+   "src/lib/round-negotiation.server.ts",
    "src/server/audit.ts",
    "src/lib/slot-offers.server.ts",
    "src/lib/calendar-availability.server.ts",
@@ -3705,7 +3722,7 @@
   "nodeImports": false
  },
  "src/lib/interview-reminders.server.ts": {
-  "lines": 445,
+  "lines": 503,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -3728,7 +3745,7 @@
   "nodeImports": false
  },
  "src/lib/interviewer-brief.server.ts": {
-  "lines": 328,
+  "lines": 331,
   "deps": [
    "src/lib/lifecycle.ts",
    "src/server/db.ts",
@@ -3777,7 +3794,7 @@
   "nodeImports": false
  },
  "src/lib/interviews.functions.ts": {
-  "lines": 1447,
+  "lines": 1512,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -3795,10 +3812,12 @@
    "src/server/agents/events.ts",
    "src/lib/stage-events.server.ts",
    "src/lib/panel-brief.server.ts",
+   "src/lib/round-negotiation.server.ts",
    "src/server/audit.ts",
    "src/server/agents/runtime.server.ts",
    "src/lib/panel-no-show.server.ts",
    "src/server/desk/desk.server.ts",
+   "src/lib/slot-offers.server.ts",
    "src/server/panel/transcripts.server.ts",
    "src/lib/interview-confirmations.server.ts",
    "src/lib/interview-with.ts",
@@ -3870,7 +3889,7 @@
   "nodeImports": false
  },
  "src/lib/jd-import.server.ts": {
-  "lines": 933,
+  "lines": 934,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -4098,7 +4117,7 @@
   "nodeImports": false
  },
  "src/lib/local-inbox.server.ts": {
-  "lines": 455,
+  "lines": 466,
   "deps": [
    "src/lib/job-channels.ts",
    "src/server/db.ts",
@@ -4127,6 +4146,23 @@
    "src/lib/pay-terms.ts"
   ],
   "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/m365-mailbox.server.ts": {
+  "lines": 482,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/server/db.ts",
+   "src/server/env.ts",
+   "src/lib/oauth-state.ts",
+   "src/lib/local-inbox.server.ts",
+   "src/lib/integrations.server.ts",
+   "src/server/audit.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
   "serverFn": false,
   "nodeImports": false
  },
@@ -4243,13 +4279,14 @@
   "nodeImports": false
  },
  "src/lib/meetings-oauth.server.ts": {
-  "lines": 388,
+  "lines": 405,
   "deps": [
    "src/server/env.ts",
    "src/lib/oauth-state.ts",
    "src/lib/integrations.server.ts",
    "src/server/db.ts",
-   "drizzle/schema.ts"
+   "drizzle/schema.ts",
+   "src/lib/m365-mailbox.server.ts"
   ],
   "ext": [
    "drizzle-orm"
@@ -4311,7 +4348,7 @@
   "nodeImports": false
  },
  "src/lib/negotiation.server.ts": {
-  "lines": 615,
+  "lines": 625,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -4373,7 +4410,7 @@
   "nodeImports": false
  },
  "src/lib/oauth-state.ts": {
-  "lines": 93,
+  "lines": 99,
   "deps": [
    "src/server/env.ts"
   ],
@@ -4453,7 +4490,7 @@
   "nodeImports": false
  },
  "src/lib/offer-response.server.ts": {
-  "lines": 242,
+  "lines": 247,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -4471,7 +4508,7 @@
   "nodeImports": false
  },
  "src/lib/offers.functions.ts": {
-  "lines": 1051,
+  "lines": 1052,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -4546,6 +4583,19 @@
    "zod",
    "pdfjs-dist",
    "fflate"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/one-pipeline.server.ts": {
+  "lines": 110,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/server/db.ts",
+   "src/lib/lifecycle.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
   ],
   "serverFn": false,
   "nodeImports": false
@@ -4953,7 +5003,7 @@
   "nodeImports": false
  },
  "src/lib/panelists.server.ts": {
-  "lines": 401,
+  "lines": 414,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -5112,9 +5162,10 @@
   "nodeImports": false
  },
  "src/lib/pipeline.server.ts": {
-  "lines": 295,
+  "lines": 373,
   "deps": [
    "src/lib/job-channels.ts",
+   "src/lib/one-pipeline.server.ts",
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/auth.middleware.ts",
@@ -5405,7 +5456,7 @@
   "nodeImports": false
  },
  "src/lib/requisitions.server.ts": {
-  "lines": 1011,
+  "lines": 1032,
   "deps": [
    "src/lib/jd-quality.ts",
    "src/server/db.ts",
@@ -5414,9 +5465,11 @@
    "src/lib/auth.middleware.ts",
    "src/lib/org-profile.ts",
    "src/lib/org-profile.server.ts",
+   "src/lib/one-pipeline.server.ts",
    "src/lib/pay-terms.ts",
    "src/lib/scoring-template.server.ts",
    "src/server/boards/publish.server.ts",
+   "src/lib/pipeline.server.ts",
    "src/server/audit.ts",
    "src/server/candidates/profile-match.server.ts"
   ],
@@ -5528,6 +5581,51 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/lib/round-followups.server.ts": {
+  "lines": 251,
+  "deps": [
+   "src/server/db.ts",
+   "src/lib/email-outbox.server.ts",
+   "src/lib/interview-reminders.server.ts",
+   "src/server/env.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/round-negotiation-drive.server.ts": {
+  "lines": 196,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/server/db.ts",
+   "src/lib/interview-confirmations.server.ts",
+   "src/server/agents/events.ts",
+   "src/server/voice/scheduling-request.server.ts",
+   "src/lib/email-outbox.server.ts",
+   "src/lib/interview-reminders.server.ts",
+   "src/server/env.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/round-negotiation.server.ts": {
+  "lines": 537,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/server/db.ts",
+   "src/lib/interview-reminders.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/route-guard.ts": {
   "lines": 47,
   "deps": [
@@ -5585,6 +5683,7 @@
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/server/desk/desk.server.ts",
+   "src/lib/interview-reminders.server.ts",
    "src/server/env.ts",
    "src/lib/email-outbox.server.ts",
    "src/lib/panelist-links.server.ts"
@@ -5799,13 +5898,14 @@
   "nodeImports": false
  },
  "src/lib/slot-offers.server.ts": {
-  "lines": 852,
+  "lines": 953,
   "deps": [
    "src/lib/interview-with.ts",
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/server/env.ts",
    "src/server/audit.ts",
+   "src/lib/round-negotiation.server.ts",
    "src/lib/panelists.server.ts",
    "src/lib/pipeline.server.ts",
    "src/lib/calendar-availability.server.ts",
@@ -5953,7 +6053,7 @@
   "nodeImports": false
  },
  "src/lib/user-manual.ts": {
-  "lines": 778,
+  "lines": 780,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -6289,7 +6389,7 @@
   "nodeImports": false
  },
  "src/routes/agents.observability.tsx": {
-  "lines": 1169,
+  "lines": 1174,
   "deps": [
    "src/components/ats.tsx",
    "src/components/ui/badge.tsx",
@@ -6549,13 +6649,13 @@
   "nodeImports": false
  },
  "src/routes/api/public/cv-processing.ts": {
-  "lines": 66,
+  "lines": 68,
   "deps": [
    "src/server/cron-auth.ts",
    "src/server/candidates/archive-import.server.ts",
    "src/server/candidates/versions.server.ts",
    "src/server/candidates/profile-match.server.ts",
-   "src/server/insights.server.ts",
+   "src/server/insights-runner.server.ts",
    "src/server/candidates/language-levels.server.ts",
    "src/server/ai-priority.ts"
   ],
@@ -6604,12 +6704,13 @@
   "nodeImports": true
  },
  "src/routes/api/public/inbox-sync.ts": {
-  "lines": 43,
+  "lines": 56,
   "deps": [
    "src/server/cron-auth.ts",
    "src/server/db.ts",
    "drizzle/schema.ts",
-   "src/lib/autoscore.server.ts"
+   "src/lib/autoscore.server.ts",
+   "src/lib/m365-mailbox.server.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -7013,7 +7114,7 @@
   "nodeImports": false
  },
  "src/routes/desk.tsx": {
-  "lines": 5068,
+  "lines": 5118,
   "deps": [
    "src/lib/route-guard.ts",
    "src/lib/desk-view.ts",
@@ -7042,6 +7143,7 @@
    "src/components/RolePanelsEditor.tsx",
    "src/lib/panels.functions.ts",
    "src/lib/agents.catalog.ts",
+   "src/components/desk/CandidateThreads.tsx",
    "src/lib/agents.functions.ts",
    "src/lib/step-up-client.ts",
    "src/components/agents/RejectionBatch.tsx",
@@ -7230,7 +7332,7 @@
   "nodeImports": false
  },
  "src/routes/integrations.tsx": {
-  "lines": 2599,
+  "lines": 2718,
   "deps": [
    "src/components/ui/badge.tsx",
    "src/lib/database.types.ts",
@@ -7603,7 +7705,7 @@
   "nodeImports": false
  },
  "src/routes/platform-agent-workflows.tsx": {
-  "lines": 1723,
+  "lines": 1720,
   "deps": [
    "src/components/ats.tsx",
    "src/components/ui/badge.tsx",
@@ -8076,7 +8178,7 @@
   "nodeImports": false
  },
  "src/server/agents/alerts.server.ts": {
-  "lines": 485,
+  "lines": 482,
   "deps": [
    "src/server/db.ts",
    "src/server/env.ts",
@@ -8135,7 +8237,7 @@
   "nodeImports": true
  },
  "src/server/agents/definitions.ts": {
-  "lines": 2024,
+  "lines": 2031,
   "deps": [
    "src/server/voice/call-prompt.ts",
    "src/server/voice/negotiation-call-tools.ts",
@@ -8180,7 +8282,7 @@
   "nodeImports": false
  },
  "src/server/agents/events.ts": {
-  "lines": 75,
+  "lines": 77,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -8243,7 +8345,7 @@
   "nodeImports": false
  },
  "src/server/agents/health.server.ts": {
-  "lines": 2438,
+  "lines": 2582,
   "deps": [
    "src/server/voice/guard/checks.ts",
    "src/lib/job-channels.ts",
@@ -8257,6 +8359,7 @@
    "src/server/redteam/check.server.ts",
    "src/server/agents/grants.server.ts",
    "src/server/agents/distribution-agent.server.ts",
+   "src/lib/round-followups.server.ts",
    "src/lib/panels.server.ts",
    "src/server/voice/negotiation-graders.ts",
    "src/server/agents/alerts.server.ts",
@@ -8382,7 +8485,7 @@
   "nodeImports": false
  },
  "src/server/agents/orchestrator.server.ts": {
-  "lines": 1348,
+  "lines": 1385,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -8403,6 +8506,9 @@
    "src/server/agents/pool-match.server.ts",
    "src/lib/slot-offers.server.ts",
    "src/server/hiring-sla.server.ts",
+   "src/lib/round-followups.server.ts",
+   "src/lib/round-negotiation.server.ts",
+   "src/lib/round-negotiation-drive.server.ts",
    "src/lib/scorecard-chase.server.ts",
    "src/server/voice/confirm-calls.server.ts",
    "src/server/voice/scheduling-request.server.ts",
@@ -8488,12 +8594,13 @@
   "nodeImports": false
  },
  "src/server/agents/pool-match.server.ts": {
-  "lines": 254,
+  "lines": 258,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/server/audit.ts",
    "src/server/agents/talent-search.server.ts",
+   "src/lib/one-pipeline.server.ts",
    "src/lib/email-outbox.server.ts",
    "src/lib/pool-contact.server.ts",
    "src/server/agents/sourcing.server.ts"
@@ -8520,7 +8627,7 @@
   "nodeImports": false
  },
  "src/server/agents/rejection-view.server.ts": {
-  "lines": 134,
+  "lines": 144,
   "deps": [
    "drizzle/schema.ts",
    "src/lib/lifecycle.ts",
@@ -8545,7 +8652,7 @@
   "nodeImports": false
  },
  "src/server/agents/round-gate.server.ts": {
-  "lines": 270,
+  "lines": 271,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -8583,7 +8690,7 @@
   "nodeImports": false
  },
  "src/server/agents/runtime.server.ts": {
-  "lines": 3427,
+  "lines": 3432,
   "deps": [
    "src/lib/money.ts",
    "src/lib/org-profile.ts",
@@ -8642,7 +8749,7 @@
   "nodeImports": false
  },
  "src/server/agents/sourcing.server.ts": {
-  "lines": 479,
+  "lines": 486,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -8850,7 +8957,7 @@
   "nodeImports": false
  },
  "src/server/agents/tools-phase2.ts": {
-  "lines": 778,
+  "lines": 779,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -9039,8 +9146,9 @@
   "nodeImports": false
  },
  "src/server/agents/workflow-app.server.ts": {
-  "lines": 262,
+  "lines": 263,
   "deps": [
+   "src/lib/agents.catalog.ts",
    "drizzle/schema.ts",
    "src/server/db.ts",
    "src/server/log.ts",
@@ -9070,11 +9178,12 @@
   "nodeImports": false
  },
  "src/server/agents/workflows.server.ts": {
-  "lines": 1685,
+  "lines": 1691,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
    "src/server/log.ts",
+   "src/lib/agents.catalog.ts",
    "src/server/agents/events.ts",
    "src/server/agents/run-messages.ts",
    "src/server/audit.ts",
@@ -9084,7 +9193,6 @@
    "src/server/agents/runtime.server.ts",
    "src/server/agents/orchestrator.server.ts",
    "src/lib/ai-gateway.server.ts",
-   "src/lib/agents.catalog.ts",
    "src/server/agents/blueprints.server.ts"
   ],
   "ext": [
@@ -9579,11 +9687,12 @@
   "nodeImports": false
  },
  "src/server/desk/desk.server.ts": {
-  "lines": 6783,
+  "lines": 7438,
   "deps": [
    "src/server/agents/run-messages.ts",
    "src/lib/local-time.ts",
    "src/lib/work-mode.ts",
+   "src/lib/agents.catalog.ts",
    "src/lib/lifecycle.ts",
    "src/lib/job-channels.ts",
    "src/lib/ai-gateway.server.ts",
@@ -9616,6 +9725,10 @@
    "src/server/voice/settings.server.ts",
    "src/server/voice/schedule.ts",
    "src/server/voice/call-brief.server.ts",
+   "src/server/agents/events.ts",
+   "src/lib/interviews.functions.ts",
+   "src/lib/calendar-availability.server.ts",
+   "src/lib/interview-confirmations.server.ts",
    "src/lib/email-outbox.server.ts"
   ],
   "ext": [
@@ -9797,8 +9910,21 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/server/insights-runner.server.ts": {
+  "lines": 79,
+  "deps": [
+   "src/server/env.ts",
+   "src/server/log.ts",
+   "src/server/insights.server.ts"
+  ],
+  "ext": [
+   "postgres"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/server/insights.server.ts": {
-  "lines": 202,
+  "lines": 209,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -9818,7 +9944,7 @@
   "nodeImports": false
  },
  "src/server/integration-seeds.server.ts": {
-  "lines": 118,
+  "lines": 125,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts"
@@ -9953,7 +10079,7 @@
   "nodeImports": false
  },
  "src/server/panel/review.server.ts": {
-  "lines": 528,
+  "lines": 530,
   "deps": [
    "drizzle/schema.ts",
    "src/lib/interview-plan.ts",
@@ -10147,12 +10273,13 @@
   "nodeImports": true
  },
  "src/server/thesaurus/meaning.server.ts": {
-  "lines": 171,
+  "lines": 258,
   "deps": [
    "src/server/db.ts",
    "src/server/log.ts",
    "src/server/thesaurus/thesaurus.server.ts",
    "src/lib/ai-gateway.server.ts",
+   "drizzle/schema.ts",
    "src/server/candidates/concept-index.server.ts"
   ],
   "ext": [
@@ -10300,7 +10427,7 @@
   "nodeImports": false
  },
  "src/server/voice/call-session.server.ts": {
-  "lines": 1221,
+  "lines": 1227,
   "deps": [
    "drizzle/schema.ts",
    "src/lib/ai-gateway.server.ts",
@@ -10393,7 +10520,7 @@
   "nodeImports": false
  },
  "src/server/voice/confirm-calls.server.ts": {
-  "lines": 923,
+  "lines": 924,
   "deps": [
    "drizzle/schema.ts",
    "src/server/agents/context.ts",
@@ -10430,7 +10557,7 @@
   "nodeImports": true
  },
  "src/server/voice/dispatcher.server.ts": {
-  "lines": 164,
+  "lines": 170,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -10575,7 +10702,7 @@
   "nodeImports": false
  },
  "src/server/voice/negotiation-session.server.ts": {
-  "lines": 659,
+  "lines": 660,
   "deps": [
    "drizzle/schema.ts",
    "src/lib/ai-gateway.server.ts",
@@ -10761,7 +10888,7 @@
   "nodeImports": false
  },
  "src/server/voice/scheduling-session.server.ts": {
-  "lines": 574,
+  "lines": 575,
   "deps": [
    "drizzle/schema.ts",
    "src/lib/ai-gateway.server.ts",
@@ -10954,7 +11081,7 @@
   "nodeImports": false
  },
  "drizzle/schema.ts": {
-  "lines": 6015,
+  "lines": 6112,
   "deps": [
    "src/lib/interview-plan.ts",
    "src/lib/expert-brief.ts",

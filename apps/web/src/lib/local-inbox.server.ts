@@ -87,6 +87,7 @@ export { matchRequisition } from "@ats/candidates/server";
  * `handleCvInbound` (@ats/candidates/server). Never throws — every outcome is
  * stored on the row so HR can see exactly what happened to each mail.
  */
+<<<<<<< refactor
 export async function localInboxHandler(mail: ResolvedInbound): Promise<InboundResult> {
   const orgId = mail.orgId;
   const sender = mail.sender;
@@ -95,6 +96,100 @@ export async function localInboxHandler(mail: ResolvedInbound): Promise<InboundR
   const attachments: InboundAttachment[] = (mail.attachments ?? []).filter((a) =>
     looksLikeCv(a.filename ?? ""),
   );
+||||||| 60c03b7
+export async function receiveMail(mail: InboundMail): Promise<InboundResult> {
+  const addresses = recipientAddresses(mail.to ?? "");
+  const slug = localPart(mail.to ?? "");
+  if (!slug)
+    return { status: "error", detail: "No recipient address on the mail.", messageId: null };
+
+  // Mail sent straight to the ATSIQ address, or forwarded from the organisation's
+  // own careers address (careers@company.com) which it registered here.
+  let org: { id: string; status: string | null } | null = null;
+  if (addresses.length) {
+    const [row] = await db
+      .select({ id: organizations.id, status: organizations.status })
+      .from(organizations)
+      .where(inArray(organizations.careersEmail, addresses))
+      .limit(1);
+    org = row ?? null;
+  }
+  if (!org) {
+    const [row] = await db
+      .select({ id: organizations.id, status: organizations.status })
+      .from(organizations)
+      .where(ilike(organizations.inboxSlug, slug))
+      .limit(1);
+    org = row ?? null;
+  }
+  if (!org) {
+    return {
+      status: "error",
+      detail: `No organisation owns the address ${slug}.`,
+      messageId: null,
+    };
+  }
+
+  if (org.status && org.status !== "active") {
+    return { status: "error", detail: "That organisation is not active.", messageId: null };
+  }
+
+  const sender = displayName(mail.from ?? "");
+  const { attachmentText, looksLikeCv } = await import("./cv-text.server");
+  const attachments = (mail.attachments ?? []).filter((a) => looksLikeCv(a.filename ?? ""));
+=======
+export async function receiveMail(mail: InboundMail): Promise<InboundResult> {
+  const addresses = recipientAddresses(mail.to ?? "");
+  const slug = localPart(mail.to ?? "");
+  if (!slug)
+    return { status: "error", detail: "No recipient address on the mail.", messageId: null };
+
+  // Mail sent straight to the ATSIQ address, or forwarded from the organisation's
+  // own careers address (careers@company.com) which it registered here.
+  let org: { id: string; status: string | null } | null = null;
+  if (addresses.length) {
+    const [row] = await db
+      .select({ id: organizations.id, status: organizations.status })
+      .from(organizations)
+      .where(inArray(organizations.careersEmail, addresses))
+      .limit(1);
+    org = row ?? null;
+  }
+  if (!org) {
+    const [row] = await db
+      .select({ id: organizations.id, status: organizations.status })
+      .from(organizations)
+      .where(ilike(organizations.inboxSlug, slug))
+      .limit(1);
+    org = row ?? null;
+  }
+  if (!org) {
+    return {
+      status: "error",
+      detail: `No organisation owns the address ${slug}.`,
+      messageId: null,
+    };
+  }
+
+  if (org.status && org.status !== "active") {
+    return { status: "error", detail: "That organisation is not active.", messageId: null };
+  }
+
+  return fileMailForOrg(org.id, mail);
+}
+
+/**
+ * Record and import one mail for a known organisation. The webhook resolves the
+ * organisation from the recipient first; the Microsoft 365 mailbox poller
+ * already knows it from the connection, so a forwarded or Bcc'd application can
+ * never be filed under another tenant.
+ */
+export async function fileMailForOrg(orgId: string, mail: InboundMail): Promise<InboundResult> {
+  const org = { id: orgId };
+  const sender = displayName(mail.from ?? "");
+  const { attachmentText, looksLikeCv } = await import("./cv-text.server");
+  const attachments = (mail.attachments ?? []).filter((a) => looksLikeCv(a.filename ?? ""));
+>>>>>>> live 0d8455a
   const cv = attachments[0] ?? null;
 
   const row = {

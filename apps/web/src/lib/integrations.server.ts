@@ -24,7 +24,15 @@ export {
 } from "@ats/org/server";
 
 export type ProviderId =
-  "linkedin" | "naukri" | "indeed" | "github" | "careers" | "zoom" | "google_meet" | "teams";
+  | "linkedin"
+  | "naukri"
+  | "indeed"
+  | "github"
+  | "careers"
+  | "m365_mailbox"
+  | "zoom"
+  | "google_meet"
+  | "teams";
 
 export type TestOutcome = {
   status: "ok" | "pending" | "failed";
@@ -104,6 +112,7 @@ export async function testProvider(
   provider: ProviderId,
   secrets: Record<string, string>,
   config: IntegrationConfig,
+  integrationId = "",
 ): Promise<TestOutcome> {
   switch (provider) {
     case "github":
@@ -122,6 +131,10 @@ export async function testProvider(
       return testTokenEndpoint("Indeed", secrets, config, ["client_id", "client_secret"]);
     case "careers":
       return { status: "ok", message: "Built-in source — no credentials required." };
+    case "m365_mailbox": {
+      const { testM365Mailbox } = await import("./m365-mailbox.server");
+      return testM365Mailbox(integrationId, secrets);
+    }
     case "zoom":
     case "google_meet":
     case "teams": {
