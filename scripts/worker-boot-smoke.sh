@@ -82,6 +82,20 @@ else
   done
   boot web-server apps/web/.output/server "Listening on" \
     DATABASE_URL=postgres://127.0.0.1:1/none SESSION_SECRET="$(rand)" PORT=0
+  # The server loads its SSR entry (and with it boot.ts) on the FIRST request,
+  # so start the built bundle on a CI-only port, send one request, and read
+  # the boot.wired line from that run.
+  wdir=$(mktemp -d)
+  cp -R apps/web/.output/server/. "$wdir/"
+  WEB_SMOKE_PORT=${WEB_SMOKE_PORT:-39187}
+  (cd "$wdir" && exec env DATABASE_URL=postgres://127.0.0.1:1/none SESSION_SECRET="$(rand)" \
+    PORT=$WEB_SMOKE_PORT HOST=127.0.0.1 node index.mjs >"$LOGS/web-server.log" 2>&1) &
+  wpid=$!
+  for _ in $(seq 1 40); do grep -q "Listening on" "$LOGS/web-server.log" && break; sleep 0.25; done
+  curl -s -o /dev/null -m 10 "http://127.0.0.1:$WEB_SMOKE_PORT/" || true
+  for _ in $(seq 1 20); do grep -q "boot.wired" "$LOGS/web-server.log" && break; sleep 0.25; done
+  kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null
+  rm -rf "$wdir"
   expect_wired web-server $WIRED_COMMON screening-grade-prompt-port
 fi
 rm -rf "$LOGS"
