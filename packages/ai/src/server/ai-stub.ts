@@ -151,6 +151,18 @@ export const STUB_FEATURE_FIXTURES: Readonly<Record<string, Record<string, unkno
     is_job_description: true,
     not_job_description_reason: "",
     detected_title: "Senior Backend Engineer",
+    purpose: "Build and run the backend services behind the hiring product.",
+    responsibilities:
+      "Design, build and operate TypeScript services on PostgreSQL; review code; own reliability and on-call.",
+    must_have: ["TypeScript", "PostgreSQL", "Distributed systems"],
+    good_to_have: ["Kubernetes"],
+    qualifications: "B.Tech or equivalent experience.",
+    success_factors: "Ships reliable services; raises the team's engineering bar.",
+    reporting_to: "Engineering Manager",
+    experience_min: 5,
+    experience_max: 9,
+    full_text:
+      "Senior Backend Engineer. Design, build and operate TypeScript services on PostgreSQL. Must have TypeScript, PostgreSQL, distributed systems. 5-9 years.",
   },
   jd_duplicate_check: { duplicate: false, is_duplicate: false },
   resume_parse: {
