@@ -74,7 +74,7 @@ test("aiJson answers from a fixture its schema accepts", async () => {
     system: "s",
     prompt: "p",
     orgId: ORG,
-    feature: "match_score",
+    feature: "candidate_score",
     schema: Score,
   });
   expect(r.ok).toBe(true);
@@ -89,7 +89,7 @@ test("aiResearchJson and aiAgentStep are stubbed too", async () => {
     system: "s",
     prompt: "p",
     orgId: ORG,
-    feature: "company_research",
+    feature: "role_research",
   });
   expect(r.ok && r.grounded === false).toBe(true);
   const a = await aiAgentStep({
