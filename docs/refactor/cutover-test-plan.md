@@ -29,7 +29,13 @@ run follows them, and the test report confirms each one:
 5. **No outbound side effects:**
    - email, SMS, voice, calendar and webhooks use **stub transports** (`SMTP_URL` unset, so the outbox stays
      queued; no SIP; calendar and webhook senders stubbed);
-   - AI goes only through the gateway with an explicit **test flag**, or is stubbed;
+   - AI is **stubbed** in the gateway (`packages/ai/src/server/ai-stub.ts`): run the app with `AI_STUB=1` and
+     `AI_STUB_ACK=local-cutover-test`. The stub answers aiJson / aiResearchJson / aiAgentStep from a fixture that
+     the caller's own schema accepts, before any organisation key or fallback. It writes one zero-token `stub` row
+     to `ai_usage_events` and nothing to `training_inferences`, and logs `AI STUB ACTIVE` once at start-up. It
+     refuses to load with any real provider key in env, inside Kubernetes, or with a non-local `DATABASE_URL`. The
+     chart and `deploy-helm.sh` refuse it. **A stubbed score proves the flows run, not that scores match** (§D
+     proves the scores);
    - the agent tick **must not contact candidates** (run it with the stub transports, then assert 0 outbound
      sends).
 6. **Delete immediately after testing**, and in any case **before cut-over**:

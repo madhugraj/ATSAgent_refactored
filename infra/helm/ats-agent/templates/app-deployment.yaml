@@ -45,6 +45,9 @@ spec:
                   name: {{ .Values.parser.existingSecret }}
                   key: PARSER_TOKEN
             {{- range $k, $v := .Values.env.plain }}
+            {{- if hasPrefix "AI_STUB" ($k | upper) }}
+            {{- fail (printf "env.plain.%s: the AI stub is for the local cut-over test rig only and never renders in this chart" $k) }}
+            {{- end }}
             - { name: {{ $k }}, value: {{ $v | quote }} }
             {{- end }}
           # /healthz answers from the process alone (src/server.ts). Probing "/"
