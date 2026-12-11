@@ -143,31 +143,6 @@ export async function linkTerms(orgId: string, only?: string[]) {
   return { links: r?.n ?? 0 };
 }
 
-<<<<<<< refactor
-/**
- * Embed what is new and relink terms to concepts. The concept-index rebuild
- * that follows is candidates' (refreshMeaning in candidates' concept-index
- * composes both; ruling 33: knowledge never imports candidates). scope "all":
- * every term was relinked; "new": only termKeys were; "none": nothing new.
- */
-export async function refreshMeaningLinks(
-  orgId: string,
-  opts: { conceptsChanged?: boolean } = {},
-): Promise<
-  | { ok: false; concepts: number; terms: number }
-  | {
-      ok: true;
-      concepts: number;
-      terms: number;
-      links: number;
-      scope: "all" | "none" | "new";
-      termKeys: string[];
-    }
-> {
-||||||| 60c03b7
-/** Embed what is new, relink, and rebuild the organisation's concept index. */
-export async function refreshMeaning(orgId: string, opts: { conceptsChanged?: boolean } = {}) {
-=======
 /** A full relink put off this long runs anyway, even while a build is still adding concepts. */
 const RELINK_MAX_DELAY_MS = 2 * 3600_000;
 
@@ -189,134 +164,75 @@ export function relinkPlan(i: {
   return { full: i.settled || overdue, due };
 }
 
-async function relinkDue(orgId: string): Promise<Date | null> {
-  const { orgInsightBuilds } = await import("@db/schema");
-  const { eq } = await import("drizzle-orm");
-  const [r] = await db
-    .select({ due: orgInsightBuilds.relinkDueAt })
-    .from(orgInsightBuilds)
-    .where(eq(orgInsightBuilds.orgId, orgId));
-  return r?.due ?? null;
-}
-
-async function setRelinkDue(orgId: string, due: Date | null) {
-  const { orgInsightBuilds } = await import("@db/schema");
-  if (due)
-    await db
-      .insert(orgInsightBuilds)
-      .values({ orgId, relinkDueAt: due })
-      .onConflictDoUpdate({
-        target: orgInsightBuilds.orgId,
-        // keep the first time it fell due, so the two-hour cap counts from there
-        set: { relinkDueAt: sql`coalesce(${orgInsightBuilds.relinkDueAt}, ${due})` },
-      });
-  else {
-    const { eq } = await import("drizzle-orm");
-    await db
-      .update(orgInsightBuilds)
-      .set({ relinkDueAt: null })
-      .where(eq(orgInsightBuilds.orgId, orgId));
-  }
-}
-
-/** Organisations owed a full relink (put off during a build). */
-export async function orgsWithRelinkDue(): Promise<string[]> {
-  return rowsOf<{ id: string }>(
-    await db.execute(
-      sql`select org_id as id from org_insight_builds where relink_due_at is not null`,
-    ),
-  ).map((r) => r.id);
-}
+export type MeaningScope = "all" | "none" | "new" | "deferred" | "new, full relink put off";
 
 /**
- * Embed what is new, relink, and rebuild the organisation's concept index.
+ * Embed what is new and relink terms to concepts. The concept-index rebuild
+ * that follows is candidates' (refreshMeaning in candidates' concept-index
+ * composes both; ruling 33: knowledge never imports candidates). scope "all":
+ * every term was relinked; "new": only termKeys were; "none": nothing new.
  *
  * New concepts (or labels) can change where any term resolves, which needs a
  * full relink and index rebuild — O(every term) of nearest-neighbour lookups.
  * While a build is still adding concepts (`settled: false`), that full pass is
- * put off and noted (org_insight_builds.relink_due_at); only the new terms are
- * linked. It runs once when the queues are empty, or after two hours, so a
- * build no longer repeats it on every tick. The links come out the same.
+ * put off ("deferred" / "new, full relink put off"); only the new terms are
+ * linked. When it fell due is kept by the caller (org_insight_builds.relink_due_at
+ * is analytics' table, so knowledge only reads `due` and returns `relinkDue`):
+ * null = clear it, a Date = note it (keeping the first), undefined = leave it.
+ * It runs once when the queues are empty, or after two hours.
  */
-export async function refreshMeaning(
+export async function refreshMeaningLinks(
   orgId: string,
-  opts: { conceptsChanged?: boolean; settled?: boolean } = {},
-) {
+  opts: { conceptsChanged?: boolean; settled?: boolean; due?: Date | null } = {},
+): Promise<
+  | { ok: false; concepts: number; terms: number }
+  | {
+      ok: true;
+      concepts: number;
+      terms: number;
+      links: number;
+      scope: MeaningScope;
+      termKeys: string[];
+      relinkDue?: Date | null;
+    }
+> {
   const settled = opts.settled ?? true;
->>>>>>> live 0d8455a
   const c = await embedConcepts(orgId);
   const t = await embedTerms(orgId);
-<<<<<<< refactor
   if (c.failed || t.failed) return { ok: false, concepts: c.embedded, terms: t.embedded };
-  if (c.embedded || opts.conceptsChanged) {
-||||||| 60c03b7
-  if (c.failed || t.failed) return { ok: false as const, concepts: c.embedded, terms: t.embedded };
-  const { rebuildIndex } = await import("../candidates/concept-index.server");
-  // New concepts (or labels) can change where any term resolves: relink and
-  // rebuild everything, once. Otherwise only the new terms are linked and only
-  // the CVs that use them rebuilt — nothing is recomputed without new input.
-  if (c.embedded || opts.conceptsChanged) {
-=======
-  if (c.failed || t.failed) return { ok: false as const, concepts: c.embedded, terms: t.embedded };
-  const { rebuildIndex } = await import("../candidates/concept-index.server");
   const changed = c.embedded > 0 || !!opts.conceptsChanged;
-  const { full, due } = relinkPlan({ changed, due: await relinkDue(orgId), settled });
+  const { full, due } = relinkPlan({ changed, due: opts.due ?? null, settled });
   if (full) {
->>>>>>> live 0d8455a
     const { links } = await linkTerms(orgId);
-<<<<<<< refactor
-    return { ok: true, concepts: c.embedded, terms: t.embedded, links, scope: "all", termKeys: [] };
-||||||| 60c03b7
-    await rebuildIndex(orgId);
-    return { ok: true as const, concepts: c.embedded, terms: t.embedded, links, scope: "all" };
-=======
-    await rebuildIndex(orgId);
-    await setRelinkDue(orgId, null);
-    return { ok: true as const, concepts: c.embedded, terms: t.embedded, links, scope: "all" };
->>>>>>> live 0d8455a
+    return {
+      ok: true,
+      concepts: c.embedded,
+      terms: t.embedded,
+      links,
+      scope: "all",
+      termKeys: [],
+      relinkDue: null,
+    };
   }
-<<<<<<< refactor
-  if (!t.keys.length)
-    return { ok: true, concepts: 0, terms: 0, links: 0, scope: "none", termKeys: [] };
-||||||| 60c03b7
-  if (!t.keys.length) return { ok: true as const, concepts: 0, terms: 0, links: 0, scope: "none" };
-=======
-  if (changed) await setRelinkDue(orgId, due);
+  const relinkDue = changed ? due : undefined;
   if (!t.keys.length)
     return {
-      ok: true as const,
+      ok: true,
       concepts: c.embedded,
       terms: 0,
       links: 0,
-      scope: changed ? ("deferred" as const) : ("none" as const),
+      scope: changed ? "deferred" : "none",
+      termKeys: [],
+      relinkDue,
     };
->>>>>>> live 0d8455a
   const { links } = await linkTerms(orgId, t.keys);
-<<<<<<< refactor
-  return { ok: true, concepts: 0, terms: t.embedded, links, scope: "new", termKeys: t.keys };
-||||||| 60c03b7
-  const ids = rowsOf<{ id: string }>(
-    await db.execute(sql`
-      select distinct candidate_id as id from candidate_terms
-      where org_id = ${orgId}::uuid
-        and term_norm = any(${`{${t.keys.map((x) => `"${x.replace(/["\\]/g, "\\$&")}"`).join(",")}}`}::text[])`),
-  ).map((r) => r.id);
-  if (ids.length) await rebuildIndex(orgId, ids);
-  return { ok: true as const, concepts: 0, terms: t.embedded, links, scope: "new" };
-=======
-  const ids = rowsOf<{ id: string }>(
-    await db.execute(sql`
-      select distinct candidate_id as id from candidate_terms
-      where org_id = ${orgId}::uuid
-        and term_norm = any(${`{${t.keys.map((x) => `"${x.replace(/["\\]/g, "\\$&")}"`).join(",")}}`}::text[])`),
-  ).map((r) => r.id);
-  if (ids.length) await rebuildIndex(orgId, ids);
   return {
-    ok: true as const,
+    ok: true,
     concepts: c.embedded,
     terms: t.embedded,
     links,
-    scope: changed ? ("new, full relink put off" as const) : ("new" as const),
+    scope: changed ? "new, full relink put off" : "new",
+    termKeys: t.keys,
+    relinkDue,
   };
->>>>>>> live 0d8455a
 }

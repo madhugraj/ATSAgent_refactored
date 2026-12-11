@@ -532,7 +532,10 @@ export async function conceptsFor(orgId: string, candidateIds: string[]) {
  * candidates' (it writes candidate_terms/candidate_concepts), so the rebuild
  * is composed here, downward (ruling 33). Behaviour as before the split.
  */
-export async function refreshMeaning(orgId: string, opts: { conceptsChanged?: boolean } = {}) {
+export async function refreshMeaning(
+  orgId: string,
+  opts: { conceptsChanged?: boolean; settled?: boolean; due?: Date | null } = {},
+) {
   const r = await refreshMeaningLinks(orgId, opts);
   if (!r.ok) return { ok: false as const, concepts: r.concepts, terms: r.terms };
   if (r.scope === "all") {
@@ -542,11 +545,19 @@ export async function refreshMeaning(orgId: string, opts: { conceptsChanged?: bo
       concepts: r.concepts,
       terms: r.terms,
       links: r.links,
-      scope: "all",
+      scope: r.scope,
+      relinkDue: r.relinkDue,
     };
   }
-  if (r.scope === "none")
-    return { ok: true as const, concepts: 0, terms: 0, links: 0, scope: "none" };
+  if (!r.termKeys.length)
+    return {
+      ok: true as const,
+      concepts: r.concepts,
+      terms: 0,
+      links: 0,
+      scope: r.scope,
+      relinkDue: r.relinkDue,
+    };
   const keys = r.termKeys;
   const ids = rowsOf<{ id: string }>(
     await db.execute(sql`
@@ -555,5 +566,12 @@ export async function refreshMeaning(orgId: string, opts: { conceptsChanged?: bo
         and term_norm = any(${`{${keys.map((x) => `"${x.replace(/["\\]/g, "\\$&")}"`).join(",")}}`}::text[])`),
   ).map((x) => x.id);
   if (ids.length) await rebuildIndex(orgId, ids);
-  return { ok: true as const, concepts: 0, terms: r.terms, links: r.links, scope: "new" };
+  return {
+    ok: true as const,
+    concepts: r.concepts,
+    terms: r.terms,
+    links: r.links,
+    scope: r.scope,
+    relinkDue: r.relinkDue,
+  };
 }
