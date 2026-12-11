@@ -321,3 +321,13 @@ test("boot registers @ats/matching's port, event handler and shadow hook (V5/V6,
   expect(capture).toContain('obsLog.error("kernel.candidate_captured_unhandled"');
   expect(capture).not.toContain("apps/web/src");
 });
+
+test("boot registers the 9b parser shadow as @ats/std's parse-shadow hook (offers prerequisite)", async () => {
+  await import(BOOT_MODULE);
+  const { parseShadowHook } = await import("../packages/std/src/server/cv-text.server");
+  expect(typeof parseShadowHook()).toBe("function");
+  const worker = await Bun.file(
+    joinPath(import.meta.dir, "../apps/web/src/server/voice/worker.ts"),
+  ).text();
+  expect(worker).toContain('import "../../std-ports.server";');
+});

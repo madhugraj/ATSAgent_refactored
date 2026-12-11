@@ -158,7 +158,7 @@ src/lib/capabilities.server.ts,kernel,server,planned,apps/web/src/lib/capabiliti
 src/lib/capabilities.ts,kernel,shared,moved,packages/kernel/src/shared/capabilities.ts
 src/lib/capture.functions.ts,web/server-fn,web,planned,apps/web/src/lib/capture.functions.ts
 src/lib/capture.server.ts,candidates,server,planned,apps/web/src/lib/capture.server.ts
-src/lib/career-ladder.ts,std,shared,planned,apps/web/src/lib/career-ladder.ts
+src/lib/career-ladder.ts,std,shared,moved,packages/std/src/shared/career-ladder.ts
 src/lib/career.ts,matching,shared,moved,packages/matching/src/shared/career.ts
 src/lib/catalogue-export.ts,web/client,web,planned,apps/web/src/lib/catalogue-export.ts
 src/lib/catalogue.functions.ts,web/server-fn,web,planned,apps/web/src/lib/catalogue.functions.ts
@@ -176,7 +176,7 @@ src/lib/cv-format.functions.ts,web/server-fn,web,planned,apps/web/src/lib/cv-for
 src/lib/cv-format.server.ts,candidates,server,planned,apps/web/src/lib/cv-format.server.ts
 src/lib/cv-format.ts,candidates,shared,planned,apps/web/src/lib/cv-format.ts
 src/lib/cv-intake.ts,web/client,web,planned,apps/web/src/lib/cv-intake.ts
-src/lib/cv-text.server.ts,std,server,planned,apps/web/src/lib/cv-text.server.ts
+src/lib/cv-text.server.ts,std,server,moved,packages/std/src/server/cv-text.server.ts
 src/lib/data.ts,web/client,web,planned,apps/web/src/lib/data.ts
 src/lib/database.types.ts,db,shared,moved,packages/db/src/shared/database.types.ts
 src/lib/dedupe.functions.ts,web/server-fn,web,planned,apps/web/src/lib/dedupe.functions.ts
@@ -253,7 +253,7 @@ src/lib/interviewer-brief.server.ts,interviews,server,planned,apps/web/src/lib/i
 src/lib/interviewers.functions.ts,web/server-fn,web,planned,apps/web/src/lib/interviewers.functions.ts
 src/lib/interviewers.server.ts,interviews,server,planned,apps/web/src/lib/interviewers.server.ts
 src/lib/interviews.functions.ts,web/server-fn,web,planned,apps/web/src/lib/interviews.functions.ts
-src/lib/iso.ts,std,shared,planned,apps/web/src/lib/iso.ts
+src/lib/iso.ts,std,shared,moved,packages/std/src/shared/iso.ts
 src/lib/jd-dedupe.ts,requisitions,shared,moved,packages/requisitions/src/shared/jd-dedupe.ts
 src/lib/jd-docx.ts,requisitions,shared,planned,apps/web/src/lib/jd-docx.ts
 src/lib/jd-file.server.ts,requisitions,server,planned,apps/web/src/lib/jd-file.server.ts
@@ -622,7 +622,7 @@ src/server/log.ts,observability,server,moved,packages/observability/src/server/l
 src/server/ontology/concept-ontology.server.ts,analytics,server,planned,apps/web/src/server/ontology/concept-ontology.server.ts
 src/server/ontology/requirement-supply.server.ts,analytics,server,planned,apps/web/src/server/ontology/requirement-supply.server.ts
 src/server/org-agreements.server.ts,legal,server,moved,packages/legal/src/server/org-agreements.server.ts
-src/server/org-currency.ts,org,server,planned,apps/web/src/server/org-currency.ts
+src/server/org-currency.ts,org,server,moved,@ats/org/server
 src/server/org-ontology.server.ts,org,server,planned,apps/web/src/server/org-ontology.server.ts
 src/server/org-setup.server.ts,org,server,planned,apps/web/src/server/org-setup.server.ts
 src/server/panel/assess.server.ts,interviews,server,planned,apps/web/src/server/panel/assess.server.ts
