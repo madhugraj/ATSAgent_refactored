@@ -139,6 +139,12 @@ for (const [ui, user] of users.entries()) {
       a.fn(c.fn, c.data, c.method),
       b.fn(c.fn, c.data, c.method),
     ]);
+    // The same refusal on both sides (e.g. an RBAC denial) is parity, not a diff.
+    if (ra.status === rb.status && ra.error && ra.error === rb.error) {
+      equal++;
+      console.log(`SAME ${label} (same error on both)`);
+      continue;
+    }
     if (ra.status !== rb.status || ra.error || rb.error) {
       const strict = STRICT.has(c.fn);
       if (strict) strictFailures++;
