@@ -39,7 +39,20 @@ export function unknownMigrations(applied, shipped) {
 // checkout ships. Exit 2 if the database is ahead.
 //   kubectl -n ats-agent-prod exec ats-agent-db-1 -- psql -At -d scouts \
 //     -c 'select name from pg_migrations' | node packages/db/scripts/migration-guard.mjs
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compare real paths: on macOS /tmp is a symlink to /private/tmp, so comparing
+// the URL to argv[1] as given silently skipped the check (exit 0, a false pass).
+const { realpathSync } = await import("node:fs");
+const { fileURLToPath: toPath } = await import("node:url");
+const invokedDirectly = (() => {
+  try {
+    return (
+      !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(toPath(import.meta.url))
+    );
+  } catch {
+    return false;
+  }
+})();
+if (invokedDirectly) {
   const { readdirSync, readFileSync } = await import("node:fs");
   const { dirname, join } = await import("node:path");
   const { fileURLToPath } = await import("node:url");
