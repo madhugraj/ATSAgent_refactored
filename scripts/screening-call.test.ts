@@ -13,9 +13,18 @@
  *    calls a stopped worker left behind are recovered.
  * Run: DATABASE_URL=postgres://…/atsagent_test SESSION_SECRET=… bun test scripts/screening-call.test.ts
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { randomBytes } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 
 process.env["SECRET_ENCRYPTION_KEY"] ??= randomBytes(32).toString("base64");
 process.env["SIP_SERVER"] ??= "127.0.0.1";
@@ -1602,7 +1611,60 @@ describe("the hiring desk", () => {
 });
 
 describe("an arranged call, from the desk (10 November)", () => {
+  // The clock is pinned, so "call now" never depends on when CI runs. Before
+  // the pin, the 24 h assertion failed at night and on Sundays (Asia/Kolkata,
+  // Mon–Sat 10:00–19:00). This is a test-only divergence from live, recorded in
+  // docs/refactor/sync-reports/60c03b7..0d8455a.md so the next sync keeps it.
+  const WEDNESDAY_11_IST = new Date("2026-12-16T05:30:00Z");
+  const SATURDAY_2350_IST = new Date("2026-12-19T18:20:00Z");
+  const MONDAY_10_IST = new Date("2026-12-21T04:30:00Z");
+  afterAll(() => setSystemTime());
+
+  test("outside calling hours (Saturday 23:50): call now moves it to Monday 10:00", async () => {
+    setSystemTime(SATURDAY_2350_IST);
+    try {
+      const desk = await import("../apps/web/src/server/desk/desk.server");
+      const { orgMembers, userRoles } = await import("../apps/web/drizzle/schema");
+      await db
+        .insert(orgMembers)
+        .values({ orgId, userId, email: `sc-${stamp}@test.local`, status: "active" } as never)
+        .onConflictDoNothing();
+      await db.insert(userRoles).values({ userId, orgId, role: "recruiter" }).onConflictDoNothing();
+      const { callId, appId } = await seedCall({ status: "approved", attempt: 0 });
+      await db
+        .update(screeningCalls)
+        .set({ dueAt: new Date(Date.now() + 86_400_000) })
+        .where(eq(screeningCalls.id, callId));
+      const [app] = await db
+        .select({ requisitionId: applications.requisitionId })
+        .from(applications)
+        .where(eq(applications.id, appId));
+      const [conv] = await db
+        .insert(hiringConversations)
+        .values({
+          orgId,
+          requisitionId: app!.requisitionId,
+          createdBy: userId,
+          title: "SRE",
+        } as never)
+        .returning();
+      await desk.callCandidateFromDesk(conv as never, userId, {});
+      const [msg] = await db
+        .select({ body: hiringMessages.body })
+        .from(hiringMessages)
+        .where(eq(hiringMessages.conversationId, conv!.id))
+        .orderBy(desc(hiringMessages.createdAt))
+        .limit(1);
+      expect(msg?.body).toMatch(/^It's outside your calling hours \(.*\), so the earliest is /);
+      const [row] = await db.select().from(screeningCalls).where(eq(screeningCalls.id, callId));
+      expect(row!.dueAt!.toISOString()).toBe(MONDAY_10_IST.toISOString());
+    } finally {
+      setSystemTime();
+    }
+  });
+
   test("when, call now, cancel — and a repeat whose reason the record contradicts is cancelled", async () => {
+    setSystemTime(WEDNESDAY_11_IST);
     const desk = await import("../apps/web/src/server/desk/desk.server");
     const { writeAudit } = await import("../apps/web/src/server/audit");
     const { orgMembers, userRoles } = await import("../apps/web/drizzle/schema");
@@ -1671,6 +1733,7 @@ describe("an arranged call, from the desk (10 November)", () => {
     // Nothing left to move or cancel: said plainly.
     await desk.manageCallFromDesk(conv as never, userId, { action: "cancel" });
     expect(await last()).toMatch(/^No screening call is arranged for /);
+    setSystemTime();
   });
 });
 

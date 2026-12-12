@@ -35,6 +35,9 @@ export const EXPLICIT = {
   "src/lib/round-followups.server.ts": "interviews",
   "src/lib/round-negotiation.server.ts": "interviews",
   "src/lib/round-negotiation-drive.server.ts": "interviews",
+  "src/lib/round-email-budget.server.ts": "comms",
+  "src/lib/document-checks.ts": "onboarding",
+  "src/lib/document-upload.server.ts": "onboarding",
 };
 
 export const RULES = [

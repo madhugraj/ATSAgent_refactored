@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, realpathSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error plain .mjs module without types
 import { RENUMBERED, unknownMigrations } from "../scripts/migration-guard.mjs";
@@ -31,5 +33,31 @@ describe("migration guard", () => {
 
   test("every renumbered target ships in the image", () => {
     for (const target of Object.values(RENUMBERED) as string[]) expect(shipped).toContain(target);
+  });
+});
+
+describe("migration guard CLI", () => {
+  const script = join(import.meta.dir, "..", "scripts", "migration-guard.mjs");
+  const run = (path: string, stdin: string) =>
+    spawnSync(process.execPath, [path], { input: stdin, encoding: "utf8" });
+
+  test("refuses (exit 2) when the database is ahead, by its real path", () => {
+    const r = run(script, "9999_from_the_future.sql\n");
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("9999_from_the_future.sql");
+  });
+
+  test("still refuses when invoked through a symlinked directory (no silent pass)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "guard-link-"));
+    const link = join(dir, "scripts");
+    symlinkSync(realpathSync(join(import.meta.dir, "..", "scripts")), link);
+    const r = run(join(link, "migration-guard.mjs"), "9999_from_the_future.sql\n");
+    expect(r.status).toBe(2);
+  });
+
+  test("passes (exit 0) with output when nothing is unknown", () => {
+    const r = run(script, `${shipped[0]}\n`);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("ok:");
   });
 });

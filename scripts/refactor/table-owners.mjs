@@ -105,7 +105,14 @@ const OWNERS = {
     "policy_briefings",
     "policy_findings",
   ],
-  onboarding: ["onboarding_documents", "hrms_employees", "hrms_sync_state", "hrms_field_mappings"],
+  onboarding: [
+    "onboarding_documents",
+    "hrms_employees",
+    "hrms_sync_state",
+    "hrms_field_mappings",
+    "document_upload_links",
+    "onboarding_declarations",
+  ],
   integrations: ["source_integrations", "integration_credentials", "org_linkedin_connections"],
   comms: ["email_outbox", "email_settings", "inbox_messages"],
   distribution: [
