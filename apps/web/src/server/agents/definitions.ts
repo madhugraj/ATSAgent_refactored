@@ -372,7 +372,8 @@ export function registerPhase2Agents(): void {
     // shortlist moves people.
     // 1.9.1: combines both 1.9.0 changes.
     // 1.9.2: search_talent_pool reads skills through the organisation thesaurus; same contract.
-    version: "1.9.2",
+    // 1.9.3: add_to_pipeline skips anyone interviewing or holding an offer in another open role (reported as activeElsewhere).
+    version: "1.9.3",
     owner: "hr_head",
     responsibility:
       "Keeps an approved requisition's pipeline scored, reviewed and full; proposes one ranked final shortlist for a person to decide.",
@@ -854,7 +855,10 @@ export function registerPhase3Agents(): void {
     // offer_interview_slots treats a panellist's own suggested time as their yes,
     // and a suggestion the whole panel agrees goes to the candidate directly.
     // 2.8.1: request_approval gained the shortlist subject (tool contract); no behaviour change.
-    version: "2.8.1",
+    // 2.9.0: (RCA REQ-2026-003) after REOFFER_LIMIT declined offers in a week the
+    // coordinator stops offering and hands the time to a person; one live run per
+    // application; a round already booked is never booked twice.
+    version: "2.9.0",
     owner: "hr_head",
     responsibility:
       "Books the next interview round for candidates who advanced: proposes each round's panel from the panel directory for a person to approve (asking HR to add someone when nobody fits), then free times for that panel, the candidate's choice of time, a meeting link, and invites to both the candidate and the interviewers.",
@@ -1493,7 +1497,9 @@ export function registerPhase6Agents(): void {
     // search_talent_pool matches carry `inBand` and rank in-band first.
     // 1.0.6: request_approval gained the shortlist subject (tool contract); no behaviour change.
     // 1.0.7: combines both 1.0.6 changes.
-    version: "1.0.7",
+    // 1.0.8: add_to_pipeline skips anyone interviewing or holding an offer in another open role (reported as activeElsewhere);
+    // find_past_candidates no longer offers them either.
+    version: "1.0.8",
     owner: "hr_head",
     responsibility:
       "Keeps an approved, published role supplied with candidates: watches applicants by channel, tops up the pipeline from the talent pool, invites strong past candidates to apply, and says what to change when a role is starving.",
@@ -1520,6 +1526,7 @@ export function registerPhase6Agents(): void {
     riskTier: "medium",
     evals: [
       "sourcing: tops up a starving role from the pool and invites past candidates after approval",
+      "sourcing: never pulls someone interviewing in another open role",
     ],
     feature: "agent_sourcing",
     maxSteps: 14,

@@ -1498,6 +1498,86 @@ export const interviewSlotOffers = pgTable(
   ],
 );
 
+/** One step in a round negotiation's timeline. */
+export type NegotiationEvent = {
+  at: string;
+  status: string;
+  commitment: number;
+  note: string;
+};
+
+/**
+ * Where closing a candidate round's time stands (docs/round-negotiation-plan.md,
+ * migration 0131): one row per application and level, derived from offers,
+ * confirmations, bookings and calls by refreshNegotiation.
+ * commitment: 0 none · 1 times proposed · 2 panel agreed · 3 candidate agreed ·
+ * 4 both accepted the booked time.
+ */
+export const roundNegotiations = pgTable(
+  "round_negotiations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    applicationId: uuid("application_id")
+      .notNull()
+      .references(() => applications.id, { onDelete: "cascade" }),
+    level: integer("level").notNull(),
+    status: text("status")
+      .$type<
+        | "seeking"
+        | "proposed"
+        | "panel_agreed"
+        | "candidate_agreed"
+        | "closed"
+        | "handed_off"
+        | "held"
+        | "abandoned"
+      >()
+      .notNull()
+      .default("seeking"),
+    commitment: integer("commitment").notNull().default(0),
+    proposed: jsonb("proposed").$type<{ at: string; by: string }[]>().notNull().default([]),
+    panel: jsonb("panel")
+      .$type<
+        { email: string; state: string; suggestedAt: string | null; answeredAt: string | null }[]
+      >()
+      .notNull()
+      .default([]),
+    candidate: jsonb("candidate")
+      .$type<{
+        state?: string;
+        contactedAt?: string | null;
+        via?: string | null;
+        lastCall?: string | null;
+        answeredAt?: string | null;
+      }>()
+      .notNull()
+      .default({}),
+    offerId: uuid("offer_id").references(() => interviewSlotOffers.id, { onDelete: "set null" }),
+    interviewId: uuid("interview_id").references(() => interviews.id, { onDelete: "set null" }),
+    scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
+    nextStep: text("next_step"),
+    nextStepDue: timestamp("next_step_due", { withTimezone: true }),
+    targetBy: timestamp("target_by", { withTimezone: true }),
+    ownerEmail: text("owner_email"),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    history: jsonb("history").$type<NegotiationEvent[]>().notNull().default([]),
+    /** Escalation ladder for the current overdue step (migration 0132). */
+    nudges: integer("nudges").notNull().default(0),
+    nudgedAt: timestamp("nudged_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("round_negotiations_round_key").on(t.orgId, t.applicationId, t.level),
+    index("round_negotiations_open_idx")
+      .on(t.orgId, t.nextStepDue)
+      .where(sql`closed_at is null`),
+  ],
+);
+
 /**
  * A panelist's or candidate's answer to an interview time (migration 0085):
  * for a booked round (`interviewId`) or for the times about to be e-mailed to
@@ -2545,6 +2625,8 @@ export const orgInsightBuilds = pgTable("org_insight_builds", {
   ontology: jsonb("ontology"),
   ontologyStamp: text("ontology_stamp"),
   builtAt: timestamp("built_at", { withTimezone: true }),
+  /** A full relink of meaning links owed since then, put off while a build was adding concepts. */
+  relinkDueAt: timestamp("relink_due_at", { withTimezone: true }),
 });
 
 export const ontologySnapshots = pgTable("ontology_snapshots", {
@@ -3886,6 +3968,12 @@ export const agentRuns = pgTable(
       .where(
         sql`${t.subjectType} = 'requisition' and ${t.status} in ('queued', 'running', 'awaiting_human') and ${t.mode} = 'live'`,
       ),
+    // One live Interview coordinator run per application (migration 0130).
+    uniqueIndex("agent_runs_active_application_interview_key")
+      .on(t.orgId, t.agentType, t.subjectId)
+      .where(
+        sql`${t.subjectType} = 'application' and ${t.agentType} = 'interview' and ${t.status} in ('queued', 'running', 'awaiting_human') and ${t.mode} = 'live'`,
+      ),
   ],
 );
 
@@ -4145,9 +4233,18 @@ export const hiringMessages = pgTable(
     agentType: text("agent_type"),
     body: text("body").notNull().default(""),
     card: jsonb("card").$type<Record<string, unknown>>(),
+    /** The candidate this message is about (0133); null = the requisition as a whole. */
+    applicationId: uuid("application_id").references(() => applications.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("hiring_messages_conv_idx").on(t.conversationId, t.createdAt)],
+  (t) => [
+    index("hiring_messages_conv_idx").on(t.conversationId, t.createdAt),
+    index("hiring_messages_application_idx")
+      .on(t.applicationId)
+      .where(sql`${t.applicationId} is not null`),
+  ],
 );
 
 /* ------------------------------------------------- agent cost rates (0031) */

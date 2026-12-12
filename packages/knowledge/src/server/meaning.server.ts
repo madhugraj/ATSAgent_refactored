@@ -143,15 +143,54 @@ export async function linkTerms(orgId: string, only?: string[]) {
   return { links: r?.n ?? 0 };
 }
 
+/** A full relink put off this long runs anyway, even while a build is still adding concepts. */
+const RELINK_MAX_DELAY_MS = 2 * 3600_000;
+
+/**
+ * Whether this tick runs the full relink: when one is owed (or new concepts make
+ * one owed now) and the queues are empty, or it has been owed for two hours.
+ * Returns when it fell due (kept for the cap) and whether to relink everything.
+ */
+export function relinkPlan(i: {
+  changed: boolean;
+  due: Date | null;
+  settled: boolean;
+  now?: number;
+}): { full: boolean; due: Date | null } {
+  const now = i.now ?? Date.now();
+  const due = i.due ?? (i.changed ? new Date(now) : null);
+  if (!due) return { full: false, due: null };
+  const overdue = now - due.getTime() >= RELINK_MAX_DELAY_MS;
+  return { full: i.settled || overdue, due };
+}
+
+export type MeaningScope = "all" | "none" | "new" | "deferred" | "new, full relink put off";
+
 /**
  * Embed what is new and relink terms to concepts. The concept-index rebuild
  * that follows is candidates' (refreshMeaning in candidates' concept-index
  * composes both; ruling 33: knowledge never imports candidates). scope "all":
  * every term was relinked; "new": only termKeys were; "none": nothing new.
+ *
+ * New concepts (or labels) can change where any term resolves, which needs a
+ * full relink and index rebuild — O(every term) of nearest-neighbour lookups.
+ * While a build is still adding concepts (`settled: false`), that full pass is
+ * put off ("deferred" / "new, full relink put off"); only the new terms are
+ * linked. When it fell due is kept by the caller (org_insight_builds.relink_due_at
+ * is analytics' table, so knowledge only reads `due` and returns `relinkDue`):
+ * relinkDue null = clear it (after the full relink); a put-off one is noted via
+ * opts.noteDue before the new terms are linked, in live's order.
+ * It runs once when the queues are empty, or after two hours.
  */
 export async function refreshMeaningLinks(
   orgId: string,
-  opts: { conceptsChanged?: boolean } = {},
+  opts: {
+    conceptsChanged?: boolean;
+    settled?: boolean;
+    due?: Date | null;
+    /** Called with when the put-off relink fell due, before the new terms are linked (as live). */
+    noteDue?: (due: Date) => Promise<void>;
+  } = {},
 ): Promise<
   | { ok: false; concepts: number; terms: number }
   | {
@@ -159,19 +198,46 @@ export async function refreshMeaningLinks(
       concepts: number;
       terms: number;
       links: number;
-      scope: "all" | "none" | "new";
+      scope: MeaningScope;
       termKeys: string[];
+      relinkDue?: Date | null;
     }
 > {
+  const settled = opts.settled ?? true;
   const c = await embedConcepts(orgId);
   const t = await embedTerms(orgId);
   if (c.failed || t.failed) return { ok: false, concepts: c.embedded, terms: t.embedded };
-  if (c.embedded || opts.conceptsChanged) {
+  const changed = c.embedded > 0 || !!opts.conceptsChanged;
+  const { full, due } = relinkPlan({ changed, due: opts.due ?? null, settled });
+  if (full) {
     const { links } = await linkTerms(orgId);
-    return { ok: true, concepts: c.embedded, terms: t.embedded, links, scope: "all", termKeys: [] };
+    return {
+      ok: true,
+      concepts: c.embedded,
+      terms: t.embedded,
+      links,
+      scope: "all",
+      termKeys: [],
+      relinkDue: null,
+    };
   }
+  if (changed && due) await opts.noteDue?.(due);
   if (!t.keys.length)
-    return { ok: true, concepts: 0, terms: 0, links: 0, scope: "none", termKeys: [] };
+    return {
+      ok: true,
+      concepts: c.embedded,
+      terms: 0,
+      links: 0,
+      scope: changed ? "deferred" : "none",
+      termKeys: [],
+    };
   const { links } = await linkTerms(orgId, t.keys);
-  return { ok: true, concepts: 0, terms: t.embedded, links, scope: "new", termKeys: t.keys };
+  return {
+    ok: true,
+    concepts: c.embedded,
+    terms: t.embedded,
+    links,
+    scope: changed ? "new, full relink put off" : "new",
+    termKeys: t.keys,
+  };
 }

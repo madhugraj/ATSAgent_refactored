@@ -14,7 +14,8 @@
 // still equals the base.
 //
 // Usage (from the repo root, on a sync branch):
-//   node scripts/refactor/sync.mjs --live ../ATSAgent [--to origin/main] [--dry-run]
+//   node scripts/refactor/sync.mjs --live ../ATSAgent [--to origin/dev/combined] [--dry-run]
+//   (default --to is SOURCE_REF, ruling 38: origin/dev/combined)
 // Writes docs/refactor/sync-reports/<from>..<to>.md and, unless --dry-run,
 // moves docs/refactor/SOURCE_SHA to the synced SHA. Re-runnable: run it every
 // 2–3 days; each run only replays SOURCE_SHA -> live HEAD.
@@ -22,6 +23,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { domainOf } from "./domains.mjs";
+import { SOURCE_REF } from "./source-ref.mjs";
 
 const args = process.argv.slice(2);
 const opt = (name, dflt) => {
@@ -29,7 +31,7 @@ const opt = (name, dflt) => {
   return i >= 0 ? args[i + 1] : dflt;
 };
 const LIVE = path.resolve(opt("live", "../ATSAgent"));
-const TO_REF = opt("to", "origin/main");
+const TO_REF = opt("to", SOURCE_REF);
 const DRY = args.includes("--dry-run");
 const ROOT = process.cwd();
 const BOOTSTRAP = "653ef1f"; // "Phase 1: bootstrap the monorepo at SOURCE_SHA dcb6a4b"

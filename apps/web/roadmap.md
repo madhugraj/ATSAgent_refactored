@@ -46,6 +46,28 @@ Candidate Identification platform work, rows 0 and 5 (`docs/candidate-identifica
 
 # Roadmap
 
+## Interviews from the hiring desk chat (2026-12-10)
+
+- Shipped: the chat answers when a round is, moves it (time, lead, panel) with the person's reason, records a round that did not happen, and cancels — through the Interviews page's cores. Forward hiring decisions followed the same day (select / next round / hold / reject, by the people who decide).
+
+## Interview scheduling guards (2026-12-10, RCA REQ-2026-003)
+
+- Shipped: one live coordinator run per application (migration 0130), no double booking per level, re-offer cap (2 a week, then a person picks), panel agreement needs answers, brief dedupe per time, escalations skip the round's own people, daily decision-waiting chase, unconfirmed-candidate alert 3 hours before, three health rules, Interview coordinator 2.9.0 with an eval that verifies no second live round.
+- Shipped (closing the time, 2026-12-10): a time the panel suggests goes to the candidate when it is at least 2 hours away (same-day included; nearer, the desk is told why); the re-offer cap counts only since the round last did not happen and never stops while the panel has suggested a time; a stop is recorded (`interview.time_unagreed`) and every round with no time booked or on offer for 12 hours is chased daily to the deciders with a ready hiring-desk line; critical health rule `interview.round_without_time` (24 hours). Next: a per-round negotiation engine (parallel asks, deadline-driven plan, channel escalation on silence, commitment level, live state in the desk chat).
+- Shipped (N1, docs/round-negotiation-plan.md): `round_negotiations` (migration 0131) — one live record per candidate round (status seeking → proposed → panel agreed → candidate agreed → closed, or handed off; commitment 0–4; proposed times; panel and candidate answers; next step and deadline; owner; target; timeline), derived from offers, answers, bookings and calls on every change and by the agent tick; open rounds backfilled on first tick. No behaviour change yet.
+- Shipped (N2): deadlines worked back from the slot (a candidate must pick 2 hours before the earliest time); an escalation ladder per overdue step (migration 0132: at the deadline the step's owner acts again — `interview.time_needed` asks the Interview coordinator for times, an e-mailed candidate is phoned, or the desk is told; 2 hours later or past the 24-hour target the deciders are e-mailed and the desk told with the booking line; then daily), replacing the 12-hour unbooked chase; critical health rule `interview.negotiation_overdue`.
+- Fixed (2026-12-11, Sweatha L2): one source of truth per round — booking or moving a round (chat, Interviews, agent, panel change) closes every other open time offer for it (e-mails withdrawn, panel questions superseded, waiting scheduling calls stopped), so a late panel answer can no longer send the candidate a second time; the hiring desk checks availability without booking, changes a round's length, checks the panel is free before booking, and says when nothing would change instead of re-sending invites.
+
+## One live pipeline per candidate (2026-12-09)
+
+- Shipped: closing a role closes its open applications (Kept for later,
+  "Role closed") and cancels waiting screening calls; agents skip candidates
+  interviewing or holding an offer in another open role; a second open role
+  with the same title, department and location is refused; the Hiring desk and the
+  dialler never screen for a role that is not open (PR #224). Intake 1.9.3,
+  Sourcing 1.0.8.
+- Next: backfill — close the open applications of roles closed before this.
+
 ## Talent pool paged on the server (2026-12-04, perf plan Phase 2)
 
 - [x] The Talent pool page asks the server for one page of 100 rows (`poolPage`, `src/lib/pool.functions.ts`, org-scoped). Filtering uses the same views, search and column filters as before (`src/lib/pool-table.ts`). The server also returns the counts, the filter options and the ids of every match, so select-all and bulk actions still cover the whole result. "Show more" loads the next page. CSV export asks for the whole filtered list. The page no longer downloads every candidate, application, score and verification. "Incomplete parsing" now counts work history from the stored history length; the slim list had been flagging everyone.
@@ -502,6 +524,9 @@ Plan: `docs/org-context-agent-plan.md` (decided 2026-10-27; O0 built 2026-10-27,
 - [x] Hiring desk progress tracker: Need › Requisition approval › Job description › Candidates › Screening › Interviews › Hiring decision › Offer › Pre-onboarding & joining, with the next step, the responsible agent's state (working / waiting / stopped / switched off), **Try again** for a stopped run and **Switch it on** for a switched-off agent
 - [x] Plain, vendor-neutral reasons when a thread's agent stops; a thread message when the next agent is switched off; approval chains labelled "Approval n of 3 · role", decided cards collapsed and a repeated brief hidden
 - [x] Fix: Gemini thinking models — the gateway now keeps each tool call's `thoughtSignature` and sends it back (agents on Gemini failed on their second turn)
+- [x] Fix: a paused agent run (for example a panel agent waiting on the HR head's panel review) no longer fails with "Invalid thought signature" when it resumes after a deploy or on the fallback model — the gateway sends Gemini's documented skip-validation stand-in instead of signatures the serving model did not issue, retries once on the primary when the provider rejects them, and health rule `skills.thought_signature` flags any run that still fails this way
+- [x] Hiring desk read by candidate: messages carry the candidate they are about (`hiring_messages.application_id`, migration 0133, backfilled from run subjects); the thread groups and filters by candidate, the composer speaks about the filtered candidate, run failures name the agent by its label, and rejection cards leave out candidates who moved on since the batch was proposed; workflow run threads get the same chips and grouping (requests of runs a workflow adopts carry their candidate), without the composer scoping
+- [x] Fix: agents are always named by their label ("L3 panel agent"), never their internal id ("panel_l3") — one `agentDisplayName` helper for the desk, workflows and admin screens, old saved messages read with the label, and a test fails on any new raw-id fallback
 - [x] "Ask the agents" renamed "Give the agents a task" (for existing roles) and points new hiring needs to the Hiring desk; the HR copilot is labelled "Help and questions" with a link to the Hiring desk
 
 ## Agentic platform — Phase 6a: hiring desk (2026-10-07)
@@ -645,6 +670,7 @@ ATSAgent builds, runs and deploys with no Lovable packages, routes, env vars or 
 
 - [x] Build — `@lovable.dev/vite-tanstack-config` replaced by an explicit `vite.config.ts` (TanStack Start, Tailwind, tsconfig paths, React, Nitro `node-server` on build); `bun.lock` resolves from the public npm registry
 - [x] Email — first-party transports only: SMTP (`SMTP_URL`), else Microsoft Graph client-credentials `sendMail` as the `EMAIL_FROM` mailbox (`MICROSOFT_OAUTH_*` keys) when the tenant blocks SMTP basic auth; `@lovable.dev/email-js`, `@lovable.dev/webhooks-js`, the `/lovable/email/*` routes and the four auth templates only they rendered are gone
+- [x] Microsoft 365 careers mailbox (Integrations → Sourcing): an organisation that cannot forward careers@ presses Connect and signs in as that mailbox (ATSIQ's Microsoft app, delegated Mail.Read, rotated refresh token kept encrypted), or under Advanced pastes its own Entra app (application Mail.Read, limited to that mailbox by an application access policy); `/api/public/inbox-sync` reads new mail with attachments every run and files it through the same intake as forwarded mail — read-only, deduplicated by message id, failures shown on the card
 - [x] Careers inbox — the Gmail reader behind Lovable's connector gateway is retired; mail arrives only through each organisation's careers address (signed inbound webhook), and `/api/public/inbox-sync` now scores what arrived
 - [x] Leftovers — `@supabase/supabase-js`, the unused Supabase clients, editor-preview auth/error hooks, `.lovable/`, `supabase/` and `drizzle/migrations/` removed; DB types live in `src/lib/database.types.ts`, cron auth in `src/server/cron-auth.ts`
 - [x] Config — `LOVABLE_CRON_SECRET(_PREVIOUS)` renamed to `CRON_SECRET(_PREVIOUS)`; migration `0023` moves `ai_settings` off the `'lovable'` provider default to `openai` / `gpt-5.5`

@@ -21,9 +21,11 @@ import {
   applicantSender,
   displayName,
   emailInText,
+  recipientAddresses,
   onInboundMail,
   // SHIM: remove in Phase 8 (each moved symbol re-points to @ats/comms/server)
   type InboundAttachment,
+  type InboundMail,
   type InboundResult,
   type ResolvedInbound,
 } from "@ats/comms/server";
@@ -333,4 +335,21 @@ async function filePreOnboardingAttachments(input: {
     }
   }
   return filed;
+}
+
+/**
+ * Record and import one mail for a known organisation (live 0d8455a, the
+ * Microsoft 365 mailbox poller). The poller already knows the organisation from
+ * its connection, so a forwarded or Bcc'd application can never be filed under
+ * another tenant. Recipient resolution lives in @ats/comms (ruling 4); this
+ * builds the same ResolvedInbound the comms transport hands localInboxHandler.
+ */
+export async function fileMailForOrg(orgId: string, mail: InboundMail): Promise<InboundResult> {
+  return localInboxHandler({
+    orgId,
+    mail,
+    sender: displayName(mail.from ?? ""),
+    addresses: recipientAddresses(mail.to ?? ""),
+    attachments: mail.attachments ?? [],
+  });
 }

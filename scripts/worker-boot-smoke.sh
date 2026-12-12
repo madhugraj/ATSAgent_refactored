@@ -29,7 +29,7 @@ LOGS=$(mktemp -d)
 expect_wired() { # name, wanted names...
   local name=$1; shift
   local line
-  line=$(grep -o "boot.wired [a-z,-]*" "$LOGS/$name.log" | head -1)
+  line=$(grep -o "boot.wired [a-z0-9,-]*" "$LOGS/$name.log" | head -1)
   for w in "$@"; do
     case ",${line#boot.wired }," in
       *",$w,"*) ;;
@@ -102,7 +102,7 @@ else
   for _ in $(seq 1 20); do grep -q "boot.wired" "$LOGS/web-server.log" && break; sleep 0.25; done
   kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null
   rm -rf "$wdir"
-  expect_wired web-server $WIRED_COMMON screening-grade-prompt-port
+  expect_wired web-server $WIRED_COMMON screening-grade-prompt-port m365-mailbox-connect
 fi
 rm -rf "$LOGS"
 exit $fail
