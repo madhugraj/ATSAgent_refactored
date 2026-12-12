@@ -7,4 +7,3 @@ export * from "./pipeline.server";
 export * from "./stage-events.server";
 export * from "./assessment-timeline.server";
 export * from "./one-pipeline.server";
-export * from "./domain-events.server";

@@ -9,7 +9,8 @@ import { and, desc, eq, like, sql } from "drizzle-orm";
 import { jdIncompleteReason } from "../shared/jd-quality";
 
 import { db, jobDescriptions, organizations, profileMatchRuns, requisitions } from "@ats/db/server";
-import { emitAgentEvent, emitDomainEvent } from "@ats/kernel/server";
+import { applicationsClosePort, emitAgentEvent, emitDomainEvent } from "@ats/kernel/server";
+import { log } from "@ats/observability/server";
 import {
   assertRole,
   APPROVER_ROLE,
@@ -356,10 +357,7 @@ export async function advanceRequisitionCore(
       "Someone else decided this requisition at the same moment — refresh to see where it is now.",
     );
 
-  // Closing a role takes its job-board postings down with it, and (live
-  // 0d8455a, one live pipeline) closes its open applications: @ats/pipeline's
-  // requisition.closed subscriber keeps everyone before an offer for later and
-  // cancels their waiting screening calls. Postings close best-effort,
+  // Closing a role takes its job-board postings down with it — best-effort,
   // announced through the kernel domain event (map §5): distribution's
   // subscriber (registered in boot.ts) fronts the same
   // closePostingsForRequisition this core used to call directly, and
@@ -372,11 +370,27 @@ export async function advanceRequisitionCore(
       payload: {
         requisitionId: input.id,
         actor: { memberEmail: actor.memberEmail, userId: actor.userId },
-        // Live 0d8455a: @ats/pipeline's subscriber closes the role's open
-        // applications, labelling an agent-driven close "(via agent)".
-        via: actor.via ?? null,
       },
     });
+    // …and its open applications: no one waits on, or is contacted for, a
+    // closed role (live 0d8455a). Through the kernel applications-close port
+    // (pipeline registers it; requisitions sits below pipeline). Awaited with
+    // no catch, as live: a failed close fails the requisition close.
+    const closeApplications = applicationsClosePort();
+    if (!closeApplications) {
+      log.error("kernel.applications_close_port_unregistered", {
+        org_id: actor.orgId,
+        requisition_id: input.id,
+      });
+      throw new Error(
+        "The role's open applications could not be closed (applications-close port not registered).",
+      );
+    }
+    await closeApplications(
+      actor.orgId,
+      input.id,
+      actor.via ? `${actor.memberEmail} (via agent)` : actor.memberEmail,
+    );
   }
 
   await emitAgentEvent({

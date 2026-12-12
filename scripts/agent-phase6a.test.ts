@@ -54,6 +54,10 @@ mock.module("@ats/ai/server", () => ({
 }));
 
 const { db } = await import("../apps/web/src/server/db");
+// No boot.ts here: wire the pipeline ports (the applications-close port that
+// closing a role needs, sync 0d8455a), as the unstaffed-round test does.
+const { wirePipelinePorts } = await import("../apps/web/src/pipeline-ports.server");
+wirePipelinePorts();
 const {
   agentEvents,
   agentPolicies,
