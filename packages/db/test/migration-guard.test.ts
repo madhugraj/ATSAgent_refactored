@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, realpathSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error plain .mjs module without types
 import { RENUMBERED, unknownMigrations } from "../scripts/migration-guard.mjs";
@@ -35,13 +37,6 @@ describe("migration guard", () => {
 });
 
 describe("migration guard CLI", () => {
-  const { spawnSync } = require("node:child_process") as typeof import("node:child_process");
-  const {
-    mkdtempSync,
-    symlinkSync,
-    realpathSync: real,
-  } = require("node:fs") as typeof import("node:fs");
-  const { tmpdir } = require("node:os") as typeof import("node:os");
   const script = join(import.meta.dir, "..", "scripts", "migration-guard.mjs");
   const run = (path: string, stdin: string) =>
     spawnSync(process.execPath, [path], { input: stdin, encoding: "utf8" });
@@ -55,7 +50,7 @@ describe("migration guard CLI", () => {
   test("still refuses when invoked through a symlinked directory (no silent pass)", () => {
     const dir = mkdtempSync(join(tmpdir(), "guard-link-"));
     const link = join(dir, "scripts");
-    symlinkSync(real(join(import.meta.dir, "..", "scripts")), link);
+    symlinkSync(realpathSync(join(import.meta.dir, "..", "scripts")), link);
     const r = run(join(link, "migration-guard.mjs"), "9999_from_the_future.sql\n");
     expect(r.status).toBe(2);
   });
