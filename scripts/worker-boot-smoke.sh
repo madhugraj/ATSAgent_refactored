@@ -97,9 +97,26 @@ else
   (cd "$wdir" && exec env DATABASE_URL=postgres://127.0.0.1:1/none SESSION_SECRET="$(rand)" \
     PORT=$WEB_SMOKE_PORT HOST=127.0.0.1 node index.mjs >"$LOGS/web-server.log" 2>&1) &
   wpid=$!
-  for _ in $(seq 1 40); do grep -q "Listening on" "$LOGS/web-server.log" && break; sleep 0.25; done
-  curl -s -o /dev/null -m 10 "http://127.0.0.1:$WEB_SMOKE_PORT/" || true
-  for _ in $(seq 1 20); do grep -q "boot.wired" "$LOGS/web-server.log" && break; sleep 0.25; done
+  # Each phase waits up to 30s and fails loudly; a refused first request
+  # (server not listening yet) used to skip boot silently (flake, 3 hits).
+  web_fail() { echo "::error::web-server smoke: $1"; tail -n 50 "$LOGS/web-server.log"; fail=1; }
+  wok=0
+  for _ in $(seq 1 120); do grep -q "Listening on" "$LOGS/web-server.log" && { wok=1; break; }; sleep 0.25; done
+  [ "$wok" = 1 ] || web_fail "no 'Listening on' within 30s"
+  if [ "$wok" = 1 ]; then
+    wok=0
+    for _ in $(seq 1 60); do
+      code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "http://127.0.0.1:$WEB_SMOKE_PORT/" || true)
+      [ -n "$code" ] && [ "$code" != 000 ] && { wok=1; break; }
+      sleep 0.5
+    done
+    [ "$wok" = 1 ] || web_fail "no HTTP response on 127.0.0.1:$WEB_SMOKE_PORT within 30s"
+  fi
+  if [ "$wok" = 1 ]; then
+    wok=0
+    for _ in $(seq 1 120); do grep -q "boot.wired" "$LOGS/web-server.log" && { wok=1; break; }; sleep 0.25; done
+    [ "$wok" = 1 ] || web_fail "no boot.wired line within 30s of the first response"
+  fi
   kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null
   rm -rf "$wdir"
   expect_wired web-server $WIRED_COMMON screening-grade-prompt-port m365-mailbox-connect
