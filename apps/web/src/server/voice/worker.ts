@@ -23,13 +23,24 @@ import { sipLine } from "./sip-line";
 // stage moves (stage-events → kernel desk-roles port) and candidate intake
 // (@ats/candidates identity effects). Register both here, as boot.ts does
 // (map §11 ruling 12; scripts/boot-wiring.test.ts checks the bundle).
-import "../../lib/desk-roles.server";
-import "../candidates/identity-effects.server";
-import "../../pipeline-ports.server";
-import "../../lib/labour-rules-port.server";
-import "./voice-ports.server";
-import "../../matching-ports.server";
-import "../../std-ports.server";
+import { wireDeskRolesPort } from "../../lib/desk-roles.server";
+import { wireCandidateIdentityEffects } from "../candidates/identity-effects.server";
+import { wirePipelinePorts } from "../../pipeline-ports.server";
+import { wireLabourRulesPort } from "../../lib/labour-rules-port.server";
+import { wireVoicePorts } from "./voice-ports.server";
+import { wireMatchingPorts } from "../../matching-ports.server";
+import { wireStdPorts } from "../../std-ports.server";
+import { wiredNames } from "../../boot-wired";
+
+// App-side kernel ports and effects, called explicitly (boot.ts header).
+wireDeskRolesPort();
+wireCandidateIdentityEffects();
+wirePipelinePorts();
+wireLabourRulesPort();
+wireVoicePorts();
+wireMatchingPorts();
+wireStdPorts();
+console.info(`boot.wired ${wiredNames().join(",")}`);
 
 const POLL_MS = 15_000;
 

@@ -1,4 +1,4 @@
-import "../server/candidates/identity-effects.server"; // registers the intake identity port
+import { wireCandidateIdentityEffects } from "../server/candidates/identity-effects.server"; // registers the intake identity port (called below: a bare import is tree-shaken)
 /**
  * Public job-application intake — createServerFn wrappers (map §11 ruling 2
  * precedent): the cores live in @ats/distribution/server
@@ -21,6 +21,8 @@ import {
   type PublicJob,
 } from "@ats/distribution/server";
 import { z } from "zod";
+
+wireCandidateIdentityEffects();
 
 const IdInput = z.object({ requisitionId: z.string().uuid() });
 

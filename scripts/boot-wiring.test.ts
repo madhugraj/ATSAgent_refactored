@@ -177,11 +177,25 @@ test("the voice worker entry (no boot.ts) registers both pipeline/intake ports",
   const src = await Bun.file(
     joinPath(import.meta.dir, "../apps/web/src/server/voice/worker.ts"),
   ).text();
-  expect(src).toContain('import "../../lib/desk-roles.server";');
-  expect(src).toContain('import "../candidates/identity-effects.server";');
-  expect(src).toContain('import "../../pipeline-ports.server";');
-  expect(src).toContain('import "../../lib/labour-rules-port.server";');
-  expect(src).toContain('import "./voice-ports.server";');
+  // Named import + explicit call: a bare import is tree-shaken from the build.
+  expect(src).toContain('import { wireDeskRolesPort } from "../../lib/desk-roles.server";');
+  expect(src).toMatch(/^wireDeskRolesPort\(\);$/m);
+  // Named import + explicit call: a bare import is tree-shaken from the build.
+  expect(src).toContain(
+    'import { wireCandidateIdentityEffects } from "../candidates/identity-effects.server";',
+  );
+  expect(src).toMatch(/^wireCandidateIdentityEffects\(\);$/m);
+  // Named import + explicit call: a bare import is tree-shaken from the build.
+  expect(src).toContain('import { wirePipelinePorts } from "../../pipeline-ports.server";');
+  expect(src).toMatch(/^wirePipelinePorts\(\);$/m);
+  // Named import + explicit call: a bare import is tree-shaken from the build.
+  expect(src).toContain(
+    'import { wireLabourRulesPort } from "../../lib/labour-rules-port.server";',
+  );
+  expect(src).toMatch(/^wireLabourRulesPort\(\);$/m);
+  // Named import + explicit call: a bare import is tree-shaken from the build.
+  expect(src).toContain('import { wireVoicePorts } from "./voice-ports.server";');
+  expect(src).toMatch(/^wireVoicePorts\(\);$/m);
 });
 
 test("boot registers voice's scheduling-call port; slot offers fall back to e-mail without it", async () => {
@@ -312,7 +326,9 @@ test("boot registers @ats/matching's port, event handler and shadow hook (V5/V6,
   const worker = await Bun.file(
     joinPath(import.meta.dir, "../apps/web/src/server/voice/worker.ts"),
   ).text();
-  expect(worker).toContain('import "../../matching-ports.server";');
+  // Named import + explicit call: a bare import is tree-shaken from the build.
+  expect(worker).toContain('import { wireMatchingPorts } from "../../matching-ports.server";');
+  expect(worker).toMatch(/^wireMatchingPorts\(\);$/m);
   // Unregistered is loud, never silent: capture logs before falling back.
   const capture = await Bun.file(
     joinPath(import.meta.dir, "../packages/candidates/src/server/capture.server.ts"),
@@ -329,5 +345,7 @@ test("boot registers the 9b parser shadow as @ats/std's parse-shadow hook (offer
   const worker = await Bun.file(
     joinPath(import.meta.dir, "../apps/web/src/server/voice/worker.ts"),
   ).text();
-  expect(worker).toContain('import "../../std-ports.server";');
+  // Named import + explicit call: a bare import is tree-shaken from the build.
+  expect(worker).toContain('import { wireStdPorts } from "../../std-ports.server";');
+  expect(worker).toMatch(/^wireStdPorts\(\);$/m);
 });

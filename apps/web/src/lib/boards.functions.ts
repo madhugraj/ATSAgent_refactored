@@ -1,4 +1,4 @@
-import "../server/candidates/identity-effects.server"; // registers the intake identity port
+import { wireCandidateIdentityEffects } from "../server/candidates/identity-effects.server"; // registers the intake identity port (called below: a bare import is tree-shaken)
 /**
  * Client-reached board server functions: publishing state + actions for a
  * requisition, webhook token rotation, and the connection-completion summary
@@ -23,6 +23,8 @@ import {
 import { requireOrg, requireRole } from "./auth.middleware";
 import { requireCapability } from "./capabilities.server";
 import { seedSourceIntegrations } from "../server/integration-seeds.server";
+
+wireCandidateIdentityEffects();
 
 const PROVIDERS = ["linkedin", "indeed", "naukri"] as const;
 const ProviderEnum = z.enum(PROVIDERS);

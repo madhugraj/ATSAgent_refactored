@@ -1,4 +1,4 @@
-import "../server/candidates/identity-effects.server"; // registers the intake identity port
+import { wireCandidateIdentityEffects } from "../server/candidates/identity-effects.server"; // registers the intake identity port (called below: a bare import is tree-shaken)
 import { poolUseFor } from "./job-channels";
 import { computeIdentityKeys } from "./candidates/identity-normalise";
 import { and, eq, isNull } from "drizzle-orm";
@@ -9,6 +9,8 @@ import { db } from "../server/db";
 import { candidates, users } from "@db/schema";
 import { assertRole, requireOrg } from "./auth.middleware";
 import { requireCapability } from "./capabilities.server";
+
+wireCandidateIdentityEffects();
 
 /**
  * Permanently delete candidates and everything attached to them:

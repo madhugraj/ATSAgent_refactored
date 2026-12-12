@@ -39,6 +39,12 @@ KANIKO=gcr.io/kaniko-project/executor:v1.23.2
 MIGRATIONS_DIR=packages/db/drizzle/pg-migrations
 
 SHA="" SKIP_BUILD=0 MIGRATIONS="" YES=0 APPROVED=0
+# The AI stub is for the local cut-over test rig only (packages/ai/src/server/ai-stub.ts).
+for a in "$@"; do
+  case "$a" in *AI_STUB*|*ai_stub*) echo "refusing: AI_STUB is never deployed (local cut-over rig only)" >&2; exit 2 ;; esac
+done
+if env | grep -q '^AI_STUB'; then echo "refusing: AI_STUB is set in this shell; unset it before deploying" >&2; exit 2; fi
+
 while [ $# -gt 0 ]; do
   case "$1" in
     --sha) SHA="$2"; shift 2 ;;

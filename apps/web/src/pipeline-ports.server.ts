@@ -8,9 +8,23 @@
  */
 import { registerScreeningKitPort } from "@ats/kernel/server";
 import { registerAppAgentPort } from "./agent-port.server";
+import { markWired } from "./boot-wired";
 
-registerAppAgentPort();
-registerScreeningKitPort(async (input) => {
-  const { prepareScreeningKitForPairing } = await import("./lib/screening-kit.server");
-  return prepareScreeningKitForPairing(input);
-});
+let wired = false;
+/**
+ * Explicit registration (called by boot.ts / the voice worker): a called named
+ * import cannot be tree-shaken from the production build, unlike a bare
+ * side-effect import. Idempotent; also runs at load for direct importers (tests).
+ */
+export function wirePipelinePorts(): void {
+  if (wired) return;
+  wired = true;
+  markWired("pipeline-ports");
+  registerAppAgentPort();
+  registerScreeningKitPort(async (input) => {
+    const { prepareScreeningKitForPairing } = await import("./lib/screening-kit.server");
+    return prepareScreeningKitForPairing(input);
+  });
+}
+
+wirePipelinePorts();
