@@ -29,7 +29,7 @@ LOGS=$(mktemp -d)
 expect_wired() { # name, wanted names...
   local name=$1; shift
   local line
-  line=$(grep -o "boot.wired [a-z,-]*" "$LOGS/$name.log" | head -1)
+  line=$(grep -o "boot.wired [a-z0-9,-]*" "$LOGS/$name.log" | head -1)
   for w in "$@"; do
     case ",${line#boot.wired }," in
       *",$w,"*) ;;
