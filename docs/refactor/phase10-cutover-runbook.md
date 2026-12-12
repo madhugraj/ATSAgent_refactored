@@ -93,6 +93,11 @@ kubectl -n ats-agent-prod exec ats-agent-db-1 -- psql -At -d scouts -c 'select n
   | node packages/db/scripts/migration-guard.mjs     # exit 2 + the names = STOP: sync them in first
 ```
 
+**Read the output; the exit code alone is not enough.** PASS only if the guard prints its explicit line
+`ok: <n> applied, none unknown; <m> pending in this checkout` and `<n>` matches the row count of `pg_migrations`.
+**STOP** if it prints `REFUSING`, prints anything else, or prints **nothing** (an empty output is a failure, even
+with exit 0: that is how a skipped check looks).
+
 The only names allowed without a matching file are the three renumbered ones (`RENUMBERED` in
 `migration-guard.mjs`: 0046/0052 org_agreements, 0068/0070 panel_directory, 0094/0095 candidate_identity), and only
 while their replacement ships. The migrate Job (`migrate-pg.mjs`) runs the same check first and refuses to apply
