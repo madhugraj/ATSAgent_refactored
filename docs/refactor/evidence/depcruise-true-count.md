@@ -104,3 +104,16 @@ depcruise reports first):
 so about 47 warnings. depcruise reports one representative cycle per module, so a fix can
 surface a cycle that was hidden behind another; the real number has to be measured. WARN_MAX
 follows each measured drop, as before.
+
+## Sync 0d8455a (2026-12-11): +6 app-internal cycles from live code, WARN_MAX 45 → 51
+
+Approved by the reviewer on these conditions: each cycle comes verbatim from live `dev/combined` (the sync does not refactor), and none goes through a package's own barrel or an upward package import. All six are `apps/web/src` ↔ `apps/web/src`, and no `packages/` module appears in any of them.
+
+| New cycle (first module depcruise reports)                                                                                                                          | Live origin (0d8455a)                                        | Owner | Dies in                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ----- | ---------------------------------------------------------------------------------------- |
+| `lib/integrations.server` ↔ `lib/m365-mailbox.server`                                                                                                               | M365 careers mailbox (#227): test-connection ↔ secrets store | Dev 1 | comms home for m365-mailbox (ruling 26) through the org credential store, after cut-over |
+| `lib/interviews.functions` → `lib/round-negotiation.server` → `lib/interview-reminders.server` → back                                                               | round negotiation                                            | Dev 1 | interviews move (deferred until after cut-over)                                          |
+| `lib/interview-confirmations.server` → `lib/slot-offers.server` → back                                                                                              | round guards (REQ-2026-003)                                  | Dev 1 | interviews move                                                                          |
+| `lib/interviews.functions` ↔ `server/panel/review.server` / `lib/slot-offers.server`; `interviewer-brief` → `panelist-links` → `interviews.functions`               | round guards and negotiation                                 | Dev 1 | interviews move (cores split, #132, then the package)                                    |
+| `lib/interview-reminders.server` (via `interviews.functions` → `round-negotiation`)                                                                                 | round follow-ups                                             | Dev 1 | interviews move                                                                          |
+| `server/agents/orchestrator.server` → `lib/round-negotiation-drive.server` → `server/voice/scheduling-request` → `confirm-calls` → `server/desk/desk.server` → back | the orchestrator drives round negotiation                    | Dev 1 | Phase 7 agents move (orchestrator calls interviews through a port)                       |

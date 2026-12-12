@@ -15,6 +15,11 @@ process.env["MICROSOFT_OAUTH_CLIENT_SECRET"] ??= "test-secret";
 process.env["OAUTH_STATE_SECRET"] ??= "test-oauth-state-secret-0123456789abcdef";
 
 const { db } = await import("@ats/db/server");
+// No boot.ts here: wire the intake identity effects the CV filing needs, as
+// boot.ts does (the unstaffed-round test does the same with pipeline-ports).
+const { wireCandidateIdentityEffects } =
+  await import("../apps/web/src/server/candidates/identity-effects.server");
+wireCandidateIdentityEffects();
 const { auditLog, candidates, inboxMessages, organizations, sourceIntegrations, users } =
   await import("../apps/web/drizzle/schema");
 const { readSecrets, writeSecrets } = await import("../apps/web/src/lib/integrations.server");
