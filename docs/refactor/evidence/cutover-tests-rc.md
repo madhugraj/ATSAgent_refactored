@@ -71,10 +71,17 @@ Operational findings held privately by the reviewer and PO.
 
 ## Deletions
 
-| When (UTC)          | What                                                                                                                                   |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-12-11 11:50    | `/tmp/cutover-live` (the live app build copy used for §D)                                                                              |
-| 2026-12-12 10:09    | `/tmp/prodman.jnva` (redacted rev 98 manifest, 0 Secrets; render; chart copy), by the reviewer session                                 |
-| 2026-12-12 10:11    | `/tmp/vals.*` (helm values of rev 98 and 105, never printed)                                                                           |
-| 2026-12-12 19:01    | the previous local copy (`dropdb atsagent_cutover_test`) before the fresh restore                                                      |
-| **before cut-over** | **pending:** stop the app (PID), `pg_ctl stop`, delete `/tmp/cutover-pg16`, the dump, the migration list and the app logs; record here |
+| When (UTC)          | What                                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------------------ |
+| 2026-12-11 11:50    | `/tmp/cutover-live` (the live app build copy used for §D)                                              |
+| 2026-12-12 10:09    | `/tmp/prodman.jnva` (redacted rev 98 manifest, 0 Secrets; render; chart copy), by the reviewer session |
+| 2026-12-12 10:11    | `/tmp/vals.*` (helm values of rev 98 and 105, never printed)                                           |
+| 2026-12-12 19:01    | the previous local copy (`dropdb atsagent_cutover_test`) before the fresh restore                      |
+| 2026-12-12 19:20:56 | stopped the refactored test app on 9001 (by PID)                                                       |
+| 2026-12-12 19:20:57 | stopped the temp PG16 (`pg_ctl stop`)                                                                  |
+| 2026-12-12 19:20:57 | deleted `/tmp/cutover-pg16` (the restored prod copy)                                                   |
+| 2026-12-12 19:20:58 | deleted the prod export (`scouts-standby-20261210T173846Z.dump`)                                       |
+| 2026-12-12 19:20:58 | deleted the prod migration name lists                                                                  |
+| 2026-12-12 19:20:58 | deleted the app logs (9001, 9002)                                                                      |
+| 2026-12-12 19:21:01 | deleted the test checkout (build and synthetic upload files)                                           |
+| 2026-12-12 (after)  | deleted the remaining prod-derived local outputs (walk and §D compare outputs, build logs)             |
