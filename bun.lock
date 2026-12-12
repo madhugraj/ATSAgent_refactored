@@ -162,6 +162,7 @@
       "name": "@ats/comms",
       "dependencies": {
         "@ats/db": "workspace:*",
+        "@ats/desk-core": "workspace:*",
         "@ats/observability": "workspace:*",
         "@ats/storage": "workspace:*",
         "@react-email/components": "^1.0.12",
@@ -416,6 +417,7 @@
         "@ats/auth": "workspace:*",
         "@ats/db": "workspace:*",
         "@ats/kernel": "workspace:*",
+        "@ats/observability": "workspace:*",
         "@ats/org": "workspace:*",
         "drizzle-orm": "^0.45.4",
         "zod": "^4.6.7",

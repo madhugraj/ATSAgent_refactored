@@ -344,7 +344,7 @@ export async function dispatchAgentDigests(
         a.firstSeenAt.getTime() - b.firstSeenAt.getTime(),
     );
     const {
-      AGENT_LABEL,
+      agentDisplayName,
     } = // SHIM(upward): resolve in Phase 7 (agents), or inject the label map at boot
       await import("@/lib/agents.catalog");
     const short = (d: Date) => {
@@ -363,10 +363,7 @@ export async function dispatchAgentDigests(
     };
     const issueRows = issues.slice(0, 40).map((i) => ({
       severity: i.severity,
-      agent:
-        i.agentType === "*"
-          ? "Orchestrator"
-          : (AGENT_LABEL[i.agentType] ?? i.agentType.replace(/_/g, " ")),
+      agent: i.agentType === "*" ? "Orchestrator" : agentDisplayName(i.agentType),
       title: i.title.slice(0, 200),
       since: short(i.firstSeenAt),
     }));

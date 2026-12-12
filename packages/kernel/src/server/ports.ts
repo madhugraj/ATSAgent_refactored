@@ -334,3 +334,28 @@ export function registerClaimVerificationPort(port: ClaimVerificationPort | null
 export function claimVerificationPort(): ClaimVerificationPort | null {
   return claimVerificationImpl;
 }
+
+/**
+ * Closing a role closes its open applications (live 0d8455a, one live
+ * pipeline; ruling 34: a port because the caller needs the outcome).
+ * Requisitions sits below pipeline in the L3 chain, so it calls this port and
+ * pipeline registers closeApplicationsForRole (apps/web/src/pipeline-ports.server.ts,
+ * called by boot.ts and the voice worker; boot-wiring asserted). The caller
+ * awaits it and lets errors propagate, as live does: a failed close fails the
+ * requisition close. If the port is unregistered, the caller throws.
+ */
+export type ApplicationsClosePort = (
+  orgId: string,
+  requisitionId: string,
+  actorLabel: string,
+) => Promise<unknown>;
+
+let applicationsCloseImpl: ApplicationsClosePort | null = null;
+
+export function registerApplicationsClosePort(port: ApplicationsClosePort | null): void {
+  applicationsCloseImpl = port;
+}
+
+export function applicationsClosePort(): ApplicationsClosePort | null {
+  return applicationsCloseImpl;
+}

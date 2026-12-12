@@ -140,6 +140,61 @@ export async function refreshOntology(orgId: string): Promise<boolean> {
   return true;
 }
 
+/* ------------------------------------------- meaning relink put off (sync 0d8455a) */
+
+/**
+ * org_insight_builds.relink_due_at is this module's (analytics); knowledge only
+ * plans the relink (relinkPlan) from the `due` passed in and returns what to keep.
+ */
+async function relinkDue(orgId: string): Promise<Date | null> {
+  const [r] = await db
+    .select({ due: orgInsightBuilds.relinkDueAt })
+    .from(orgInsightBuilds)
+    .where(eq(orgInsightBuilds.orgId, orgId));
+  return r?.due ?? null;
+}
+
+async function setRelinkDue(orgId: string, due: Date | null) {
+  if (due)
+    await db
+      .insert(orgInsightBuilds)
+      .values({ orgId, relinkDueAt: due })
+      .onConflictDoUpdate({
+        target: orgInsightBuilds.orgId,
+        // keep the first time it fell due, so the two-hour cap counts from there
+        set: { relinkDueAt: sql`coalesce(${orgInsightBuilds.relinkDueAt}, ${due})` },
+      });
+  else {
+    await db
+      .update(orgInsightBuilds)
+      .set({ relinkDueAt: null })
+      .where(eq(orgInsightBuilds.orgId, orgId));
+  }
+}
+
+/** Organisations owed a full relink (put off during a build). */
+export async function orgsWithRelinkDue(): Promise<string[]> {
+  return rowsOf<{ id: string }>(
+    await db.execute(
+      sql`select org_id as id from org_insight_builds where relink_due_at is not null`,
+    ),
+  ).map((r) => r.id);
+}
+
+/** Embed, relink and rebuild for one organisation, keeping relink_due_at. */
+async function refreshMeaningOnce(orgId: string, conceptsChanged: boolean, settled: boolean) {
+  const { refreshMeaning } = await import("./candidates/concept-index.server");
+  const r = await refreshMeaning(orgId, {
+    conceptsChanged,
+    settled,
+    due: await relinkDue(orgId),
+    noteDue: (due) => setRelinkDue(orgId, due),
+  });
+  // full relink done (after the index rebuild, as live): clear what was owed
+  if (r.ok && r.relinkDue === null) await setRelinkDue(orgId, null);
+  return r;
+}
+
 /* ------------------------------------------------------------- the run */
 
 /**
@@ -154,7 +209,6 @@ export async function drainInsights() {
     const { drainThesaurus } = await import("./thesaurus/thesaurus.server");
     const { drainCompetencies } = await import("./candidates/competencies.server");
     const { drainConceptIndex } = await import("./candidates/concept-index.server");
-    const { refreshMeaning } = await import("./candidates/concept-index.server");
     const out = [];
     for (const orgId of scopes) {
       const scope = orgId ? { orgId } : {};
@@ -171,10 +225,21 @@ export async function drainInsights() {
           orgs: [] as string[],
         })),
       ]);
+      // Queues empty this tick: nothing more is coming in, so a full relink put off
+      // during the build runs now (src/server/thesaurus/meaning.server.ts).
+      const idle =
+        !("cvs" in thesaurus) ||
+        (!thesaurus.cvs &&
+          !thesaurus.jds &&
+          !thesaurus.skills &&
+          !thesaurus.linkedRequisitions &&
+          !("adopted" in thesaurus && thesaurus.adopted));
+      const settled = idle && !competencies.derived && !conceptIndex.read;
       // meaning links once per organisation per tick, only for what is new
       const conceptOrgs = "conceptOrgs" in thesaurus ? thesaurus.conceptOrgs : [];
-      for (const org of new Set([...conceptOrgs, ...conceptIndex.orgs]))
-        await refreshMeaning(org, { conceptsChanged: conceptOrgs.includes(org) }).catch(() => null);
+      const owed = settled ? (await orgsWithRelinkDue()).filter((o) => !orgId || o === orgId) : [];
+      for (const org of new Set([...conceptOrgs, ...conceptIndex.orgs, ...owed]))
+        await refreshMeaningOnce(org, conceptOrgs.includes(org), settled).catch(() => null);
       // the stored ontology, for every organisation whose inputs changed
       const orgs = orgId
         ? [orgId]
@@ -183,14 +248,8 @@ export async function drainInsights() {
           ).map((r) => r.id);
       let ontologies = 0;
       for (const org of orgs) if (await refreshOntology(org).catch(() => false)) ontologies++;
-      const idle =
-        !("cvs" in thesaurus) ||
-        (!thesaurus.cvs &&
-          !thesaurus.jds &&
-          !thesaurus.skills &&
-          !thesaurus.linkedRequisitions &&
-          !thesaurus.adopted);
-      if (orgId && idle && !competencies.derived && !conceptIndex.read) await clearRequest(orgId);
+
+      if (orgId && settled) await clearRequest(orgId);
       out.push({ orgId: orgId ?? "all", thesaurus, competencies, conceptIndex, ontologies });
     }
     return { open, runs: out };

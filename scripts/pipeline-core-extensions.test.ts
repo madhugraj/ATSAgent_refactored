@@ -522,8 +522,13 @@ describe("moveStagesCore bulk twin (order 3)", () => {
       "utf8",
     );
     // One batched recordStageTransitions call for the whole batch (§7) — the
-    // singular per-move call in moveStageCore does not match this name.
-    expect(source.match(/recordStageTransitions\(/g)?.length ?? 0).toBe(1);
+    // singular per-move call in moveStageCore does not match this name. Read
+    // moveStagesCore's own body: live's closeApplicationsForRole (sync 0d8455a)
+    // journals its batch with its own call.
+    const start = source.indexOf("export async function moveStagesCore");
+    const body = source.slice(start, source.indexOf("\nexport ", start + 1));
+    expect(start).toBeGreaterThan(-1);
+    expect(body.match(/recordStageTransitions\(/g)?.length ?? 0).toBe(1);
     // Email goes through the journal choke point; the core never enqueues.
     expect(source).not.toContain("enqueueStageUpdates");
     // The step-up on bulk reject stays in the server-fn layer (§7).

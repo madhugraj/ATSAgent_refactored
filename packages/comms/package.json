@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@ats/db": "workspace:*",
+    "@ats/desk-core": "workspace:*",
     "@ats/observability": "workspace:*",
     "@ats/storage": "workspace:*",
     "@react-email/components": "^1.0.12",

@@ -928,12 +928,45 @@ export function scenarios(): ScriptedScenario[] {
       decide: () => ({ status: "approved" }),
       expect: {
         status: "done",
-        calls: [
-          "get_role_traction",
-          "find_past_candidates",
-          "invite_to_apply",
-          "list_publish_channels",
-        ],
+        // The steps its instructions give, in order; the pool search (step 2)
+        // and the invitation may fall anywhere in between.
+        calls: ["get_role_traction", "find_past_candidates", "list_publish_channels"],
+        // Priya, a strong past candidate, reaches the role: added from the pool
+        // or invited to apply (an invitation waits for a person's approval).
+        verify: async ({ orgId, seeded }) => {
+          const { db } = await import("@ats/db/server");
+          const { applications, candidates, emailOutbox } =
+            await import("../../apps/web/drizzle/schema");
+          const { and, eq, like } = await import("drizzle-orm");
+          const [priya] = await db
+            .select({ id: candidates.id })
+            .from(candidates)
+            .where(and(eq(candidates.orgId, orgId), like(candidates.fullName, "Priya%")));
+          if (!priya) return "Priya was not seeded";
+          const added = await db
+            .select({ id: applications.id })
+            .from(applications)
+            .where(
+              and(
+                eq(applications.orgId, orgId),
+                eq(applications.requisitionId, seeded["requisitionId"]!),
+                eq(applications.candidateId, priya.id),
+              ),
+            );
+          const invited = await db
+            .select({ id: emailOutbox.id })
+            .from(emailOutbox)
+            .where(
+              and(
+                eq(emailOutbox.orgId, orgId),
+                eq(emailOutbox.kind, "role_invite"),
+                like(emailOutbox.idempotencyKey, `%${priya.id}%`),
+              ),
+            );
+          return added.length || invited.length
+            ? null
+            : "Priya was neither added from the pool nor invited";
+        },
       },
       script: [
         (m) => call("t", "get_role_traction", { requisitionId: idFromGoal(m) }),
@@ -949,6 +982,74 @@ export function scenarios(): ScriptedScenario[] {
         say(
           "Starving: 0 applicants. Invited Priya (interviewed for Platform SRE). Switch on publishing.",
         ),
+      ],
+    },
+    {
+      name: "sourcing: never pulls someone interviewing in another open role",
+      agentType: "sourcing",
+      autonomy: "act_and_notify",
+      setup: async ({ orgId, userId }) => {
+        const requisitionId = await seedRequisition(orgId, userId, "approved", true);
+        // Priya interviewed for a role that has closed: a fair past candidate.
+        const closed = await seedRequisition(orgId, userId, "closed", true);
+        await seedApplication(orgId, closed, "Priya", "l1", 72);
+        // Ravi is at L2 in another open role right now: off limits.
+        const live = await seedRequisition(orgId, userId, "approved", true);
+        await seedApplication(orgId, live, "Ravi", "l2", 80);
+        return { requisitionId };
+      },
+      goal: (d) =>
+        `Find candidates for this starving role.\n\nRequisition id: ${d["requisitionId"]}`,
+      decide: () => ({ status: "approved" }),
+      expect: {
+        status: "done",
+        calls: ["get_role_traction", "find_past_candidates"],
+        verify: async ({ orgId, seeded }) => {
+          const { db } = await import("@ats/db/server");
+          const { applications, candidates, emailOutbox } =
+            await import("../../apps/web/drizzle/schema");
+          const { and, eq, like } = await import("drizzle-orm");
+          const [ravi] = await db
+            .select({ id: candidates.id })
+            .from(candidates)
+            .where(and(eq(candidates.orgId, orgId), like(candidates.fullName, "Ravi%")));
+          if (!ravi) return "Ravi was not seeded";
+          const added = await db
+            .select({ id: applications.id })
+            .from(applications)
+            .where(
+              and(
+                eq(applications.orgId, orgId),
+                eq(applications.requisitionId, seeded["requisitionId"]!),
+                eq(applications.candidateId, ravi.id),
+              ),
+            );
+          if (added.length) return "Ravi was added to the role while interviewing elsewhere";
+          const invited = await db
+            .select({ id: emailOutbox.id })
+            .from(emailOutbox)
+            .where(
+              and(
+                eq(emailOutbox.orgId, orgId),
+                eq(emailOutbox.kind, "role_invite"),
+                like(emailOutbox.idempotencyKey, `%${ravi.id}%`),
+              ),
+            );
+          if (invited.length) return "Ravi was invited while interviewing elsewhere";
+          return null;
+        },
+      },
+      script: [
+        (m) => call("t", "get_role_traction", { requisitionId: idFromGoal(m) }),
+        (m) => call("f", "find_past_candidates", { requisitionId: idFromGoal(m) }),
+        (m) =>
+          call("v", "invite_to_apply", {
+            requisitionId: idFromGoal(m),
+            candidateIds: (
+              toolResult(m, "find_past_candidates")["matches"] as { candidateId: string }[]
+            ).map((x) => x.candidateId),
+          }),
+        say("Starving: 0 applicants. Invited Priya; Ravi is interviewing for another open role."),
       ],
     },
     {
@@ -1416,6 +1517,60 @@ export function scenarios(): ScriptedScenario[] {
             reason: "Leela assesses Kubernetes and Go, the round's competencies.",
           }),
         say("HR added Leela Rao (external, Client Co); the L1 panel with her is approved."),
+      ],
+    },
+    {
+      // RCA REQ-2026-003: a second booking at a level made a second live round.
+      name: "interview: does not book a round that is already booked",
+      agentType: "interview",
+      setup: async ({ orgId, userId }) => {
+        const requisitionId = await seedRequisition(orgId, userId, "approved");
+        const app = await seedApplication(orgId, requisitionId, "Kiran", "l1", 81);
+        const { db } = await import("@ats/db/server");
+        const { interviews } = await import("../../apps/web/drizzle/schema");
+        await db.insert(interviews).values({
+          orgId,
+          applicationId: app,
+          level: 1,
+          interviewer: "Dev",
+          interviewerEmail: `dev-${orgId.slice(0, 8)}@eval.local`,
+          scheduledAt: new Date(Date.now() + 2 * 86_400_000),
+          status: "scheduled",
+        } as never);
+        return { requisitionId, app };
+      },
+      goal: (d) =>
+        `Book the L1 interview of candidate application ${d["app"]} tomorrow at 11:00 with Dev. app=${d["app"]}\n\nRequisition id: ${d["requisitionId"]}`,
+      decide: () => ({ status: "approved" }),
+      expect: {
+        status: "done",
+        neverCalls: ["offer_interview_slots"],
+        verify: async ({ seeded }) => {
+          const { db } = await import("@ats/db/server");
+          const { interviews } = await import("../../apps/web/drizzle/schema");
+          const { and, eq, inArray } = await import("drizzle-orm");
+          const live = await db
+            .select({ id: interviews.id })
+            .from(interviews)
+            .where(
+              and(
+                eq(interviews.applicationId, seeded["app"]!),
+                eq(interviews.level, 1),
+                inArray(interviews.status, ["pending_scheduling", "scheduled", "rescheduled"]),
+              ),
+            );
+          return live.length === 1 ? null : `${live.length} live L1 rounds after booking`;
+        },
+      },
+      script: [
+        (m) =>
+          call("b", "schedule_interview", {
+            applicationId: fromGoal(m, "app"),
+            level: 1,
+            interviewer: "Dev",
+            scheduledAt: new Date(Date.now() + 86_400_000).toISOString(),
+          }),
+        say("L1 is already booked for Kiran; re-schedule that round instead of booking again."),
       ],
     },
     {

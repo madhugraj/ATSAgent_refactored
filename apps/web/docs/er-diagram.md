@@ -1348,6 +1348,7 @@ erDiagram
 | `hiring_conversations` | `requisition_id` | `requisitions` | no action |
 | `hiring_conversations` | `reuse_jd_from` | `requisitions` | no action |
 | `hiring_conversations` | `workflow_run_id` | `workflow_runs` | no action |
+| `hiring_messages` | `application_id` | `applications` | no action |
 | `hiring_messages` | `conversation_id` | `hiring_conversations` | cascade |
 | `hiring_messages` | `org_id` | `organizations` | cascade |
 | `hr_incentive_schemes` | `org_id` | `organizations` | cascade |
@@ -1490,6 +1491,10 @@ erDiagram
 | `role_panels` | `approved_by` | `users` | no action |
 | `role_panels` | `org_id` | `organizations` | cascade |
 | `role_panels` | `requisition_id` | `requisitions` | cascade |
+| `round_negotiations` | `application_id` | `applications` | cascade |
+| `round_negotiations` | `interview_id` | `interviews` | no action |
+| `round_negotiations` | `offer_id` | `interview_slot_offers` | no action |
+| `round_negotiations` | `org_id` | `organizations` | cascade |
 | `round_substitutes` | `application_id` | `applications` | cascade |
 | `round_substitutes` | `approved_by` | `users` | no action |
 | `round_substitutes` | `org_id` | `organizations` | cascade |
@@ -1656,7 +1661,7 @@ erDiagram
 | `evaluations` | Candidates & pipeline | 15 | — |
 | `exchange_rates` | — | 9 | — |
 | `hiring_conversations` | — | 16 | — |
-| `hiring_messages` | — | 8 | — |
+| `hiring_messages` | — | 9 | — |
 | `hr_incentive_schemes` | Offers & onboarding | 9 | — |
 | `hrms_employees` | — | 15 | (integrationId+externalId) |
 | `hrms_field_mappings` | — | 6 | (integration_id) |
@@ -1682,7 +1687,7 @@ erDiagram
 | `org_agent_grants` | — | 7 | — |
 | `org_agreements` | Organisations & masters | 10 | — |
 | `org_context_sources` | Organisations & masters | 17 | — |
-| `org_insight_builds` | — | 6 | — |
+| `org_insight_builds` | — | 7 | — |
 | `org_job_distribution` | — | 7 | — |
 | `org_linkedin_connections` | Organisations & masters | 11 | — |
 | `org_members` | Organisations & masters | 12 | (orgId+email) |
@@ -1714,6 +1719,7 @@ erDiagram
 | `requisition_board_postings` | — | 16 | (requisitionId+provider) |
 | `requisitions` | Requisitions & job content | 57 | (orgId+code) |
 | `role_panels` | — | 9 | (requisitionId+level) |
+| `round_negotiations` | — | 22 | — |
 | `round_substitutes` | — | 11 | — |
 | `salary_benchmarks` | Intelligence | 15 | — |
 | `scorecard_chases` | — | 7 | (interviewId+email) |

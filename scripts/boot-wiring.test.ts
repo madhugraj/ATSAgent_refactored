@@ -275,7 +275,8 @@ test("boot registers the production screening grader prompt for the model safety
 
 test("boot registers @ats/pipeline's ports; an unregistered port fails safe", async () => {
   await import(BOOT_MODULE);
-  const { agentPort, screeningKitPort } = await import("../packages/kernel/src/server/ports");
+  const { agentPort, applicationsClosePort, screeningKitPort } =
+    await import("../packages/kernel/src/server/ports");
   // Registered after boot: stage moves cancel stale agent requests, and the
   // assessment timeline refreshes the screening kit.
   expect(typeof agentPort()?.cancelStale).toBe("function");
@@ -296,6 +297,9 @@ test("boot registers @ats/pipeline's ports; an unregistered port fails safe", as
   ).text();
   expect(ap).toMatch(/enqueue: async[\s\S]*ensureAgentsRegistered\(\);[\s\S]*startRun\(input\)/);
   expect(typeof screeningKitPort()).toBe("function");
+  // Sync 0d8455a: closing a role closes its applications through this port
+  // (ruling 34; requisitions throws if it is unregistered).
+  expect(typeof applicationsClosePort()).toBe("function");
   // Unregistered (a process without boot.ts or pipeline-ports.server): each
   // call site throws inside its own try/catch and logs, so the stage move or
   // timeline write still completes. Source check — the ports cannot be

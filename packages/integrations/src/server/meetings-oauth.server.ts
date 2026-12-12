@@ -1,9 +1,20 @@
 import { and, eq } from "drizzle-orm";
 
 import { env } from "@ats/config/server";
-import { verifyOAuthState } from "@ats/auth/server";
+import { verifyOAuthState, type OAuthState } from "@ats/auth/server";
 import { readSecrets, writeSecrets } from "@ats/org/server";
 import { db, sourceIntegrations } from "@ats/db/server";
+
+/** Stores a careers-mailbox sign-in; returns a message for the person on failure. */
+export type MailboxConnectFinisher = (
+  state: OAuthState,
+  tokens: Record<string, string>,
+) => Promise<string | null>;
+let mailboxConnectFinisher: MailboxConnectFinisher | null = null;
+/** The app registers its Microsoft 365 careers-mailbox store (sync 0d8455a). */
+export function registerMailboxConnectFinisher(fn: MailboxConnectFinisher): void {
+  mailboxConnectFinisher = fn;
+}
 
 /**
  * Delegated OAuth configuration for the three meeting providers. The product
@@ -94,11 +105,13 @@ export function buildAuthorizeUrl(
   provider: MeetingOAuthProvider,
   state: string,
   origin: string,
-  opts: { transcripts?: boolean } = {},
+  opts: { transcripts?: boolean; scope?: string } = {},
 ): string {
   const { clientId } = oauthCredentials(provider);
   const cfg = OAUTH[provider];
-  const scope = [cfg.scope, opts.transcripts ? cfg.transcriptScope : ""].filter(Boolean).join(" ");
+  const scope =
+    opts.scope ??
+    [cfg.scope, opts.transcripts ? cfg.transcriptScope : ""].filter(Boolean).join(" ");
   const params = new URLSearchParams({
     response_type: "code",
     client_id: clientId,
@@ -286,10 +299,14 @@ export async function finishProviderConnect(
   const url = new URL(request.url);
   const state = verifyOAuthState(url.searchParams.get("state"), oauthProvider);
   if (!state) return new Response("Invalid or expired connect request.", { status: 400 });
+  // The careers mailbox shares Microsoft's app and callback URL with Teams;
+  // the signed state says which connection this sign-in is for.
+  const mailbox = oauthProvider === "microsoft" && state.purpose === "mailbox";
 
   const back = (params: Record<string, string>): Response => {
     const target = new URL("/integrations", state.origin);
-    for (const [k, v] of Object.entries(params)) target.searchParams.set(k, v);
+    for (const [k, v] of Object.entries(params))
+      target.searchParams.set(mailbox && k === "meetings" ? "mailbox" : k, v);
     return new Response(null, { status: 302, headers: { Location: target.toString() } });
   };
 
@@ -330,16 +347,38 @@ export async function finishProviderConnect(
       return back({
         meetings: "error",
         provider: oauthProvider,
-        detail:
-          "That is a personal mailbox. Connect your organisation's own scheduling account (for example interviews@yourcompany.com) so candidate invites stay organisation-specific.",
+        detail: mailbox
+          ? "That is a personal mailbox. Sign in as your organisation's careers mailbox (for example careers@yourcompany.com)."
+          : "That is a personal mailbox. Connect your organisation's own scheduling account (for example interviews@yourcompany.com) so candidate invites stay organisation-specific.",
       });
     const expectedDomain = domainOf(state.emailDomain);
     if (expectedDomain && accountDomain !== expectedDomain)
       return back({
         meetings: "error",
         provider: oauthProvider,
-        detail: `Meeting invites must come from your organisation's own account — one ending in @${expectedDomain}. Sign in again with that mailbox.`,
+        detail: mailbox
+          ? `The careers mailbox must be your organisation's own — one ending in @${expectedDomain}. Sign in again with that mailbox.`
+          : `Meeting invites must come from your organisation's own account — one ending in @${expectedDomain}. Sign in again with that mailbox.`,
       });
+
+    if (mailbox) {
+      // Sync 0d8455a: the careers-mailbox store is app-side (m365-mailbox,
+      // ruling 26 → comms later); the app registers it (wireM365Mailbox).
+      const finish = mailboxConnectFinisher;
+      if (!finish) {
+        const { log } = await import("@ats/observability/server");
+        log.error("integrations.mailbox_finisher_unregistered", { org_id: state.orgId });
+        return back({
+          meetings: "error",
+          provider: oauthProvider,
+          detail: "The careers mailbox could not be saved. Try again shortly.",
+        });
+      }
+      const failure = await finish(state, secretsPatch);
+      return failure
+        ? back({ meetings: "error", provider: oauthProvider, detail: failure })
+        : back({ meetings: "connected", provider: oauthProvider });
+    }
 
     const rowProvider = PROVIDER_ROW[oauthProvider];
     const [row] = await db

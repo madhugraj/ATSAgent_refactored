@@ -9,3 +9,4 @@ export * from "./role-profile.server";
 export * from "./role-hiring-manager.server";
 export * from "./scoring-template.server";
 export * from "./pay-context.server";
+export * from "./role-twins.server";

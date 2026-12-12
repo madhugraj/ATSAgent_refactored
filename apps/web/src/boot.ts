@@ -63,6 +63,7 @@ import { emailTransportConfigured, sendTemplateEmail } from "@ats/comms/server";
 import { db } from "./server/db";
 import { kickAgents } from "./server/agents/orchestrator.server";
 import { wiredNames } from "./boot-wired";
+import { wireM365Mailbox } from "./lib/m365-mailbox.server";
 
 // An inserted agent event drains this org's pending events and advances its
 // runs right away (the orchestrator's inline kick). kickAgents keeps its own
@@ -154,6 +155,7 @@ wireScreeningPromptPort();
 wireMatchingPorts();
 wireStdPorts();
 wireVoicePorts();
+wireM365Mailbox();
 
 // One startup line naming every wired port; worker-boot-smoke.sh checks it in
 // the built bundle.
