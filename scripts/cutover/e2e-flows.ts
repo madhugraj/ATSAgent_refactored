@@ -60,6 +60,8 @@ const record = (step: string, r: R, note = "") => {
 };
 // CUTOVER_FLOW_TENANT=b swaps the tenants, so the flows run in an org whose workflow
 // profile has every area on (a "template" profile turns interviews/offers off).
+// Run stamp for synthetic titles, so repeated runs on one copy do not collide.
+const RUN = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
 const SWAP = process.env["CUTOVER_FLOW_TENANT"] === "b";
 const T = (t: "a" | "b"): "a" | "b" => (SWAP ? (t === "a" ? "b" : "a") : t);
 const as = async (role: string, tenant: "a" | "b") => {
@@ -100,7 +102,8 @@ const recruiter = await as("recruiter", "a");
 let reqId = "";
 {
   const r = await call<{ id: string }>(recruiter, "createRequisition", {
-    title: "Cutover Test Backend Engineer",
+    // Unique per run: the duplicate-open-role guard refuses a second open role with the same title.
+    title: `Cutover Test Backend Engineer ${RUN}`,
     location: "Remote",
     openings: "1",
     experienceMin: "5",
