@@ -1,4 +1,4 @@
-# Backups switch-on, Mon 14 Dec 2026: exact command plan (FOR REVIEW, nothing run)
+# Backups switch-on, Mon 14 Dec 2026: exact command plan (decisions D1–D4 ruled 12 Dec; nothing run)
 
 **Approved by the product owner (relayed by the reviewer, 2026-12-12):** switch on DB and MinIO backups on Monday
 14 Dec, before Tuesday's cut-over. **This file is the plan the reviewer reviews before anything runs.** Operator:
@@ -16,21 +16,21 @@ Constraints from the product owner:
 5. Verify: the first base backup completes, WAL archiving is OK, the MinIO mirror runs once, and a **test restore**
    succeeds.
 
-## Decisions needed before Monday (reviewer / product owner)
+## Decisions (ruled by the reviewer, 12 Dec)
 
-| #   | Decision                                                       | Recommendation                                                                                                                                                                                                                                                                                                                |
-| --- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1  | Bucket: `gs://atsiq` (chart default) or a **dedicated** bucket | **Dedicated `gs://ats-agent-backups`** (`asia-south1`). MinIO's design needs object **versioning**, and versioning is bucket-wide: on `gs://atsiq` it would keep noncurrent copies of every other prefix forever (cost, and erasure lag outside `minio/`). A dedicated bucket keeps lifecycle and IAM scoped to backups only. |
-| D2  | DB credential: Workload Identity or key file                   | **Workload Identity** (no key exists anywhere), if check M3 shows WI on the cluster and node pool. Otherwise the key-file Secret from #66 §1, created and the local file deleted in the same step.                                                                                                                            |
-| D3  | MinIO credential                                               | `mc` talks S3, so GCS needs an **HMAC key** (WI can't sign S3 requests). HMAC on a backup-only service account, scoped to the backup bucket. (The keyless alternative is a `gcloud storage rsync` image with WI; that's a chart change, too late for Monday.)                                                                 |
-| D4  | Test restore: where                                            | **Scratch namespace `ats-agent-restore-check`** with a 1-instance CNPG `Cluster` bootstrapped from the backup; deleted after (a WRITE in prod's cluster, separate namespace, never touches `ats-agent-db`). Local PG16 is the alternative, but it needs barman-cloud and the backup downloaded to the laptop.                 |
+| #   | Decision         | Recommendation                                                                                                                                                                                                                                                                                                  |
+| --- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Bucket           | **APPROVED: dedicated `gs://ats-agent-backups`** in project `atsiq-508808`, `asia-south1` (the cluster's region), uniform bucket-level access, public access prevention enforced, versioning, 30-day noncurrent lifecycle.                                                                                      |
+| D2  | DB credential    | **APPROVED: Workload Identity.** If M1 shows WI off on the cluster or the DB node pool: **STOP and tell the reviewer.** No key-file fallback without a separate approval.                                                                                                                                       |
+| D3  | MinIO credential | **NO HMAC key** (it would be a new long-lived key). The mirror uses **rclone**: the MinIO side reads the existing in-cluster MinIO Secret; the GCS side uses Workload Identity (ADC) via its own KSA. No new key exists anywhere. Pinned digest, the same hardened pod, `rclone sync` (= `mc mirror --remove`). |
+| D4  | Test restore     | **APPROVED: scratch namespace `ats-agent-restore-check`**, deleted afterwards and the deletion recorded.                                                                                                                                                                                                        |
 
-The commands below assume D1 = dedicated bucket and D2 = WI. Changes to them are marked where they matter.
+Projects: the cluster, the GSAs and the WI pool live in `yavar-studio` (`$P`); the bucket lives in `atsiq-508808` (`$BP`). A GSA in one project can be granted on a bucket in another.
 
 ## M0. 08:00–08:30 IST: preconditions (read-only)
 
 ```bash
-CTX=gke_yavar-studio_asia-south1_yavar-studio-cluster; NS=ats-agent-prod; P=yavar-studio
+CTX=gke_yavar-studio_asia-south1_yavar-studio-cluster; NS=ats-agent-prod; P=yavar-studio; BP=atsiq-508808
 k() { kubectl --context=$CTX -n $NS "$@"; }
 kubectl --context=$CTX -n cnpg-system get deploy cnpg-controller-manager -o jsonpath='{.status.readyReplicas}{"\n"}'   # ≥1
 kubectl --context=$CTX -n cnpg-system get deploy cnpg-controller-manager -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'  # record CNPG version
@@ -51,21 +51,20 @@ since Friday without explanation.
 ```bash
 gcloud auth list --filter=status:ACTIVE --format='value(account)'
 gcloud container clusters describe yavar-studio-cluster --region asia-south1 --project $P \
-  --format='value(workloadIdentityConfig.workloadPool)'          # M3: expect "yavar-studio.svc.id.goog" (else D2 → key file)
+  --format='value(workloadIdentityConfig.workloadPool)'          # expect "yavar-studio.svc.id.goog"; empty → STOP (D2), tell the reviewer
 gcloud container node-pools list --cluster yavar-studio-cluster --region asia-south1 --project $P \
   --format='table(name,config.workloadMetadataConfig.mode)'       # expect GKE_METADATA on the pool running the DB pods
 gcloud projects get-iam-policy $P --flatten=bindings --filter="bindings.members:$(gcloud config get account)" \
   --format='value(bindings.role)'                                  # our roles
 ```
 
-Needed, all on project `yavar-studio` (the least set; a GCP admin can grant exactly these, or run M2 for us):
+Needed (the least set; a GCP admin can grant exactly these, or run M2 for us):
 
-| For                                                         | Permission(s)                                                                      | Role that has it                                                                                          |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Create the backup service account(s)                        | `iam.serviceAccounts.create`                                                       | `roles/iam.serviceAccountCreator`                                                                         |
-| Create the backup bucket, versioning, lifecycle, bucket IAM | `storage.buckets.create`, `storage.buckets.update`, `storage.buckets.setIamPolicy` | `roles/storage.admin` (on project, or ask the admin to create the bucket and grant us bucket-level admin) |
-| Bind WI (`workloadIdentityUser`) on the GSA                 | `iam.serviceAccounts.setIamPolicy` on that GSA                                     | `roles/iam.serviceAccountAdmin` (on that GSA only)                                                        |
-| MinIO HMAC key                                              | `storage.hmacKeys.create`                                                          | `roles/storage.hmacKeyAdmin`                                                                              |
+| For                                                        | Permission(s)                                                                      | Role that has it                                                                                          |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Create the backup service accounts (on `yavar-studio`)     | `iam.serviceAccounts.create`                                                       | `roles/iam.serviceAccountCreator`                                                                         |
+| Bucket create/versioning/lifecycle/IAM (on `atsiq-508808`) | `storage.buckets.create`, `storage.buckets.update`, `storage.buckets.setIamPolicy` | `roles/storage.admin` (on project, or ask the admin to create the bucket and grant us bucket-level admin) |
+| Bind WI (`workloadIdentityUser`) on the two GSAs           | `iam.serviceAccounts.setIamPolicy` on those GSAs                                   | `roles/iam.serviceAccountAdmin` (on those GSAs only)                                                      |
 
 If any is missing: **stop the GCP part**, send this table to the reviewer with what's missing, and continue only with
 what doesn't need it (nothing below does, except the dry renders).
@@ -74,7 +73,7 @@ what doesn't need it (nothing below does, except the dry renders).
 
 ```bash
 B=gs://ats-agent-backups                # D1
-gcloud storage buckets create $B --project $P --location asia-south1 --uniform-bucket-level-access   # WRITE
+gcloud storage buckets create $B --project $BP --location asia-south1 --uniform-bucket-level-access --public-access-prevention   # WRITE
 gcloud storage buckets update $B --versioning                                                        # WRITE (MinIO design)
 cat > /tmp/lifecycle.json <<'JSON'
 {"rule":[
@@ -93,23 +92,21 @@ for sa in ats-agent-db-backup ats-agent-minio-backup; do
 done
 gcloud iam service-accounts add-iam-policy-binding ats-agent-db-backup@$P.iam.gserviceaccount.com \
   --role roles/iam.workloadIdentityUser --member "serviceAccount:$P.svc.id.goog[$NS/ats-agent-db]"     # WRITE (D2: CNPG's SA = cluster name)
-gcloud storage hmac create ats-agent-minio-backup@$P.iam.gserviceaccount.com --project $P \
-  --format='value(metadata.accessId,secret)' > /tmp/hmac && chmod 600 /tmp/hmac                        # WRITE (D3)
+gcloud iam service-accounts add-iam-policy-binding ats-agent-minio-backup@$P.iam.gserviceaccount.com \
+  --role roles/iam.workloadIdentityUser --member "serviceAccount:$P.svc.id.goog[$NS/ats-agent-minio-backup]"   # WRITE (D3: the mirror's KSA)
 ```
 
 Expected: each command prints the created resource; `gcloud storage buckets describe $B --format='value(versioning,lifecycle)'`
-shows versioning enabled and both rules.
+shows versioning enabled and both rules; `--format='value(iamConfiguration.publicAccessPrevention)'` = `enforced`.
 
-## M3. 09:30: the Secret for MinIO (WRITE, in the cluster)
+## M3. 09:30: the mirror's KSA (WRITE, in the cluster; no Secret, no key)
 
 ```bash
-read -r ID SECRET < /tmp/hmac
-k create secret generic ats-agent-minio-backup --from-literal=GCS_ACCESS_KEY="$ID" --from-literal=GCS_SECRET_KEY="$SECRET"   # WRITE
-rm -P /tmp/hmac; unset ID SECRET
+k create serviceaccount ats-agent-minio-backup                                                          # WRITE
+k annotate serviceaccount ats-agent-minio-backup \
+  iam.gke.io/gcp-service-account=ats-agent-minio-backup@$P.iam.gserviceaccount.com                       # WRITE
+# + the Helm ownership labels/annotations (as in M5), so the cut-over upgrade adopts it
 ```
-
-(D2 = key file instead: create the GSA key, `k create secret generic ats-agent-db-backup-gcs --from-file=gcsCredentials=…`,
-then delete the local key file in the same command line. Not needed with WI.)
 
 ## M4. 10:00: DB archiving: patch the `Cluster` (WRITE; rolls pods)
 
@@ -191,21 +188,30 @@ k get backup -w            # expect one Backup → phase "completed" (size ~ DB 
 **STOP** if the Backup ends `failed`: read `k describe backup <name>`. The likely causes are WI or IAM. Archiving
 can stay on; fix the cause, then `k delete backup <name>` and re-run with `cnpg backup` / a manual `Backup`.
 
-## M6. 11:00: MinIO mirror (WRITE)
+## M6. 11:00: MinIO mirror with rclone (WRITE; D3)
 
-The CronJob exactly as the chart renders it (`templates/minio-backup.yaml`, digest-pinned `minio/mc`), plus the Helm
-labels/annotations above, with `DEST=ats-agent-backups/minio/` (D1). Apply, then run it once now:
+The CronJob as the chart will render it after M8 (`templates/minio-backup.yaml`, switched from `mc` to rclone), with
+the Helm labels/annotations above:
+
+- image `rclone/rclone:1.68.2@sha256:74c51b8817e5431bd6d7ed27cb2a50d8ee78d77f6807b72a41ef6f898845942b`;
+- `serviceAccountName: ats-agent-minio-backup` (WI, M3); the same hardened pod as #123 (non-root, read-only root FS,
+  no privilege escalation, all capabilities dropped, `/tmp` emptyDir, `concurrencyPolicy: Forbid`);
+- remotes from env only, no config file: `RCLONE_CONFIG_SRC_TYPE=s3`, `…_PROVIDER=Minio`, `…_ENDPOINT=http://ats-agent-minio:9000`,
+  `…_ACCESS_KEY_ID`/`…_SECRET_ACCESS_KEY` from the existing MinIO Secret (secretKeyRef); `RCLONE_CONFIG_DST_TYPE=google cloud storage`,
+  `…_ENV_AUTH=true`, `…_BUCKET_POLICY_ONLY=true`;
+- command `rclone sync src:<minio bucket> dst:ats-agent-backups/minio/ --checksum --stats-one-line -v`
+  (`sync` deletes on the destination what MinIO no longer has, as `mc mirror --remove` did; versioning keeps those 30 days).
 
 ```bash
 k apply -f minio-backup-cronjob.yaml                                                                    # WRITE
 k create job --from=cronjob/ats-agent-minio-backup ats-agent-minio-backup-first                       # WRITE (one run)
 k wait --for=condition=complete job/ats-agent-minio-backup-first --timeout=60m
-k logs job/ats-agent-minio-backup-first | tail -5
+k logs job/ats-agent-minio-backup-first | tail -5                                                       # expect 0 errors
 gcloud storage du -s gs://ats-agent-backups/minio/          # ≈ MinIO used size
 ```
 
-Object count check: `mc du` / `mc ls --recursive | wc -l` on MinIO (from a one-off pod with the same image and
-secrets) vs `gcloud storage ls -r gs://ats-agent-backups/minio/** | wc -l`. They must match. **STOP** if they don't.
+Object count check: `rclone size src:<bucket>` vs `rclone size dst:ats-agent-backups/minio/` (one-off pod, same image,
+same KSA), plus `rclone check src: dst: --one-way`. Counts must match and `check` report 0 differences. **STOP** if not.
 
 ## M7. 12:00: test restore (WRITE in a scratch namespace; D4)
 
@@ -252,16 +258,18 @@ The refactored chart must render **exactly** what M4–M6 applied, or the cut-ov
 
 - `templates/postgres-cnpg.yaml`: support `postgres.backup.workloadIdentity.gcpServiceAccount` → renders
   `googleCredentials: { gkeEnvironment: true }` and `serviceAccountTemplate` annotations (else the existing secret form).
+- `templates/minio-backup.yaml` (#123's template): `mc` → rclone exactly as M6 (image digest, KSA via
+  `minio.backup.serviceAccountName`, env remotes, `rclone sync`); drop the HMAC Secret reference; keep the hardened pod.
 - `values-prod.yaml`: `postgres.backup.enabled: true`, `destinationPath: gs://ats-agent-backups/cnpg/ats-agent-db`,
   `workloadIdentity.gcpServiceAccount: ats-agent-db-backup@yavar-studio.iam.gserviceaccount.com`;
   `minio.backup.enabled: true`, `destination: ats-agent-backups/minio/`.
 - CI asserts the prod render contains the backup block, the ScheduledBackup and the mirror CronJob.
 - Proof before merge: render the Cluster / ScheduledBackup / CronJob and diff them against `kubectl get -o yaml` of
   the live objects (read-only): **no field differences** except server-set fields.
-- Runbook §5 adoption list grows from 7 to 8 objects: + `CronJob/ats-agent-minio-backup` (the ScheduledBackup is created
+- Runbook §5 adoption list grows by 2: + `CronJob/ats-agent-minio-backup`, `ServiceAccount/ats-agent-minio-backup` (the ScheduledBackup is created
   already labelled/annotated in M5, so it needs no extra step; check both anyway).
 
-## Rollback notes (also go into the Tuesday run sheet)
+## Rollback notes (go into the Tuesday run sheet §10)
 
 - Before cut-over: archiving off = remove `/spec/backup` (JSON patch above). Bucket contents stay and age out.
 - **After cut-over, a `helm rollback` to the live revision (98) would REMOVE the backup block, the ScheduledBackup and
@@ -270,5 +278,5 @@ The refactored chart must render **exactly** what M4–M6 applied, or the cut-ov
 ## What gets recorded (evidence/cutover-tests-RC.md)
 
 Times; the primary before and after; restarts; the `ContinuousArchiving` status; the Backup name and size;
-the mirror's object count on both sides; the restore check's counts; the scratch namespace's deletion; the WI
+the mirror's object count on both sides and the `rclone check` result; that no HMAC or key file was created; the restore check's counts; the scratch namespace's deletion; the WI
 binding's removal. No names, emails or CV text.
