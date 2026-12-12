@@ -408,7 +408,7 @@ export async function performSubstituteGate(
       await confirmations.releaseIfAgreed(orgId, booked.id).catch(() => false);
     } else {
       outcome = "re-offer";
-      const { markInterviewOutcomeCore } = await import("@/lib/interviews.functions");
+      const { markInterviewOutcomeCore } = await import("@/lib/interviews-core.server");
       await markInterviewOutcomeCore(
         { orgId, userId, email: memberEmail },
         {

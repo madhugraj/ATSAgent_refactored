@@ -66,10 +66,10 @@ afterAll(async () => {
 describe("submitScorecardCore → moveStageCore", () => {
   test("structural: the scorecard progression writes no stage itself", async () => {
     const src = await Bun.file(
-      new URL("../apps/web/src/lib/interviews.functions.ts", import.meta.url),
+      new URL("../apps/web/src/lib/interviews-core.server.ts", import.meta.url),
     ).text();
-    const start = src.indexOf("export const submitScorecardCore");
-    const end = src.indexOf("\nexport const ", start + 1);
+    const start = src.indexOf("export async function submitScorecardCore");
+    const end = src.indexOf("\nexport ", start + 1);
     const body = src.slice(start, end);
     expect(start).toBeGreaterThan(-1);
     expect(body).not.toMatch(/\.set\(\{[^}]*\bstage\s*:/);
