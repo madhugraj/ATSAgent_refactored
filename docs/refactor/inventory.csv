@@ -124,6 +124,7 @@ src/hooks/usePins.ts,web/src,web,planned,apps/web/src/hooks/usePins.ts
 src/hooks/usePlatform.ts,web/src,web,planned,apps/web/src/hooks/usePlatform.ts
 src/hooks/useRoles.ts,web/src,web,planned,apps/web/src/hooks/useRoles.ts
 src/hooks/useWorkMode.ts,web/src,web,planned,apps/web/src/hooks/useWorkMode.ts
+src/lib/agent-email-report.server.ts,agents,server,planned,apps/web/src/lib/agent-email-report.server.ts
 src/lib/agent-governance.functions.ts,web/server-fn,web,planned,apps/web/src/lib/agent-governance.functions.ts
 src/lib/agent-intelligence.functions.ts,web/server-fn,web,planned,apps/web/src/lib/agent-intelligence.functions.ts
 src/lib/agent-modality.ts,agents,shared,planned,apps/web/src/lib/agent-modality.ts
@@ -187,6 +188,7 @@ src/lib/desk-roles.server.ts,desk,server,planned,apps/web/src/lib/desk-roles.ser
 src/lib/desk-view.ts,desk,shared,planned,apps/web/src/lib/desk-view.ts
 src/lib/distribution.functions.ts,web/server-fn,web,planned,apps/web/src/lib/distribution.functions.ts
 src/lib/document-hidden-text.ts,security,shared,moved,packages/security/src/shared/document-hidden-text.ts
+src/lib/document-upload.functions.ts,web/server-fn,web,planned,apps/web/src/lib/document-upload.functions.ts
 src/lib/docx-layout.ts,std,shared,planned,apps/web/src/lib/docx-layout.ts
 src/lib/email-brand.functions.ts,web/server-fn,web,planned,apps/web/src/lib/email-brand.functions.ts
 src/lib/email-outbox.server.ts,comms,server,moved,packages/comms/src/server/email-outbox.server.ts
@@ -470,6 +472,7 @@ src/routes/confirm.$token.tsx,web/src,web,planned,apps/web/src/routes/confirm.$t
 src/routes/cookies.tsx,web/src,web,planned,apps/web/src/routes/cookies.tsx
 src/routes/desk.tsx,web/src,web,planned,apps/web/src/routes/desk.tsx
 src/routes/distribution.tsx,web/src,web,planned,apps/web/src/routes/distribution.tsx
+src/routes/documents.$token.tsx,web/src,web,planned,apps/web/src/routes/documents.$token.tsx
 src/routes/dpa.tsx,web/src,web,planned,apps/web/src/routes/dpa.tsx
 src/routes/glossary.tsx,web/src,web,planned,apps/web/src/routes/glossary.tsx
 src/routes/help.tsx,web/src,web,planned,apps/web/src/routes/help.tsx
