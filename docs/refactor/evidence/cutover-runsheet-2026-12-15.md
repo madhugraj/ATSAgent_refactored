@@ -110,6 +110,8 @@ after cut-over** (step 3b). Reviewed by the security session. Runbook:
 4. In `ats-agent-env`, set `DATABASE_URL_SYSTEM` = the owner URL (`scouts`), and `DATABASE_URL` = the same host and
    database with user `atsiq_app`. Restart the app, parser and voice-worker Deployments. From now on the migrate Job
    uses the owner URL through `DATABASE_URL_SYSTEM` (#147).
+   Run the manual migrate Job only from the chart at or after #147 (`helm template … -s templates/migrate-job.yaml`),
+   and confirm its spec sets `DATABASE_URL` from `DATABASE_URL_SYSTEM`.
 5. Verify, using the runbook's step 5 ("Verify", in [Steps](../../../apps/web/docs/security/rls-cutover.md#steps)):
    - Two organisations each see only their own data.
    - The platform console lists every organisation.
