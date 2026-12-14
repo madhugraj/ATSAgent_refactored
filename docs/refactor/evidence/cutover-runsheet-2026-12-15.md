@@ -112,6 +112,10 @@ after cut-over** (step 3b). Reviewed by the security session. Runbook:
    uses the owner URL through `DATABASE_URL_SYSTEM` (#147).
    Run the manual migrate Job only from the chart at or after #147 (`helm template … -s templates/migrate-job.yaml`),
    and confirm its spec sets `DATABASE_URL` from `DATABASE_URL_SYSTEM`.
+   - `values-prod.yaml` must not set `migrate.ownerUrlKey` to `""` (it does not set it today, so the chart default
+     `DATABASE_URL_SYSTEM` applies). Check this before the apply.
+   - A completed Job `ats-agent-migrate` from the 0138/0139 run already exists in ats-agent-prod, and Job specs are
+     immutable. **🔒 PO:** delete that Job (a prod change) before the next manual migrate apply.
 5. Verify, using the runbook's step 5 ("Verify", in [Steps](../../../apps/web/docs/security/rls-cutover.md#steps)):
    - Two organisations each see only their own data.
    - The platform console lists every organisation.
