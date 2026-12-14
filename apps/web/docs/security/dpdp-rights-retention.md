@@ -2,8 +2,12 @@
 
 Status: **design, PO decisions recorded** (2026-12-14, §6). No code until the refactor
 cut-over; PRs then go through the monorepo-split session.
+
+Standard: **the strictest of GDPR, UK GDPR, CCPA/CPRA and the DPDP Act 2023
+with its Rules**, applied to every organisation. **Legal counsel must confirm
+these values before go-live** (§6).
 Owner: the document-upload / encryption session (PR #259 lineage).
-Target repo: `ATSAgent_refactored`. Next migrations: **0140**, **0141**.
+Target repo: `ATSAgent_refactored`. Next migrations: **0140**, **0141**, **0142**.
 
 ## 1. Why
 
@@ -69,14 +73,27 @@ clock.
 - Status: `received → verifying → in_progress → answered | refused | withdrawn`.
   A refusal needs a reason from a fixed list (legal duty to retain, active
   legal hold, identity not confirmed, not our data) plus free text.
-- **Deadline**: `due_at = received_at + org.privacy_response_days` (default
-  **30 days**, owner may shorten, never lengthen beyond the platform maximum
-  of **90 days** — the DPDP Rules outer limit; confirm with legal, §6).
-- **Health rule** `privacy.request_overdue` (hitl, serious) and
-  `privacy.request_due_soon` (warning, 7 days), in
+- **Acknowledgement within 72 hours**: sent automatically on submit (portal)
+  or when HR logs it; `acknowledged_at` recorded. An unacknowledged
+  `hr_logged` request raises a health alert at 48 hours.
+- **Answer within 30 days of receipt** (GDPR one month; stricter than CPRA's
+  45 days and the DPDP 90-day grievance limit). This applies to every kind,
+  grievances included. `due_at = received_at + org.privacy_response_days`:
+  **default 30, an organisation may shorten it to as little as 7, never
+  lengthen it**.
+- **One extension only**: up to 30 more days for a complex request, with a
+  recorded reason, and the candidate emailed **before the first deadline**.
+  `extended_until` and `extension_reason` are recorded, and the extension is
+  audited. A second extension is refused.
+- **Erasure answer**: within the same 30 days. The answer lists anything kept
+  under a legal duty (what, which law, until when) and why.
+- **Health rules** `privacy.request_overdue` (hitl, serious),
+  `privacy.request_due_soon` (warning, 7 days) and
+  `privacy.request_unacknowledged` (serious, 48 h), in
   `apps/web/src/server/agents/health.server.ts`, with tests.
 - Every transition writes `audit_log` via `writeAudit`
-  (`privacy.request.*`). The candidate is emailed at answer/refusal.
+  (`privacy.request.*`). The candidate is emailed at acknowledgement,
+  extension, answer and refusal.
 
 ### 2.4 Answers
 
@@ -119,6 +136,9 @@ create table data_principal_requests (
   export_path text,
   received_at timestamptz not null default now(),
   due_at timestamptz not null,
+  acknowledged_at timestamptz,
+  extended_until timestamptz,
+  extension_reason text,
   answered_at timestamptz,
   handled_by uuid,
   created_at timestamptz not null default now(),
@@ -135,7 +155,7 @@ create table privacy_request_links (       -- one-time candidate links
 );
 alter table organizations
   add column privacy_response_days integer not null default 30
-    check (privacy_response_days between 1 and 90),
+    check (privacy_response_days between 7 and 30),
   add column grievance_contact jsonb;      -- name, email, phone shown on the page
 alter table candidates add column nominee jsonb;   -- encrypted
 ```
@@ -148,60 +168,119 @@ migration; `check-rls-coverage` must stay green. Erasure: `candidate_id` is
 ### 2.6 Organisation setup
 
 Settings → Privacy: grievance contact (name, email; shown on the privacy page
-and in candidate emails), response days, who handles requests. Until a
-grievance contact is set, the page shows the organisation owner's email and
-the settings page warns.
+and in every candidate email footer), response days (7–30), who handles
+requests. Until a grievance contact is set, the page and footers show the
+organisation owner's email and the settings page warns.
+
+### 2.7 Candidate email footer
+
+**Every** email to a candidate carries a footer that:
+
+- names the organisation as the data fiduciary (controller) for their data;
+- links to `/privacy/<org-slug>`;
+- states the right to withdraw consent, with a **one-click withdraw link**
+  (signed token, as the existing contact-preferences opt-out).
+
+The footer is part of each email, not extra mail, so it is sent even when the
+email cap applies. It goes in the shared mail renderer, so no template can
+leave it out; a test fails any candidate email without it.
+
+### 2.8 Consent and withdrawal
+
+Withdrawing consent must be as easy as giving it:
+
+- **One click** from the email footer or the privacy page. As with the
+  existing opt-out, a GET shows a confirm button and a POST records it, so mail
+  scanners can't withdraw by prefetching the link.
+- **Applied within 72 hours**: contact and AI calls stop at once. Processing
+  that relied on consent (talent pool, AI screening calls) stops, and the
+  candidate is queued for erasure unless an open application or a legal duty
+  needs the data. In that case the answer says so.
+- Logged and audited.
+
+**Consent-event interface** (built now, ready for DPDP-registered Consent
+Managers later): every grant, renewal and withdrawal is one row in
+`consent_events`:
+
+| Field            | Meaning                                                                             |
+| ---------------- | ----------------------------------------------------------------------------------- |
+| `candidate_id`   | whose consent                                                                       |
+| `purpose`        | `talent_pool`, `ai_calls`, `contact`, `onboarding_documents`                        |
+| `action`         | `granted`, `renewed` or `withdrawn`                                                 |
+| `source`         | `portal`, `email_link`, `upload_link`, `hr_logged`, or later `consent_manager:<id>` |
+| `notice_version` | which notice they saw                                                               |
+| `at`             | when                                                                                |
+
+The current consent state is derived from the latest event per purpose. A
+Consent Manager adapter will only add a new `source`. The adapter itself is
+**not built** until the Data Protection Board's registry is live.
+
+**Talent-pool opt-in is new work.** The code has only `contactOptOutAt` and
+`aiCallOptOutAt`, an opt-out; there is no opt-in. Keeping someone in the
+talent pool will require an explicit `talent_pool` `granted` event from the
+candidate: asked on the upload page and the privacy page, and in a re-consent
+email. The organisation can never grant or renew it.
 
 ## 3. Part B — retention and automatic deletion
 
 ### 3.1 Data classes and platform defaults
 
-| Class                   | What                                                             | Clock starts                                                                     | Default                                                                   |
-| ----------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `candidate_inactive`    | candidate record, CVs, scores, notes                             | last activity (application change, contact, upload) with **no open application** | 365 days                                                                  |
-| `rejected_applications` | application, interviews, evaluations                             | rejection / withdrawal                                                           | 365 days                                                                  |
-| `onboarding_non_joiner` | onboarding documents and declarations of people who did not join | offer declined/expired/rescinded                                                 | 180 days                                                                  |
-| `onboarding_joiner`     | the same for people who joined                                   | joining date                                                                     | 90 days after HRMS hand-off (the employer's HR system becomes the record) |
-| `call_media`            | call recordings and transcripts                                  | call end                                                                         | 180 days                                                                  |
-| `privacy_exports`       | access-request ZIPs                                              | creation                                                                         | 7 days (fixed)                                                            |
-| `privacy_requests`      | the request records (no name after erasure)                      | answer                                                                           | 3 years (proof of compliance)                                             |
-| `training_data`         | existing rule, unchanged                                         | —                                                                                | org setting 30–3,650                                                      |
+Platform defaults. An organisation may **shorten** any period, never lengthen
+it beyond the ceiling.
 
-The owner can change each value in Settings → Privacy → Retention, between a
-**floor** (30 days; 7 for exports) and a **ceiling** (3,650 days). Changes are
-audited. Talent-pool members who **opted in** to be kept (contact-preferences
-consent) use `candidate_inactive` counted from their last consent renewal;
-the yearly "still want to hear from us?" mail renews it.
+| Class                   | What                                                                                             | Clock starts                                        | Default                                  | Floor | Ceiling   |
+| ----------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------- | ---------------------------------------- | ----- | --------- |
+| `rejected`              | candidate record, CVs, applications, interviews, evaluations of rejected or withdrawn candidates | rejection or withdrawal decision                    | 180 days                                 | 7     | 365       |
+| `inactive`              | candidates with no open application                                                              | last activity (application change, contact, upload) | 180 days                                 | 7     | 365       |
+| `talent_pool`           | candidates who **opted in** (§2.8)                                                               | last `talent_pool` granted or renewed event         | 12 months, renewed only by the candidate | 0     | 24 months |
+| `onboarding_non_joiner` | onboarding documents and declarations of people who did not join                                 | offer declined, expired or rescinded                | 30 days                                  | 7     | 365       |
+| `call_media`            | call recordings and transcripts                                                                  | the round's outcome                                 | 90 days                                  | 7     | 365       |
+| `candidate_mail`        | mail to and from the candidate                                                                   | message date                                        | 180 days                                 | 7     | 365       |
+| `privacy_exports`       | access-request ZIPs                                                                              | creation                                            | 7 days, or deleted after one download    | 0     | 7         |
+| `privacy_requests`      | the request records (no name after erasure)                                                      | answer                                              | 3 years (proof of compliance)            | —     | —         |
+| `training_data`         | existing rule, unchanged                                                                         | —                                                   | org setting                              | —     | —         |
+
+Joiners: once a person joins, their records become employee records, which
+this product doesn't keep. They are handed to the HR system and then purged
+on the `onboarding_non_joiner` clock from the hand-off. A statutory keep-period
+is recorded only where a named law requires one, with the law cited in the
+policy row.
+
+Talent pool: 30 days before expiry the candidate gets one re-consent email.
+No answer means deletion. Re-consent is possible once a year, and only by the
+candidate.
 
 ### 3.2 What is never purged automatically
 
 - a candidate with an **open application** or an offer not yet closed;
-- a candidate or application on **legal hold** (new: `legal_hold_until`,
-  `legal_hold_reason` on `candidates`; set by owner/HR head, audited, shown
-  as a badge);
+- a candidate or application on **legal hold**, the only lasting exemption.
+  New columns `legal_hold_until` and `legal_hold_reason` on `candidates`. A
+  hold needs a reason and an expiry **at most 12 months** ahead, can be renewed
+  with audit, and is shown as a badge. When it expires the purge applies;
 - records a request is still working on (an open `data_principal_requests`);
 - `audit_log` (kept by its own rule; it holds ids, not CV content).
 
 ### 3.3 The purge
 
+- **On by default for every organisation, with no opt-out.**
 - A scheduled job `retention-purge` (daily, 02:00 IST, inside the existing
-  cron set, with limiter coverage like the other `/api/public` jobs) per
+  cron set, with limiter coverage like the other `/api/public` jobs) runs per
   organisation:
   1. selects what is past its period by class, minus §3.2;
   2. whole candidates → `eraseCandidatesCore` (files and folders included);
-     partial classes (call media, non-joiner onboarding) → a targeted delete
-     of those rows and their files;
+     partial classes (call media, non-joiner onboarding, mail) → a targeted
+     delete of those rows and their files;
   3. writes one `audit_log` entry per batch (`retention.purge`, class, count,
      ids hashed) and a `retention_runs` row (date, counts per class, errors).
 - **Batching**: at most 500 candidates per org per run; a failed file delete
   aborts that candidate, never orphans files.
-- **Preview**: Settings → Retention shows "next run would remove: 42 inactive
-  candidates, 17 call recordings…" (dry run, same query).
-- **Notice**: 30 days before a talent-pool member is purged they get one email
-  offering to stay (renews consent). Others are not emailed.
-- **Kill switch**: per-organisation "pause automatic deletion" (owner only,
-  audited, health warning while paused > 30 days).
-- Health rule `retention.run_failed` (serious) and `retention.paused` (warning).
+- **Preview**: Settings → Retention always shows what the next run would remove
+  ("42 inactive candidates, 17 call recordings…"; dry run, same query).
+- **Pause**: an owner can pause deletion for **at most 30 days**, with a reason.
+  The pause is audited, raises a health warning, and **resumes on its own**.
+  There is no permanent off switch.
+- Health rules `retention.run_failed` (serious) and `retention.paused`
+  (warning while paused).
 
 ### 3.4 Data model (migration 0141)
 
@@ -209,7 +288,7 @@ the yearly "still want to hear from us?" mail renews it.
 create table retention_policies (
   org_id uuid not null references organizations(id) on delete cascade,
   data_class text not null,
-  days integer not null check (days between 7 and 3650),
+  days integer not null check (days between 0 and 730),  -- per-class floor and ceiling enforced in code (§3.1)
   updated_by uuid, updated_at timestamptz not null default now(),
   primary key (org_id, data_class)
 );                                        -- absent row = platform default
@@ -224,15 +303,37 @@ alter table candidates
   add column legal_hold_until date,
   add column legal_hold_reason text,
   add column last_activity_at timestamptz;   -- maintained on writes; backfilled
-alter table organizations add column retention_paused_at timestamptz;
+alter table organizations
+  add column retention_paused_until timestamptz,   -- at most now() + 30 days
+  add column retention_pause_reason text;
 ```
 
 RLS for both new tables; `last_activity_at` backfilled from the latest
 application/contact/upload timestamp in the migration.
 
-**Rollout**: ships with purge **off** (dry run only) everywhere. Owners see
-the preview and a banner, and each organisation switches it on only when its
-owner confirms (audited). There is no platform-wide switch-on date.
+**Rollout**: when the feature first ships, every organisation gets a
+**30-day preview**: the settings page lists what would be deleted, and owners
+are notified at the start and 7 days before the end. After that, real
+deletion starts automatically for everyone.
+
+### 3.5 Consent events (migration 0142)
+
+```sql
+create table consent_events (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null references organizations(id) on delete cascade,
+  candidate_id uuid not null references candidates(id) on delete cascade,
+  purpose text not null,          -- talent_pool | ai_calls | contact | onboarding_documents
+  action text not null,           -- granted | renewed | withdrawn
+  source text not null,           -- portal | email_link | upload_link | hr_logged | consent_manager:<id>
+  notice_version text,
+  at timestamptz not null default now()
+);
+create index consent_events_candidate_idx on consent_events (org_id, candidate_id, purpose, at desc);
+```
+
+The migration backfills `withdrawn` events from `contact_opt_out_at` and
+`ai_call_opt_out_at`. It has RLS, and erasure cascades to it.
 
 ## 4. Shared work
 
@@ -247,38 +348,67 @@ owner confirms (audited). There is no platform-wide switch-on date.
 
 ## 5. Delivery
 
-| PR  | Scope                                                                                                | Estimate |
-| --- | ---------------------------------------------------------------------------------------------------- | -------- |
-| R1  | 0140, privacy page, one-time link, request form, HR-logged requests, queue, deadlines, health rules  | 2.5 days |
-| R2  | Access export, correction flow, erasure/nomination/withdraw answers, emails                          | 2 days   |
-| T1  | 0141, retention settings and preview (dry run only), legal hold, `last_activity_at` backfill         | 2 days   |
-| T2  | Purge job, partial-class deletes, run log, health rules, talent-pool notice, kill switch             | 1.5 days |
-| D   | Manual, catalogue, SOC 2 status, red-team row (enumeration, link reuse, export of another candidate) | 0.5 day  |
+| PR  | Scope                                                                                                                                             | Estimate |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| R1  | 0140, privacy page, one-time link, request form, HR-logged requests, queue, 72 h acknowledgement, 30-day deadline and one extension, health rules | 3 days   |
+| C1  | 0142, consent events, one-click withdrawal (footer and page), candidate email footer in the shared renderer, talent-pool opt-in and re-consent    | 2 days   |
+| R2  | Access export, correction flow, erasure/nomination/withdraw answers, emails                                                                       | 2 days   |
+| T1  | 0141, retention settings (shorten only), preview, 30-day first-ship preview, legal hold with 12-month expiry, `last_activity_at` backfill         | 2 days   |
+| T2  | Purge job (on for all), partial-class deletes, run log, 30-day self-resuming pause, health rules                                                  | 1.5 days |
+| D   | Manual, catalogue, SOC 2 status, red-team row (enumeration, link reuse, export of another candidate)                                              | 0.5 day  |
 
-About **8.5 working days**, plus review. Order R1 → R2 → T1 → T2; D rides in
-each PR.
+About **11 working days**, plus review. Order R1 → C1 → R2 → T1 → T2; D rides
+in each PR.
 
 ### Tests
 
 - Link: no enumeration (same answer and timing for unknown emails), single
   use, expiry, another org's candidate never reachable, rate limit.
-- Queue: deadline maths, overdue health rule, role gate, audit on every move.
+- Queue: 72 h acknowledgement, 30-day deadline, response days limited to
+  7–30, a single extension emailed before the first deadline, overdue health
+  rule, role gate, audit on every move.
+- Footer: every candidate email has it (render test over all templates),
+  including emails sent under the cap; one-click withdrawal (GET never
+  changes anything) is applied and audited.
+- Consent: state comes from the latest event; the organisation can't grant
+  or renew talent-pool consent; the opt-out backfill.
 - Export: contains the candidate's decrypted files and fields, excludes other
   people's data and model names, deleted after 7 days.
 - Correction: before/after audit, onboarding checks reset.
-- Retention: each class's clock; holds, open applications and open requests
-  are skipped; files deleted; dry run changes nothing; paused org skipped;
-  batch cap.
+- Retention: each class's clock; an organisation can't lengthen a period;
+  holds (expiry ≤ 12 months), open applications and open requests are
+  skipped; files deleted; the dry run changes nothing; a pause expires after
+  30 days; batch cap; the first-ship preview.
 - RLS coverage and erasure cascade for the new tables.
 
 ## 6. Decisions (PO, 2026-12-14)
 
-1. Response deadline: **30-day default, 90-day ceiling** — confirmed.
-2. Default retention values in §3.1 — **confirmed as written**.
-3. Privacy page link in every candidate email footer — **no**. The page is
-   linked from the organisation's privacy notice and given in replies to
-   requests that arrive by other routes.
-4. Consent managers (DPDP s.6(7)–(9)) — **out of scope** until the registry
-   is live.
-5. Purge switch-on — **per organisation**: each stays in dry run until its
-   owner confirms in Settings → Privacy → Retention (audited).
+The PO chose **the strictest worldwide standard**: the strictest of GDPR,
+UK GDPR, CCPA/CPRA and the DPDP Act with its Rules. These replace the answers
+recorded earlier the same day. **Legal counsel must confirm them before
+go-live.**
+
+1. **Deadlines**: acknowledge within 72 hours; answer every kind, grievances
+   included, within 30 days of receipt. Organisations may set 7–30 days, never
+   longer. One extension of up to 30 days for complex requests, with a recorded
+   reason and the candidate emailed before the first deadline. Erasure is
+   answered within 30 days, saying what was kept under a legal duty and why.
+   (§2.3)
+2. **Retention**: the platform defaults, floors and ceilings in §3.1. An
+   organisation may shorten periods, never lengthen them. Talent pool only by
+   the candidate's explicit opt-in: 12 months, renewable yearly by the
+   candidate alone, capped at 24 months. Joiners' records are handed off, not
+   kept; a statutory period applies only where a named law requires it. The
+   opt-in doesn't exist yet and is built in C1. (§2.8, §3.1)
+3. **Email footer**: yes. Every candidate email names the organisation as data
+   fiduciary, links to `/privacy/<org-slug>` and offers one-click consent
+   withdrawal, and it is sent even under the email cap. (§2.7)
+4. **Consent managers**: support the principle now (one-click withdrawal
+   applied within 72 hours, logged and audited, and a consent-event
+   interface). The registered Consent Manager adapter waits for the Board's
+   registry. (§2.8, §3.5)
+5. **Purge**: on for every organisation, no opt-out, after a 30-day preview
+   when the feature first ships. Owners can pause for at most 30 days with a
+   reason; the pause is audited, raises a health warning and resumes on its
+   own. Legal holds are the only lasting exemption: each needs a reason and
+   an expiry of at most 12 months, renewable with audit. (§3.2, §3.3)
