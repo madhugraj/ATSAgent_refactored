@@ -25,12 +25,15 @@ process.env["OAUTH_STATE_SECRET"] ??= "test-oauth-state-secret-at-least-32-chara
 
 const realGateway = await import("@ats/ai/server");
 const classified: string[] = [];
+/** Simulates an AI gateway outage for the classifier. */
+let gatewayDown = false;
 mock.module("@ats/ai/server", () => ({
   ...realGateway,
   aiJson: async (opts: { feature: string; prompt: string; system: string }) => {
     if (opts.feature !== "inbound_doc_classify")
       return { ok: false, status: 500, message: `no AI in this test (${opts.feature})` };
     classified.push(opts.feature);
+    if (gatewayDown) return { ok: false, status: 503, message: "gateway unavailable" };
     // The attachment text reaches the model fenced as untrusted data.
     expect(opts.prompt).toContain("attachment");
     expect(opts.system).toContain(realGateway.INJECTION_RULES);
@@ -266,5 +269,79 @@ describe("role match by meaning when no label matches", () => {
     // Nothing near enough by meaning: the talent pool.
     const vague = "Interested in Classify Org | hello";
     expect(await inbox.matchRequisition(orgId, vague, { subject: vague })).toBeNull();
+  });
+});
+
+describe("AI outage: held, retried automatically, then left for HR", () => {
+  const hours = (h: number) => new Date(Date.now() + h * 3_600_000);
+  const rowOf = async (providerId: string) =>
+    (
+      await db
+        .select()
+        .from(inboxMessages)
+        .where(and(eq(inboxMessages.orgId, orgId), eq(inboxMessages.providerMessageId, providerId)))
+    )[0]!;
+  const send = (providerId: string, from: string, name: string) =>
+    inbox.receiveMail({
+      to,
+      from: `${name} <${from}>`,
+      subject: "Application",
+      text: "CV attached.",
+      messageId: providerId,
+      attachments: [{ filename: "cv.txt", contentType: "text/plain", content: b64(CV(name)) }],
+    });
+
+  test("gives up after 3 tries over about a day, keeping the text for a manual retry", async () => {
+    gatewayDown = true;
+    const id = `cls-held-${stamp}@mail.example`;
+    const res = await send(id, "held.one@example.com", "Held One");
+    expect(res.status).toBe("error");
+    let row = await rowOf(id);
+    expect(row.status).toBe("held");
+    expect(row.heldText).toContain("payments platform");
+    expect(row.retryAttempts).toBe(0);
+    expect(await candidateByEmail("held.one@example.com")).toBeUndefined();
+
+    // Not due yet: nothing happens.
+    await inbox.retryHeldMail({ orgId, now: new Date() });
+    expect((await rowOf(id)).retryAttempts).toBe(0);
+
+    // Three tries, still down: waiting, waiting, then given up for HR.
+    await inbox.retryHeldMail({ orgId, now: hours(2) });
+    row = await rowOf(id);
+    expect([row.status, row.retryAttempts]).toEqual(["held", 1]);
+    await inbox.retryHeldMail({ orgId, now: hours(9) });
+    row = await rowOf(id);
+    expect([row.status, row.retryAttempts]).toEqual(["held", 2]);
+    await inbox.retryHeldMail({ orgId, now: hours(27) });
+    row = await rowOf(id);
+    expect(row.status).toBe("error");
+    expect(row.retryAttempts).toBe(3);
+    expect(row.retryAfter).toBeNull();
+    expect(row.detail).toContain("Upload it by hand");
+    expect(row.heldText).toContain("payments platform");
+    // Nothing more is retried automatically.
+    const again = await inbox.retryHeldMail({ orgId, now: hours(100) });
+    expect(again.gaveUp + again.waiting + again.filed).toBe(0);
+
+    // HR's manual retry files it from the kept text once the gateway is back.
+    gatewayDown = false;
+    const manual = await inbox.retryMessage(orgId, row.id);
+    expect(manual.status).toBe("imported");
+    expect((await candidateByEmail("held.one@example.com"))?.resumeText).toContain(
+      "payments platform",
+    );
+  });
+
+  test("files the résumé on the next sync once the gateway is back", async () => {
+    gatewayDown = true;
+    const id = `cls-held2-${stamp}@mail.example`;
+    await send(id, "held.two@example.com", "Held Two");
+    expect((await rowOf(id)).status).toBe("held");
+    gatewayDown = false;
+    const run = await inbox.retryHeldMail({ orgId, now: hours(2) });
+    expect(run.filed).toBe(1);
+    expect((await rowOf(id)).status).toBe("imported");
+    expect(await candidateByEmail("held.two@example.com")).toBeDefined();
   });
 });

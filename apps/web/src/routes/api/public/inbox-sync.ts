@@ -31,6 +31,13 @@ async function run(request: Request) {
     const mailRead = mailboxes.reduce((n, m) => n + m.read, 0);
     const mailFiled = mailboxes.reduce((n, m) => n + m.filed, 0);
     const mailboxErrors = mailboxes.filter((m) => m.error).length;
+    // Mail held because its attachment could not be checked as a résumé (AI
+    // gateway unavailable) is retried here, at most 3 times over about a day.
+    const { retryHeldMail } = await import("@/lib/local-inbox.server");
+    const held = await retryHeldMail().catch((e: unknown) => {
+      console.error("[inbox-sync] held mail retry failed", e);
+      return { filed: 0, skipped: 0, waiting: 0, gaveUp: 0 };
+    });
 
     const orgs = await db
       .select({ id: organizations.id })
@@ -44,7 +51,7 @@ async function run(request: Request) {
       scoreErrors += run.errors;
     }
 
-    return Response.json({ scored, scoreErrors, mailRead, mailFiled, mailboxErrors });
+    return Response.json({ scored, scoreErrors, mailRead, mailFiled, mailboxErrors, held });
   } catch (e) {
     return Response.json({ error: e instanceof Error ? e.message : "Failed" }, { status: 500 });
   }

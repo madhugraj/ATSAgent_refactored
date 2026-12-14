@@ -29,7 +29,8 @@ import {
   type InboundResult,
   type ResolvedInbound,
 } from "@ats/comms/server";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, lte } from "drizzle-orm";
+import { log } from "@ats/observability/server";
 
 import { db } from "../server/db";
 import { inboxMessages } from "@db/schema";
@@ -170,17 +171,31 @@ export async function localInboxHandler(mail: ResolvedInbound): Promise<InboundR
   });
 
   if (!resume) {
-    const unknown = others.filter((o) => o.kind === "unknown").length;
+    const unknown = others.find((o) => o.kind === "unknown");
+    // The gateway could not check it: hold the mail with its text and retry on
+    // later syncs (retryHeldMail), never filing it as a CV unchecked.
+    if (!filedDocs.length && unknown) {
+      await db
+        .update(inboxMessages)
+        .set({
+          status: "held",
+          detail: HELD_DETAIL,
+          attachmentName: unknown.attachment.filename,
+          heldText: unknown.text,
+          retryAttempts: 0,
+          retryAfter: new Date(Date.now() + HELD_RETRY_HOURS[0] * 3_600_000),
+        })
+        .where(eq(inboxMessages.id, savedId));
+      return { status: "error", detail: HELD_DETAIL, messageId: savedId };
+    }
     const kinds = [...new Set(others.map((o) => o.kind.replace("_", " ")))];
     return finish({
-      status: filedDocs.length ? "stored" : unknown ? "error" : "skipped",
+      status: filedDocs.length ? "stored" : "skipped",
       detail: filedDocs.length
         ? `${filedDocs.length} pre-onboarding document(s) filed for validation: ${filedDocs.join(", ")}.`
-        : unknown
-          ? "The attachment could not be checked as a résumé right now, so it was not filed. Upload it by hand, or ask the sender to send it again."
-          : others.length
-            ? `No résumé attached (${kinds.join(", ")}) — nothing filed as a candidate.`
-            : "No CV attached — nothing to file.",
+        : others.length
+          ? `No résumé attached (${kinds.join(", ")}) — nothing filed as a candidate.`
+          : "No CV attached — nothing to file.",
       messageId: savedId,
     });
   }
@@ -198,8 +213,95 @@ export async function localInboxHandler(mail: ResolvedInbound): Promise<InboundR
 // workers). The transport's single slot makes the double registration a no-op.
 onInboundMail(localInboxHandler);
 
+/** Hours between automatic retries of a held mail: 3 attempts over about 24 hours. */
+export const HELD_RETRY_HOURS = [1, 6, 17] as const;
+const HELD_DETAIL =
+  "The attachment could not be checked as a résumé yet. It will be retried automatically.";
+const HELD_GAVE_UP =
+  "The attachment could not be checked as a résumé after 3 tries over a day. Upload it by hand, or retry it here.";
+
+/**
+ * Retry held careers-inbox mails whose next try is due (called after each
+ * mailbox sync). A résumé is filed; any other kind is skipped; still unchecked
+ * waits for the next try, and after the last one is left for HR with the text
+ * kept (retryMessage files it from that text). Never throws.
+ */
+export async function retryHeldMail(
+  opts: { orgId?: string; now?: Date; limit?: number } = {},
+): Promise<{ filed: number; skipped: number; waiting: number; gaveUp: number }> {
+  const now = opts.now ?? new Date();
+  const out = { filed: 0, skipped: 0, waiting: 0, gaveUp: 0 };
+  const due = await db
+    .select({
+      id: inboxMessages.id,
+      orgId: inboxMessages.orgId,
+      attachmentName: inboxMessages.attachmentName,
+      heldText: inboxMessages.heldText,
+      retryAttempts: inboxMessages.retryAttempts,
+    })
+    .from(inboxMessages)
+    .where(
+      and(
+        eq(inboxMessages.status, "held"),
+        lte(inboxMessages.retryAfter, now),
+        ...(opts.orgId ? [eq(inboxMessages.orgId, opts.orgId)] : []),
+      ),
+    )
+    .limit(opts.limit ?? 20);
+  for (const m of due) {
+    try {
+      const kind = await classifyAttachment(
+        m.orgId,
+        m.attachmentName ?? "attachment",
+        m.heldText ?? "",
+      );
+      if (kind === "resume") {
+        const r = await retryMessage(m.orgId, m.id, { checked: true });
+        if (r.status === "imported" || r.status === "updated") out.filed++;
+        continue;
+      }
+      if (kind !== "unknown") {
+        await db
+          .update(inboxMessages)
+          .set({
+            status: "skipped",
+            detail: `Not a résumé (${kind.replace("_", " ")}), so it was not filed as a candidate.`,
+            heldText: null,
+            retryAfter: null,
+          })
+          .where(eq(inboxMessages.id, m.id));
+        out.skipped++;
+        continue;
+      }
+      const attempts = m.retryAttempts + 1;
+      const next = HELD_RETRY_HOURS[attempts];
+      if (next === undefined) {
+        await db
+          .update(inboxMessages)
+          .set({ status: "error", detail: HELD_GAVE_UP, retryAttempts: attempts, retryAfter: null })
+          .where(eq(inboxMessages.id, m.id));
+        out.gaveUp++;
+      } else {
+        await db
+          .update(inboxMessages)
+          .set({ retryAttempts: attempts, retryAfter: new Date(now.getTime() + next * 3_600_000) })
+          .where(eq(inboxMessages.id, m.id));
+        out.waiting++;
+      }
+    } catch (e) {
+      log.warn("careers_inbox.held_retry_failed", { org_id: m.orgId, error: e as Error });
+    }
+  }
+  return out;
+}
+
 /** Retry a stored mail whose import failed, using the attachment text we kept. */
-export async function retryMessage(orgId: string, messageId: string): Promise<InboundResult> {
+export async function retryMessage(
+  orgId: string,
+  messageId: string,
+  /** Already classified as a résumé (retryHeldMail): skip the second check. */
+  opts: { checked?: boolean } = {},
+): Promise<InboundResult> {
   const [msg] = await db
     .select({
       id: inboxMessages.id,
@@ -209,13 +311,15 @@ export async function retryMessage(orgId: string, messageId: string): Promise<In
       attachmentName: inboxMessages.attachmentName,
       fromEmail: inboxMessages.fromEmail,
       fromName: inboxMessages.fromName,
+      heldText: inboxMessages.heldText,
     })
     .from(inboxMessages)
     .where(and(eq(inboxMessages.id, messageId), eq(inboxMessages.orgId, orgId)))
     .limit(1);
   if (!msg) return { status: "error", detail: "That mail is no longer here.", messageId };
 
-  const text = (msg.body ?? "").trim();
+  // A held attachment's text when there is one, else the mail body.
+  const text = (msg.heldText ?? msg.body ?? "").trim();
   if (text.length < 40) {
     return {
       status: "error",
@@ -224,7 +328,9 @@ export async function retryMessage(orgId: string, messageId: string): Promise<In
     };
   }
   // Same gate as a new mail: only a résumé is filed as a candidate or CV version.
-  const kind = await classifyAttachment(orgId, msg.attachmentName ?? "mail-body.txt", text);
+  const kind = opts.checked
+    ? "resume"
+    : await classifyAttachment(orgId, msg.attachmentName ?? "mail-body.txt", text);
   if (kind !== "resume") {
     const detail =
       kind === "unknown"
@@ -259,6 +365,8 @@ export async function retryMessage(orgId: string, messageId: string): Promise<In
         detail: `${ingested.name} (${ingested.email}) filed from the mail body.`,
         candidateId: ingested.candidateId,
         requisitionId,
+        heldText: null,
+        retryAfter: null,
       })
       .where(eq(inboxMessages.id, msg.id));
     return {
