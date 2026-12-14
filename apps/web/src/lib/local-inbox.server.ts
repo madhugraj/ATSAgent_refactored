@@ -237,7 +237,9 @@ export async function retryMessage(orgId: string, messageId: string): Promise<In
     return { status: kind === "unknown" ? "error" : "skipped", detail, messageId };
   }
   try {
-    const requisitionId = await matchRequisition(orgId, `${msg.subject ?? ""} ${text}`);
+    const requisitionId = await matchRequisition(orgId, `${msg.subject ?? ""} ${text}`, {
+      subject: msg.subject,
+    });
     const parsed = await parseCv(text, orgId);
     const applicant = applicantSender({ email: msg.fromEmail, name: msg.fromName });
     const ingested = await ingestCandidate({

@@ -263,6 +263,39 @@ describe("Microsoft 365 careers mailbox sync", () => {
     expect((await readSecrets(integrationId))["refresh_token"]).toBe("rt-1");
   });
 
+  test("reconnecting a paused sync keeps it paused", async () => {
+    await db
+      .update(sourceIntegrations)
+      .set({ enabled: false })
+      .where(eq(sourceIntegrations.id, integrationId));
+    const failure = await finishMailboxConnect(
+      {
+        orgId,
+        userId,
+        provider: "microsoft",
+        purpose: "mailbox",
+        origin: "http://localhost",
+        ts: Date.now(),
+      },
+      {
+        refresh_token: "rt-1",
+        access_token: "at",
+        connected_email: mailbox,
+        scope: "openid offline_access https://graph.microsoft.com/Mail.Read",
+      },
+    );
+    expect(failure).toBeNull();
+    const [row] = await db
+      .select({ enabled: sourceIntegrations.enabled })
+      .from(sourceIntegrations)
+      .where(eq(sourceIntegrations.id, integrationId));
+    expect(row!.enabled).toBe(false);
+    await db
+      .update(sourceIntegrations)
+      .set({ enabled: true })
+      .where(eq(sourceIntegrations.id, integrationId));
+  });
+
   test("a signed-in mailbox is read as /me and keeps the rotated refresh token", async () => {
     calls.length = 0;
     mockGraph();

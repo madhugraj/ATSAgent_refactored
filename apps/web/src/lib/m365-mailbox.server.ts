@@ -426,7 +426,12 @@ export async function finishMailboxConnect(
     return "Microsoft did not grant permission to read the mailbox. Your Microsoft 365 admin may need to approve ATSIQ once.";
 
   const [row] = await db
-    .select({ id: sourceIntegrations.id, config: sourceIntegrations.config })
+    .select({
+      id: sourceIntegrations.id,
+      config: sourceIntegrations.config,
+      enabled: sourceIntegrations.enabled,
+      hasCredentials: sourceIntegrations.hasCredentials,
+    })
     .from(sourceIntegrations)
     .where(
       and(
@@ -449,7 +454,9 @@ export async function finishMailboxConnect(
   await db
     .update(sourceIntegrations)
     .set({
-      enabled: true,
+      // First connect switches syncing on; reconnecting a sync HR paused keeps
+      // it paused (a reconnect is not a decision to resume reading mail).
+      enabled: row.hasCredentials ? row.enabled : true,
       hasCredentials: true,
       config: {
         ...config,

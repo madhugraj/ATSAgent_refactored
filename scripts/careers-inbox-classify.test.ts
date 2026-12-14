@@ -49,18 +49,34 @@ mock.module("@ats/ai/server", () => ({
   },
 }));
 
+// Embeddings need a provider: semanticMatch is mocked to the concepts a
+// subject or title reaches by meaning (set per test in `nearBy`).
+const realKnowledge = await import("@ats/knowledge/server");
+const nearBy = new Map<string, { id: string; label: string; similarity: number }[]>();
+mock.module("@ats/knowledge/server", () => ({
+  ...realKnowledge,
+  semanticMatch: async (_org: string, text: string) => ({
+    asked: text,
+    named: null,
+    concepts: nearBy.get(text) ?? [],
+    terms: [],
+    candidateIds: new Set<string>(),
+  }),
+}));
+
 await import("../apps/web/src/server/candidates/identity-effects.server");
 const { db } = await import("../apps/web/src/server/db");
 const { candidates, inboxMessages, organizations, requisitions, users } =
   await import("../apps/web/drizzle/schema");
 const inbox = await import("../apps/web/src/lib/local-inbox.server");
-const { upsertConcept, addLabels } = await import("@ats/knowledge/server");
+const { upsertConcept, addLabels } = realKnowledge;
 
 const stamp = Date.now();
 const to = `careers-cls-${stamp}@example.com`;
 let orgId: string;
 let userId: string;
 let sdeReqId: string;
+let conceptId: string;
 
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 const CV = (name: string) =>
@@ -105,6 +121,7 @@ beforeAll(async () => {
   )[0]!.id;
   // The organisation's thesaurus knows SDE means Software Engineer.
   const concept = await upsertConcept(orgId, "Software Engineer", "title");
+  conceptId = concept;
   await addLabels(orgId, concept, [
     { text: "Software Engineer", type: "preferred", source: "person", trust: "approved" },
     { text: "SDE", type: "abbreviation", source: "person", trust: "approved" },
@@ -235,5 +252,19 @@ describe("careers mailbox Connect", () => {
       "utf8",
     );
     expect(fn).toContain('prompt: "select_account"');
+  });
+});
+
+describe("role match by meaning when no label matches", () => {
+  test("the subject's nearest concept finds the role; nothing confident goes to the pool", async () => {
+    const sde1 = "Looking for SDE-1 roles";
+    nearBy.set(sde1, [{ id: conceptId, label: "Software Engineer", similarity: 0.9 }]);
+    nearBy.set("Software Engineer", [{ id: conceptId, label: "Software Engineer", similarity: 1 }]);
+    expect(await inbox.matchRequisition(orgId, `${sde1} — CV attached`, { subject: sde1 })).toBe(
+      sdeReqId,
+    );
+    // Nothing near enough by meaning: the talent pool.
+    const vague = "Interested in Classify Org | hello";
+    expect(await inbox.matchRequisition(orgId, vague, { subject: vague })).toBeNull();
   });
 });
