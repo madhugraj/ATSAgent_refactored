@@ -8,6 +8,8 @@ import { aiUsageEvents, type AiUsageStatus } from "@ats/db/server";
  */
 export const AI_FEATURES = [
   "resume_parse",
+  // Careers inbox: what kind of document each mail attachment is (résumé, offer letter, invoice, other).
+  "inbound_doc_classify",
   "cv_claims_extract",
   // Competencies a candidate's work shows, derived once per CV (search-meaning-study §3B).
   "cv_competencies",

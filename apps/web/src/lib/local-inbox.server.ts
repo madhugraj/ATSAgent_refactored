@@ -38,7 +38,9 @@ import {
   ingestCandidate,
   inboxSource,
   matchRequisition,
+  classifyAttachment,
   parseCv,
+  pickResume,
 } from "@ats/candidates/server";
 
 // The moved transport surface, re-exported verbatim for existing importers.
@@ -147,22 +149,38 @@ export async function localInboxHandler(mail: ResolvedInbound): Promise<InboundR
     return { ...result, messageId: savedId };
   };
 
+  // Classify before filing: only a résumé becomes a candidate or a CV version.
+  // An offer letter never replaces a CV; invoices and other documents are skipped
+  // (logged by kind in pickResume).
+  const { resume, others } = await pickResume(mail);
+  if (resume && resume.attachment.filename !== cv?.filename)
+    await db
+      .update(inboxMessages)
+      .set({ attachmentName: resume.attachment.filename })
+      .where(eq(inboxMessages.id, savedId));
+
   // Pre-onboarding: a candidate who already has an offer mails their ID,
   // experience letters and payslips to the same careers address. Those files are
   // filed against their offer and read by the extraction agent for HR to validate.
   const filedDocs = await filePreOnboardingAttachments({
     orgId,
     senderEmail: sender.email,
-    attachments: (mail.attachments ?? []).filter((a) => a.filename !== cv?.filename),
+    attachments: (mail.attachments ?? []).filter((a) => a.filename !== resume?.attachment.filename),
     inboxMessageId: savedId,
   });
 
-  if (!cv) {
+  if (!resume) {
+    const unknown = others.filter((o) => o.kind === "unknown").length;
+    const kinds = [...new Set(others.map((o) => o.kind.replace("_", " ")))];
     return finish({
-      status: filedDocs.length ? "stored" : "skipped",
+      status: filedDocs.length ? "stored" : unknown ? "error" : "skipped",
       detail: filedDocs.length
         ? `${filedDocs.length} pre-onboarding document(s) filed for validation: ${filedDocs.join(", ")}.`
-        : "No CV attached — nothing to file.",
+        : unknown
+          ? "The attachment could not be checked as a résumé right now, so it was not filed. Upload it by hand, or ask the sender to send it again."
+          : others.length
+            ? `No résumé attached (${kinds.join(", ")}) — nothing filed as a candidate.`
+            : "No CV attached — nothing to file.",
       messageId: savedId,
     });
   }
@@ -171,7 +189,7 @@ export async function localInboxHandler(mail: ResolvedInbound): Promise<InboundR
   // attachment bookkeeping happens inside the package handler); the row's
   // final status write stays here, same writes in the same order as before
   // the split.
-  return finish(await handleCvInbound(mail, savedId, cv));
+  return finish(await handleCvInbound(mail, savedId, resume.attachment, resume.text));
 }
 
 // Register with the comms transport at import time as well as in boot.ts:
@@ -204,6 +222,19 @@ export async function retryMessage(orgId: string, messageId: string): Promise<In
       detail: "There is no readable CV text on this mail to retry.",
       messageId,
     };
+  }
+  // Same gate as a new mail: only a résumé is filed as a candidate or CV version.
+  const kind = await classifyAttachment(orgId, msg.attachmentName ?? "mail-body.txt", text);
+  if (kind !== "resume") {
+    const detail =
+      kind === "unknown"
+        ? "This mail could not be checked as a résumé right now. Try again later."
+        : `This mail is not a résumé (${kind.replace("_", " ")}), so it was not filed as a candidate.`;
+    await db
+      .update(inboxMessages)
+      .set({ status: kind === "unknown" ? "error" : "skipped", detail })
+      .where(eq(inboxMessages.id, msg.id));
+    return { status: kind === "unknown" ? "error" : "skipped", detail, messageId };
   }
   try {
     const requisitionId = await matchRequisition(orgId, `${msg.subject ?? ""} ${text}`);

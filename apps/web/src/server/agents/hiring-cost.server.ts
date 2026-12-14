@@ -30,6 +30,7 @@ export const COST_STAGES: { stage: string; features: string[] }[] = [
     stage: "Reading & checking the CV",
     features: [
       "resume_parse",
+      "inbound_doc_classify",
       "cv_claims_extract",
       "claim_verify",
       "linkedin_signal",

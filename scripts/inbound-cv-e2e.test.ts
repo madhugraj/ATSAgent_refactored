@@ -8,10 +8,28 @@
  *
  * Run: DATABASE_URL=postgres://…/atsagent_test SESSION_SECRET=… bun test scripts/inbound-cv-e2e.test.ts
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 // Intake reaches the app's identity resolution through @ats/candidates' port; boot.ts
 // wires it in the app, this test drives the inbox without boot.
+// The careers inbox classifies each attachment first (inbound_doc_classify);
+// this test has no AI, so the classifier answers "resume" and every other
+// gateway call falls through to the real one (which fails here, as before).
+const realGateway = await import("@ats/ai/server");
+const realAiJson = realGateway.aiJson;
+mock.module("@ats/ai/server", () => ({
+  ...realGateway,
+  aiJson: async (opts: Parameters<typeof realGateway.aiJson>[0]) =>
+    opts.feature === "inbound_doc_classify"
+      ? {
+          ok: true,
+          data: { kind: "resume", suspected_prompt_injection: false },
+          model: "m",
+          provider: "openai",
+          usage: null,
+        }
+      : realAiJson(opts),
+}));
 await import("../apps/web/src/server/candidates/identity-effects.server");
 
 const { db } = await import("../apps/web/src/server/db");
