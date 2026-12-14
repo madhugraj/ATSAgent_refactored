@@ -1,7 +1,8 @@
 # DPDP: candidate rights and retention — design
 
-Status: **design, PO decisions recorded** (2026-12-14, §6). No code until the refactor
-cut-over; PRs then go through the monorepo-split session.
+Status: **built locally** on branch `feat/dpdp-build` (migrations 0140–0142,
+tests in `scripts/privacy-retention.test.ts`); it opens as a PR after the
+refactor cut-over and goes through the monorepo-split session.
 
 Standard: **the strictest of GDPR, UK GDPR, CCPA/CPRA and the DPDP Act 2023
 with its Rules**, applied to every organisation. **Legal counsel must confirm

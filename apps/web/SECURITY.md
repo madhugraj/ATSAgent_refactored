@@ -521,6 +521,25 @@ an owner's request, and exported only pseudonymised and audited
 (`scripts/training-export.ts`). Model and vendor names in these tables never
 reach the client. See docs/agentic-plan.md §14.
 
+## Candidate privacy rights and retention (migrations 0140–0142)
+
+- The public privacy page never reveals whether an address belongs to a
+  candidate: it always answers the same way, and links go only to the address
+  on file, at most 3 per hour, single-use, expiring after 24 hours, scoped to
+  one organisation. Public routes are rate-limited in src/server.ts and run in
+  system scope with an explicit `org_id` filter.
+- Request details and answers are encrypted at rest; erasure keeps the
+  request row (reference, dates, outcome) but nulls its personal content.
+- Access exports are built server-side, stored encrypted, downloadable once,
+  then deleted; any left are purged after 7 days.
+- Corrections, refusals, extensions, erasures, settings changes, pauses and
+  legal holds are written to `audit_log` via `writeAudit`.
+- The organisation can record a withdrawal but never a grant of consent.
+- Withdrawal links are HMAC-signed with `SESSION_SECRET` and name one candidate.
+- The retention purge is bounded (periods within floor and ceiling, pause at
+  most 30 days, legal hold at most 12 months) and skips anyone with an open
+  application, an open request or an active hold.
+
 ## Release evidence
 
 `VERIFICATION_REPORT.md` records the latest automated and browser checks. A fresh application security

@@ -15,14 +15,15 @@ and Privacy criteria. "Done" means built and tested; "In prod" means live.
 
 ## 1. Data at rest
 
-| Control                                                                                          | Status                                                                                             | Evidence                                      |
-| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| Stored credentials (OAuth, SMTP, AI keys) encrypted, AES-256-GCM                                 | In prod                                                                                            | `src/server/crypto.ts` `encryptSecret`        |
-| Stored files (CVs, documents, recordings) encrypted, AES-256-GCM                                 | In prod (#259); one-time backfill `scripts/encrypt-at-rest.ts` being run by the onboarding session | `src/server/storage.ts`                       |
-| Sensitive onboarding fields (extracted text, declarations, pay, experience, education) encrypted | In prod (#259)                                                                                     | encrypted column types in `drizzle/schema.ts` |
-| Keys derived per use (HKDF) from `SECRET_ENCRYPTION_KEY`, held in the Kubernetes secret          | In prod                                                                                            | `src/server/crypto.ts`                        |
-| Database disks                                                                                   | Google persistent disks (encrypted by Google by default)                                           | —                                             |
-| Laptop disk (local copies)                                                                       | FileVault on                                                                                       | `fdesetup status`                             |
+| Control                                                                                          | Status                                                                                             | Evidence                                                   |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Stored credentials (OAuth, SMTP, AI keys) encrypted, AES-256-GCM                                 | In prod                                                                                            | `src/server/crypto.ts` `encryptSecret`                     |
+| Stored files (CVs, documents, recordings) encrypted, AES-256-GCM                                 | In prod (#259); one-time backfill `scripts/encrypt-at-rest.ts` being run by the onboarding session | `src/server/storage.ts`                                    |
+| Sensitive onboarding fields (extracted text, declarations, pay, experience, education) encrypted | In prod (#259)                                                                                     | encrypted column types in `drizzle/schema.ts`              |
+| Keys derived per use (HKDF) from `SECRET_ENCRYPTION_KEY`, held in the Kubernetes secret          | In prod                                                                                            | `src/server/crypto.ts`                                     |
+| Database disks                                                                                   | Google persistent disks (encrypted by Google by default)                                           | —                                                          |
+| Laptop disk (local copies)                                                                       | FileVault on                                                                                       | `fdesetup status`                                          |
+| Candidate privacy requests, consent withdrawal and automatic retention                           | Built locally (migrations 0140–0142); ships with the refactor cut-over                             | `src/lib/privacy.server.ts`, `src/lib/retention.server.ts` |
 
 ## 2. Tenant isolation (who can see which organisation's data)
 
@@ -74,7 +75,7 @@ and Privacy criteria. "Done" means built and tested; "In prod" means live.
 ## 7. Organisational (not code: your decisions)
 
 - A named security owner, and named owners for each control above.
-- Written policies: access control, incident response, vendor management, data retention and erasure, change management.
+- Written policies: access control, incident response, vendor management, data retention and erasure (retention periods are now set in the product; the written policy still names who owns them), change management.
 - Choosing an auditor, a readiness assessment, then a Type I and later a Type II report.
 - Employee security training and background checks.
 

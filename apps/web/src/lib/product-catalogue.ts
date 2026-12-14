@@ -1085,7 +1085,19 @@ export const CATALOGUE_MODULES: CatalogueModule[] = [
       ),
       c(
         "DPDP Act support",
-        "Controls that support obligations under India's Digital Personal Data Protection Act, 2023: recorded consent, encryption at rest, isolation, audit logging and erasure with the candidate.",
+        "Controls that support obligations under India's Digital Personal Data Protection Act, 2023: recorded consent and withdrawal, rights requests on a deadline, automatic retention, encryption at rest, isolation, audit logging and erasure with the candidate.",
+      ),
+      c(
+        "Candidate privacy requests",
+        "A privacy page per organisation where candidates see, correct, export or delete their data, name a nominee, withdraw consent or raise a grievance, with a request queue that tracks the acknowledgement and answer deadlines.",
+      ),
+      c(
+        "Consent and withdrawal",
+        "Consent recorded per purpose with its time and source; every candidate e-mail names the organisation and carries a privacy link and one-click withdrawal.",
+      ),
+      c(
+        "Automatic retention",
+        "Candidate data, recordings, mail and onboarding documents are deleted after periods the organisation sets within fixed limits, with a 30-day preview, bounded pauses and per-person legal holds.",
       ),
       c(
         "Consent-gated training data",
