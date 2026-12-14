@@ -1002,9 +1002,9 @@ export const CATALOGUE_MODULES: CatalogueModule[] = [
     category: "Platform",
     audience: "Product owner, organisation owner",
     summary:
-      "Tenant isolation, private file storage, encrypted credentials and audit trails across the workflow, plus a product-owner console.",
+      "Tenant isolation, private encrypted file storage, encrypted credentials and audit trails across the workflow, plus a product-owner console.",
     overview:
-      "Isolation is enforced on the server for every request, files live in private vaults behind short-lived links, and credentials are encrypted at rest. Privileged actions — role grants, tenant operations, credential changes — are written to an audit log, and public endpoints are rate-limited. The product owner has a console covering every organisation, its lifecycle, its AI usage and its agent activity.",
+      "Isolation is enforced on the server for every request, files live encrypted in private vaults behind short-lived links, sensitive fields and credentials are encrypted at rest, and a database-level isolation layer is being switched on. Privileged actions — role grants, tenant operations, credential changes — are written to an audit log, and public endpoints are rate-limited. The product owner has a console covering every organisation, its lifecycle, its AI usage and its agent activity.",
     outcome: "The product stands up to enterprise security review.",
     capabilities: [
       c(
@@ -1018,6 +1018,18 @@ export const CATALOGUE_MODULES: CatalogueModule[] = [
       c(
         "Encrypted credentials",
         "Integration keys and secrets are encrypted at rest and never shown back in full.",
+      ),
+      c(
+        "Encrypted files and sensitive fields",
+        "CVs, documents and recordings are encrypted at rest, and so are sensitive onboarding details such as document text, declarations and pay.",
+      ),
+      c(
+        "Database-level isolation",
+        "Every organisation table carries a database policy that refuses rows of another organisation; enforcement is switched on during the December 2026 platform upgrade.",
+      ),
+      c(
+        "Scoped candidate links",
+        "Offer, interview, upload and scorecard links open one record of one organisation, expire, and stop working once used or withdrawn.",
       ),
       c(
         "Audit trails",
