@@ -3892,6 +3892,14 @@ function StepDecisions({ items }: { items: import("@/lib/desk-view").JourneyDeci
   );
 }
 
+function aheadState(status: string | undefined): string {
+  if (status === "queued" || status === "running") return "working on it";
+  if (status === "awaiting_human") return "waiting for a person";
+  if (status === "failed") return "stopped";
+  if (status === "done") return "finished its last run";
+  return "on, starts automatically";
+}
+
 function JourneyPanel({ conv, onChanged }: { conv: DeskConversationView; onChanged: () => void }) {
   const p = conv.progress;
   const n = p.next;
@@ -3921,6 +3929,13 @@ function JourneyPanel({ conv, onChanged }: { conv: DeskConversationView; onChang
         {p.stages.map((s, i) => {
           const last = i === p.stages.length - 1;
           const isNow = s.state === "current";
+          const lead = isNow && n?.stage === s.key;
+          const ahead = p.ahead?.find((x) => x.stage === s.key);
+          // The live activity sits under the step whose agent is running, else the leading step.
+          const activityHere =
+            conv.activity &&
+            (conv.activity.agentType === s.agentType ||
+              (lead && !p.stages.some((x) => x.agentType === conv.activity!.agentType)));
           return (
             <li key={s.key} className="relative flex gap-3 pb-3">
               {!last ? (
@@ -3948,7 +3963,7 @@ function JourneyPanel({ conv, onChanged }: { conv: DeskConversationView; onChang
                 {decisions.get(s.key)?.length ? (
                   <StepDecisions items={decisions.get(s.key)!} />
                 ) : null}
-                {isNow && n ? (
+                {lead && n ? (
                   <div className="mt-1.5 space-y-2 rounded-md border border-primary/30 bg-primary/5 p-2.5 text-xs">
                     <p className="text-foreground">
                       <span className="font-medium">Next: </span>
@@ -4015,7 +4030,18 @@ function JourneyPanel({ conv, onChanged }: { conv: DeskConversationView; onChang
                         }
                       />
                     ) : null}
-                    {conv.activity ? <ActivityList a={conv.activity} /> : null}
+                    {activityHere ? <ActivityList a={conv.activity!} /> : null}
+                  </div>
+                ) : ahead ? (
+                  <div className="mt-1.5 space-y-2 rounded-md border border-primary/30 bg-primary/5 p-2.5 text-xs">
+                    <p className="text-muted-foreground">
+                      {ahead.agentName}: {aheadState(ahead.run?.status)}
+                    </p>
+                    {activityHere ? <ActivityList a={conv.activity!} /> : null}
+                  </div>
+                ) : activityHere && !isNow ? (
+                  <div className="mt-1.5">
+                    <ActivityList a={conv.activity!} />
                   </div>
                 ) : null}
                 {s.key === "screening" && p.screening?.length ? (

@@ -12,6 +12,12 @@
  * The model only extracts details and words the next question; what happens
  * next (which agent, which records) is decided here in plain code.
  */
+import {
+  CANDIDATE_STEPS,
+  candidateStep,
+  laterStepStates,
+  type CandidateStep,
+} from "./journey-steps";
 import { CEILING_MESSAGE, LEG_LIMIT_MESSAGE } from "../agents/run-messages";
 import { localWhen } from "@/lib/local-time";
 import { placeLabel } from "@/lib/work-mode";
@@ -2658,7 +2664,16 @@ export type DeskProgress = {
   interviews?: import("./interview-board.server").InterviewBoardRow[];
   /** The requisition was closed, rejected or deleted — the journey has ended. */
   ended?: { status: "closed" | "rejected" | "deleted"; reason: string | null; by: string | null };
-  stages: { key: StageKey; label: string; state: "done" | "current" | "todo" }[];
+  /** `current`: the earliest open step, or a later one some candidate has already reached. */
+  stages: {
+    key: StageKey;
+    label: string;
+    state: "done" | "current" | "todo";
+    /** The agent responsible for this step. */
+    agentType: string | null;
+  }[];
+  /** Later steps candidates have already reached, each with its own agent's latest run. */
+  ahead?: { stage: StageKey; agentName: string; run: { id: string; status: string } | null }[];
   next: {
     stage: StageKey;
     /** What happens next, in plain words. */
@@ -2734,9 +2749,47 @@ const APPROVER: Record<string, string> = {
   pending_cbo: "the CBO",
 };
 
+/** Where each live candidate of the role is in the journey (see journey-steps.ts). */
+async function candidateSteps(orgId: string, requisitionId: string) {
+  const { planFor } = await import("@/lib/interview-plan.server");
+  const { plan } = await planFor(orgId, requisitionId);
+  const finalLevel = Math.max(0, ...plan.rounds.map((r) => r.level));
+  const rows = (await db.execute(sql`
+    select a.stage::text as stage,
+      coalesce((select max(i.level) from interviews i
+        where i.application_id = a.id and i.org_id = ${orgId} and i.status = 'completed'), 0)::int held,
+      coalesce((select array_agg(o.status::text) from offers o
+        where o.application_id = a.id and o.org_id = ${orgId}), '{}') as offers,
+      (select t.status from agent_tasks t join agent_runs r on r.id = t.run_id
+        where t.org_id = ${orgId} and r.org_id = ${orgId}
+          and t.proposed_action -> 'args' -> 'subject' ->> 'type' = 'hiring_decision'
+          and t.status <> 'cancelled'
+          and coalesce(t.proposed_action -> 'args' -> 'subject' ->> 'applicationId',
+            t.proposed_action -> 'args' ->> 'applicationId',
+            case when r.subject_type = 'application' then r.subject_id::text end) = a.id::text
+        order by t.created_at desc limit 1) as decision
+    from applications a
+    where a.org_id = ${orgId} and a.requisition_id = ${requisitionId}`)) as unknown as {
+    stage: string;
+    held: number;
+    offers: string[];
+    decision: string | null;
+  }[];
+  return rows.map((r) =>
+    candidateStep({
+      stage: r.stage,
+      offers: r.offers,
+      decision: r.decision,
+      heldLevel: Number(r.held),
+      finalLevel,
+    }),
+  );
+}
+
 /** Where this hire stands, and what happens next (the thread's progress tracker). */
 export async function deskProgress(conv: Conversation): Promise<DeskProgress> {
   const done = new Set<StageKey>();
+  let later: ReturnType<typeof laterStepStates> | null = null;
   const slotsComplete = !missingSlots(conv.slots as DeskSlots).length;
   if (conv.requisitionId || slotsComplete) done.add("need");
 
@@ -2756,25 +2809,11 @@ export async function deskProgress(conv: Conversation): Promise<DeskProgress> {
     const [c] = (await db.execute(sql`
       select
         count(*) filter (where m.id is not null)::int scored,
-        count(*) filter (where a.stage in ('l1','l2','l3','offer','offer_pending','offer_released','offer_accepted','hired','joined','joining_deferred'))::int interviewing,
-        count(*) filter (where a.stage = 'joined')::int joined,
-        count(*) filter (where a.stage in ('l1','l2','l3'))::int in_rounds,
-        (select count(*) from evaluations e join applications a2 on a2.id = e.application_id
-          where a2.requisition_id = ${conv.requisitionId} and e.org_id = ${orgId})::int evaluations,
-        (select count(*) from offers o join applications a3 on a3.id = o.application_id
-          where a3.requisition_id = ${conv.requisitionId} and o.org_id = ${orgId})::int offers,
-        (select count(*) from offers o join applications a4 on a4.id = o.application_id
-          where a4.requisition_id = ${conv.requisitionId} and o.org_id = ${orgId}
-            and o.status in ('released','accepted'))::int released
+        count(*) filter (where a.stage in ('l1','l2','l3','offer','offer_pending','offer_released','offer_accepted','hired','joined','joining_deferred'))::int interviewing
       from applications a left join match_scores m on m.application_id = a.id
       where a.requisition_id = ${conv.requisitionId} and a.org_id = ${orgId}`)) as unknown as {
       scored: number;
       interviewing: number;
-      joined: number;
-      in_rounds: number;
-      evaluations: number;
-      offers: number;
-      released: number;
     }[];
     if (!req || req.status === "closed" || req.status === "rejected") {
       const trail = Array.isArray(req?.approvalTrail)
@@ -2783,6 +2822,7 @@ export async function deskProgress(conv: Conversation): Promise<DeskProgress> {
       const stages = STAGES.map((st) => ({
         key: st.key,
         label: st.label,
+        agentType: st.agent,
         state: (st.key === "need" || (st.key === "requisition" && req?.status === "closed")
           ? "done"
           : "todo") as "done" | "todo",
@@ -2801,11 +2841,9 @@ export async function deskProgress(conv: Conversation): Promise<DeskProgress> {
     if (jd === "approved") done.add("jd");
     if ((c?.scored ?? 0) > 0) done.add("candidates");
     if ((c?.interviewing ?? 0) > 0) done.add("screening");
-    // Interviews stay the current step while anyone is still in a round.
-    if ((c?.evaluations ?? 0) > 0 && !(c?.in_rounds ?? 0)) done.add("interviews");
-    if ((c?.offers ?? 0) > 0) done.add("decision");
-    if ((c?.released ?? 0) > 0) done.add("offer");
-    if ((c?.joined ?? 0) > 0) done.add("joining");
+    // Interviews onwards: each step from where the role's live candidates are now.
+    later = laterStepStates(await candidateSteps(orgId, conv.requisitionId));
+    for (const k of CANDIDATE_STEPS) if (later[k].state === "done") done.add(k);
     detail = {
       requisition:
         req && APPROVER[req.status]
@@ -2817,13 +2855,22 @@ export async function deskProgress(conv: Conversation): Promise<DeskProgress> {
           : "The JD agent drafts the job description; the department head approves it.",
     };
   }
-  // Later stages only count once the earlier ones are done (no skipping ahead).
+  // The earliest open step leads; a later step is also current once a candidate
+  // has reached it (one candidate in pre-onboarding while another is still in rounds).
   let current: StageKey | null = null;
   const stages = STAGES.map((s) => {
     if (current === null && !done.has(s.key)) current = s.key;
     const state: "done" | "current" | "todo" =
-      current === s.key ? "current" : current === null ? "done" : "todo";
-    return { key: s.key, label: s.label, state };
+      current === s.key
+        ? "current"
+        : current === null
+          ? "done"
+          : later && s.key in later
+            ? later[s.key as CandidateStep].state
+            : done.has(s.key)
+              ? "done"
+              : "todo";
+    return { key: s.key, label: s.label, state, agentType: s.agent };
   });
   // The screening board stays with the Screening step after the first candidate moves on.
   const screening = conv.requisitionId ? await screeningBoard(conv.orgId, conv.requisitionId) : [];
@@ -2869,25 +2916,41 @@ export async function deskProgress(conv: Conversation): Promise<DeskProgress> {
       "The Pre-onboarding agent collects and cross-checks documents; HR validates them and releases the offer.",
   };
 
+  const latestRun = async (type: AgentType) => {
+    if (!conv.requisitionId) return null;
+    const [r] = await db
+      .select({ id: agentRuns.id, status: agentRuns.status, lastError: agentRuns.lastError })
+      .from(agentRuns)
+      .where(
+        and(
+          eq(agentRuns.orgId, conv.orgId),
+          eq(agentRuns.agentType, type),
+          eq(agentRuns.mode, "live"),
+          or(eq(agentRuns.conversationId, conv.id), eq(agentRuns.subjectId, conv.requisitionId)),
+        ),
+      )
+      .orderBy(desc(agentRuns.createdAt))
+      .limit(1);
+    return r ?? null;
+  };
+  const ahead: NonNullable<DeskProgress["ahead"]> = [];
+  for (const st of stages) {
+    const agent = STAGES.find((x) => x.key === st.key)!.agent;
+    if (st.state !== "current" || st.key === cur || !agent) continue;
+    const r = await latestRun(agent);
+    ahead.push({
+      stage: st.key,
+      agentName: agentTitle(agent),
+      run: r ? { id: r.id, status: r.status } : null,
+    });
+  }
   const agentType = STAGES.find((s) => s.key === cur)!.agent;
   let agentEnabled: boolean | null = null;
   let run: NonNullable<DeskProgress["next"]>["run"] = null;
   if (agentType) {
     agentEnabled = await agentOn(conv.orgId, agentType);
-    if (conv.requisitionId) {
-      const [r] = await db
-        .select({ id: agentRuns.id, status: agentRuns.status, lastError: agentRuns.lastError })
-        .from(agentRuns)
-        .where(
-          and(
-            eq(agentRuns.orgId, conv.orgId),
-            eq(agentRuns.agentType, agentType),
-            eq(agentRuns.mode, "live"),
-            or(eq(agentRuns.conversationId, conv.id), eq(agentRuns.subjectId, conv.requisitionId)),
-          ),
-        )
-        .orderBy(desc(agentRuns.createdAt))
-        .limit(1);
+    {
+      const r = await latestRun(agentType);
       const paused = r?.status === "queued" && r.lastError === BUDGET_PAUSED;
       run = r
         ? {
@@ -2933,6 +2996,7 @@ export async function deskProgress(conv: Conversation): Promise<DeskProgress> {
   return {
     stages,
     ...board,
+    ...(ahead.length ? { ahead } : {}),
     next: {
       stage: cur,
       text: TEXT[cur],

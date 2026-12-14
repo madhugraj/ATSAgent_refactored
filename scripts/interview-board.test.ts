@@ -78,6 +78,17 @@ const base = {
 };
 
 describe("a candidate's interview row", () => {
+  test("past the interviews, the row hands over instead of naming the next step's agent", () => {
+    const r = interviewRow({ ...base, stage: "offer_released", activeAgent: "onboarding" });
+    expect(r.now).toEqual({
+      text: "Interviews done — moved to Pre-onboarding & joining",
+      tone: "done",
+      taskId: null,
+    });
+    expect(interviewRow({ ...base, stage: "offer_pending" }).now.text).toBe(
+      "Interviews done — moved to Offer",
+    );
+  });
   test("rounds in order, with the panel agent's dissent, the decision sent back and the round added", () => {
     const row = interviewRow(base);
     expect(row.steps.map((s) => [s.state, s.text])).toEqual([
