@@ -25,6 +25,19 @@ spec:
           image: "{{ .Values.image.repository }}:{{ required "image.tag is required (short SHA)" .Values.image.tag }}{{ .Values.migrate.tagSuffix }}"
           envFrom:
             - secretRef: { name: {{ .Values.env.existingSecret }} }
+          {{- with .Values.migrate.ownerUrlKey }}
+          # Migrations run as the DB owner. Once DATABASE_URL points at the RLS
+          # tenant role, the owner URL lives under this key and overrides it here.
+          # optional: before that switch the key is absent and DATABASE_URL (the
+          # owner) is used unchanged.
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.env.existingSecret }}
+                  key: {{ . }}
+                  optional: true
+          {{- end }}
           resources:
             {{- toYaml .Values.migrate.resources | nindent 12 }}
 {{- end }}
