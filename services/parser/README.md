@@ -3,7 +3,7 @@
 Python shadow of the TS parser worker (`apps/web/src/server/parser/worker.ts`
 in the monorepo = `src/server/parser/worker.ts` in the source repo). Same
 wire (`POST /parse`, octet-stream + `x-file-name` + `Authorization: Bearer` (the `parser` service token),
-`{ text }` responses, 401/413/504/422), same extraction semantics
+`{ text }` responses, 401/413/504/422, plus 400/503 below), same extraction semantics
 (hidden-text removal with the `[Hidden text removed from this document: N
 characters]` marker, 15 MB cap, 30-page cap, DOCX XML cap, entity decode).
 
@@ -17,6 +17,21 @@ Engine: pdfminer.six with an interpreter/aggregator subclass restoring
 render mode (`Tr`) and painted-background/image flags for the hidden-text
 classification (see `app/extraction.py` header for the two known parity
 gaps vs pdf.js). DOCX/text paths are direct ports.
+
+Limits and isolation (9c B.7, B.8):
+
+- Each parse runs in its own child process (`app/isolation.py`, `spawn` start
+  method: a fresh interpreter, about 0.1-0.2 s of start-up). At `PARSE_LIMIT_MS`
+  (default `30000`) the child is terminated, then killed if it lingers, and
+  the request gets 504 `{ error: "parse timed out" }`: the work really stops.
+  Bytes go to the child and text comes back over a pipe; nothing touches disk.
+- `PARSE_MAX_CONCURRENT` (default `4`, minimum `1`) caps parses running at
+  once. Above the cap `/parse` answers 503 `{ error: "busy" }` at once instead
+  of queueing. Size it to the CPUs the service is given (one busy child uses
+  about one CPU).
+- A malformed `content-length` (not plain digits, e.g. `abc` or `-1`) gets
+  400 `{ error: "bad request" }`, not a 500. Uvicorn's HTTP parser already
+  rejects most of these itself; the check in the app covers the rest.
 
 Gates: `uv run ruff check app tests` · `uv run mypy app` · `uv run pytest`.
 Contract: `apps/web/src/lib/parser-shadow.contract.ts` → generated Pydantic
