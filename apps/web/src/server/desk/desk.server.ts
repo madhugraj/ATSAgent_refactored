@@ -2754,22 +2754,45 @@ async function candidateSteps(orgId: string, requisitionId: string) {
   const { planFor } = await import("@/lib/interview-plan.server");
   const { plan } = await planFor(orgId, requisitionId);
   const finalLevel = Math.max(0, ...plan.rounds.map((r) => r.level));
+  // One pass per desk load: each table is read once for the role's applications,
+  // never once per candidate (EXPLAIN reviewed for PR #152).
   const rows = (await db.execute(sql`
-    select a.stage::text as stage,
-      coalesce((select max(i.level) from interviews i
-        where i.application_id = a.id and i.org_id = ${orgId} and i.status = 'completed'), 0)::int held,
-      coalesce((select array_agg(o.status::text) from offers o
-        where o.application_id = a.id and o.org_id = ${orgId}), '{}') as offers,
-      (select t.status from agent_tasks t join agent_runs r on r.id = t.run_id
-        where t.org_id = ${orgId} and r.org_id = ${orgId}
-          and t.proposed_action -> 'args' -> 'subject' ->> 'type' = 'hiring_decision'
-          and t.status <> 'cancelled'
-          and coalesce(t.proposed_action -> 'args' -> 'subject' ->> 'applicationId',
-            t.proposed_action -> 'args' ->> 'applicationId',
-            case when r.subject_type = 'application' then r.subject_id::text end) = a.id::text
-        order by t.created_at desc limit 1) as decision
-    from applications a
-    where a.org_id = ${orgId} and a.requisition_id = ${requisitionId}`)) as unknown as {
+    with apps as materialized (
+      select a.id, a.stage::text as stage from applications a
+      where a.org_id = ${orgId} and a.requisition_id = ${requisitionId}
+    ),
+    held as (
+      select i.application_id, max(i.level) as level from interviews i
+      where i.org_id = ${orgId} and i.status = 'completed'
+        and i.application_id in (select id from apps)
+      group by i.application_id
+    ),
+    offer_statuses as (
+      select o.application_id, array_agg(o.status::text) as statuses from offers o
+      where o.org_id = ${orgId} and o.application_id in (select id from apps)
+      group by o.application_id
+    ),
+    decision_tasks as materialized (
+      select coalesce(t.proposed_action -> 'args' -> 'subject' ->> 'applicationId',
+          t.proposed_action -> 'args' ->> 'applicationId',
+          case when r.subject_type = 'application' then r.subject_id::text end) as app_id,
+        t.status, t.created_at
+      from agent_tasks t join agent_runs r on r.id = t.run_id
+      where t.org_id = ${orgId} and r.org_id = ${orgId}
+        and t.proposed_action -> 'args' -> 'subject' ->> 'type' = 'hiring_decision'
+        and t.status <> 'cancelled'
+    ),
+    decision as (
+      select distinct on (d.app_id) d.app_id, d.status from decision_tasks d
+      where d.app_id in (select id::text from apps)
+      order by d.app_id, d.created_at desc
+    )
+    select a.stage, coalesce(h.level, 0)::int as held,
+      coalesce(os.statuses, '{}') as offers, d.status as decision
+    from apps a
+    left join held h on h.application_id = a.id
+    left join offer_statuses os on os.application_id = a.id
+    left join decision d on d.app_id = a.id::text`)) as unknown as {
     stage: string;
     held: number;
     offers: string[];

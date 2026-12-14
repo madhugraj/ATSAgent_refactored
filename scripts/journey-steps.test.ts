@@ -44,6 +44,20 @@ describe("which step a candidate is in", () => {
 });
 
 describe("the later steps' states", () => {
+  test("from stored facts: two candidates at different steps of one role", () => {
+    const where = [
+      f({ stage: "l2", heldLevel: 1 }),
+      f({ stage: "offer_released", heldLevel: 3, offers: ["released"], decision: "approved" }),
+    ].map(candidateStep);
+    expect(where).toEqual(["interviews", "joining"]);
+    const s = laterStepStates(where);
+    expect([s.interviews.state, s.decision.state, s.offer.state, s.joining.state]).toEqual([
+      "current",
+      "done",
+      "done",
+      "current",
+    ]);
+  });
   test("one in rounds, one in pre-onboarding: 6 and 9 current, 7 and 8 done", () => {
     expect(laterStepStates(["interviews", "joining"])).toEqual({
       interviews: { state: "current", here: 1 },
