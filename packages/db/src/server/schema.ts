@@ -271,6 +271,19 @@ export const organizations = pgTable(
     brandLogoContentType: text("brand_logo_content_type"),
     /** E-mail brand colour, "#rrggbb"; null = the ATSIQ default. */
     brandColor: text("brand_color"),
+    /** Days to answer a candidate's privacy request (0140): 7–30, never longer. */
+    privacyResponseDays: integer("privacy_response_days").notNull().default(30),
+    /** Grievance contact shown on the privacy page and in candidate email footers (0140). */
+    grievanceContact: jsonb("grievance_contact").$type<{
+      name?: string;
+      email?: string;
+      phone?: string;
+    } | null>(),
+    /** Automatic deletion paused until (0141); at most 30 days ahead, resumes on its own. */
+    retentionPausedUntil: timestamp("retention_paused_until", { withTimezone: true }),
+    retentionPauseReason: text("retention_pause_reason"),
+    /** When automatic deletion went live for this organisation, after the 30-day first preview (0141). */
+    retentionPreviewEndsAt: timestamp("retention_preview_ends_at", { withTimezone: true }),
   },
   (t) => [
     uniqueIndex("organizations_slug_key").on(t.slug),
@@ -777,6 +790,13 @@ export const candidates = pgTable(
     contactOptOutAt: timestamp("contact_opt_out_at", { withTimezone: true }),
     /** The candidate asked not to be phoned by the AI assistant: no AI call dials them again. */
     aiCallOptOutAt: timestamp("ai_call_opt_out_at", { withTimezone: true }),
+    /** Person named to exercise the candidate's rights on death or incapacity (0140, encrypted). */
+    nominee: encryptedJson("nominee"),
+    /** Legal hold (0141): never purged until this date (at most 12 months ahead, renewable). */
+    legalHoldUntil: timestamp("legal_hold_until", { withTimezone: true }),
+    legalHoldReason: text("legal_hold_reason"),
+    /** Last contact, upload or application change (0141); drives the inactive retention clock. */
+    lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     /** When this person was last checked against the open roles (new CV → open roles). */
     roleMatchCheckedAt: timestamp("role_match_checked_at", { withTimezone: true }),
@@ -6267,4 +6287,164 @@ export const termConceptLinks = pgTable(
     primaryKey({ columns: [t.orgId, t.termNorm, t.conceptId] }),
     index("term_concept_links_concept_idx").on(t.orgId, t.conceptId),
   ],
+);
+
+/* ------------------------------------------- candidate privacy rights (0140) */
+
+export const PRIVACY_REQUEST_KINDS = [
+  "access",
+  "correction",
+  "erasure",
+  "grievance",
+  "nomination",
+  "withdraw_consent",
+] as const;
+export type PrivacyRequestKind = (typeof PRIVACY_REQUEST_KINDS)[number];
+export type PrivacyRequestStatus =
+  "received" | "verifying" | "in_progress" | "answered" | "refused" | "withdrawn";
+
+/**
+ * A candidate's privacy request (DPDP s.11–14, GDPR Art. 15–21): one queue and
+ * one clock per organisation. Acknowledged within 72 hours, answered within
+ * the organisation's response days (7–30), one extension of up to 30 days.
+ * The row outlives an erased candidate (candidate_id set null) as proof.
+ */
+export const dataPrincipalRequests = pgTable(
+  "data_principal_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    candidateId: uuid("candidate_id").references(() => candidates.id, { onDelete: "set null" }),
+    reference: text("reference").notNull(),
+    kind: text("kind").$type<PrivacyRequestKind>().notNull(),
+    /** portal | hr_logged | email_link */
+    source: text("source").notNull().default("portal"),
+    status: text("status").$type<PrivacyRequestStatus>().notNull().default("received"),
+    details: encryptedJson("details"),
+    answer: encryptedJson("answer"),
+    refusalReason: text("refusal_reason"),
+    exportPath: text("export_path"),
+    exportDownloadedAt: timestamp("export_downloaded_at", { withTimezone: true }),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    extendedUntil: timestamp("extended_until", { withTimezone: true }),
+    extensionReason: text("extension_reason"),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+    handledBy: uuid("handled_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("data_principal_requests_reference_key").on(t.orgId, t.reference),
+    index("data_principal_requests_org_status_idx").on(t.orgId, t.status, t.dueAt),
+  ],
+);
+
+/** One-time links a candidate gets by email to make or follow a request (0140). */
+export const privacyRequestLinks = pgTable(
+  "privacy_request_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    /** SHA-256 of the token; the token itself is only in the email. */
+    tokenHash: text("token_hash").notNull(),
+    /** "request" (make a request) or "export" (download an answer). */
+    purpose: text("purpose").notNull().default("request"),
+    requestId: uuid("request_id").references(() => dataPrincipalRequests.id, {
+      onDelete: "cascade",
+    }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("privacy_request_links_token_key").on(t.tokenHash)],
+);
+
+/* ------------------------------------------------------ retention (0141) */
+
+export const RETENTION_CLASSES = [
+  "rejected",
+  "inactive",
+  "talent_pool",
+  "onboarding_non_joiner",
+  "call_media",
+  "candidate_mail",
+  "privacy_exports",
+] as const;
+export type RetentionClass = (typeof RETENTION_CLASSES)[number];
+
+/** An organisation's shortened retention period for one class; no row = platform default. */
+export const retentionPolicies = pgTable(
+  "retention_policies",
+  {
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    dataClass: text("data_class").$type<RetentionClass>().notNull(),
+    days: integer("days").notNull(),
+    updatedBy: uuid("updated_by"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.dataClass] }),
+    check("retention_policies_days_check", sql`${t.days} between 0 and 730`),
+  ],
+);
+
+/** One automatic-deletion run (or preview) for one organisation. */
+export const retentionRuns = pgTable(
+  "retention_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    ranAt: timestamp("ran_at", { withTimezone: true }).notNull().defaultNow(),
+    dryRun: boolean("dry_run").notNull().default(false),
+    counts: jsonb("counts").$type<Record<string, number>>().notNull(),
+    errors: jsonb("errors").$type<string[] | null>(),
+  },
+  (t) => [index("retention_runs_org_ran_idx").on(t.orgId, t.ranAt)],
+);
+
+/* ------------------------------------------------- consent events (0142) */
+
+export const CONSENT_PURPOSES = [
+  "talent_pool",
+  "ai_calls",
+  "contact",
+  "onboarding_documents",
+] as const;
+export type ConsentPurpose = (typeof CONSENT_PURPOSES)[number];
+export type ConsentAction = "granted" | "renewed" | "withdrawn";
+
+/**
+ * Every consent a candidate gives, renews or withdraws, by purpose. The
+ * current state is the latest event per purpose. A registered Consent Manager
+ * (DPDP s.6(7)–(9)) will be one more `source` ("consent_manager:<id>").
+ */
+export const consentEvents = pgTable(
+  "consent_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    purpose: text("purpose").$type<ConsentPurpose>().notNull(),
+    action: text("action").$type<ConsentAction>().notNull(),
+    source: text("source").notNull(),
+    noticeVersion: text("notice_version"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("consent_events_candidate_idx").on(t.orgId, t.candidateId, t.purpose, t.at)],
 );

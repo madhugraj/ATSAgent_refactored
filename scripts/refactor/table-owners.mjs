@@ -30,7 +30,14 @@ const OWNERS = {
     "content_templates",
     "org_pool_shares",
   ],
-  legal: ["org_agreements"],
+  legal: [
+    "org_agreements",
+    "data_principal_requests",
+    "privacy_request_links",
+    "consent_events",
+    "retention_policies",
+    "retention_runs",
+  ],
   platform: [
     "audit_log",
     "rate_limit_hits",

@@ -9,7 +9,7 @@
 > A domain diagram shows that domain's tables in full; references into other domains
 > point at a stub entity that is drawn complete in its own domain.
 
-160 tables across 9 domains.
+166 tables across 10 domains.
 
 ## Identity & access
 
@@ -115,6 +115,11 @@ erDiagram
     text brand_logo_path "nullable"
     text brand_logo_content_type "nullable"
     text brand_color "nullable"
+    integer privacy_response_days
+    jsonb grievance_contact "nullable"
+    timestamptz retention_paused_until "nullable"
+    text retention_pause_reason "nullable"
+    timestamptz retention_preview_ends_at "nullable"
   }
   org_members {
     uuid id PK
@@ -273,6 +278,82 @@ erDiagram
   org_context_sources }o--o| users : "deleted_by"
 ```
 
+## Privacy & retention
+
+`data_principal_requests`, `privacy_request_links`, `retention_policies`, `retention_runs`, `consent_events`
+
+```mermaid
+erDiagram
+  data_principal_requests {
+    uuid id PK
+    uuid org_id FK
+    uuid candidate_id FK
+    text reference
+    text kind
+    text source
+    text status
+    encryptedJson details "nullable"
+    encryptedJson answer "nullable"
+    text refusal_reason "nullable"
+    text export_path "nullable"
+    timestamptz export_downloaded_at "nullable"
+    timestamptz received_at
+    timestamptz acknowledged_at "nullable"
+    timestamptz due_at
+    timestamptz extended_until "nullable"
+    text extension_reason "nullable"
+    timestamptz answered_at "nullable"
+    uuid handled_by "nullable"
+    timestamptz created_at
+  }
+  privacy_request_links {
+    uuid id PK
+    uuid org_id FK
+    uuid candidate_id FK
+    text token_hash UK
+    text purpose
+    uuid request_id FK
+    timestamptz expires_at
+    timestamptz used_at "nullable"
+    timestamptz created_at
+  }
+  retention_policies {
+    uuid org_id PK,FK
+    text data_class PK
+    integer days
+    uuid updated_by "nullable"
+    timestamptz updated_at
+  }
+  retention_runs {
+    uuid id PK
+    uuid org_id FK
+    timestamptz ran_at
+    boolean dry_run
+    jsonb counts
+    jsonb errors "nullable"
+  }
+  consent_events {
+    uuid id PK
+    uuid org_id FK
+    uuid candidate_id FK
+    text purpose
+    text action
+    text source
+    text notice_version "nullable"
+    timestamptz at
+  }
+
+  data_principal_requests }o--|| organizations : "org_id · cascade"
+  data_principal_requests }o--o| candidates : "candidate_id"
+  privacy_request_links }o--|| organizations : "org_id · cascade"
+  privacy_request_links }o--|| candidates : "candidate_id · cascade"
+  privacy_request_links }o--o| data_principal_requests : "request_id · cascade"
+  retention_policies }o--|| organizations : "org_id · cascade"
+  retention_runs }o--|| organizations : "org_id · cascade"
+  consent_events }o--|| organizations : "org_id · cascade"
+  consent_events }o--|| candidates : "candidate_id · cascade"
+```
+
 ## Requisitions & job content
 
 `requisitions`, `job_descriptions`, `content_templates`
@@ -417,6 +498,10 @@ erDiagram
     boolean consent_given
     timestamptz contact_opt_out_at "nullable"
     timestamptz ai_call_opt_out_at "nullable"
+    encryptedJson nominee "nullable"
+    timestamptz legal_hold_until "nullable"
+    text legal_hold_reason "nullable"
+    timestamptz last_activity_at
     timestamptz created_at
     timestamptz role_match_checked_at "nullable"
     text external_id "nullable"
@@ -1331,8 +1416,12 @@ erDiagram
 | `compensation_requests` | `org_id` | `organizations` | cascade |
 | `concept_vectors` | `concept_id` | `thesaurus_concepts` | cascade |
 | `concept_vectors` | `org_id` | `organizations` | cascade |
+| `consent_events` | `candidate_id` | `candidates` | cascade |
+| `consent_events` | `org_id` | `organizations` | cascade |
 | `content_templates` | `org_id` | `organizations` | cascade |
 | `copilot_messages` | `org_id` | `organizations` | cascade |
+| `data_principal_requests` | `candidate_id` | `candidates` | no action |
+| `data_principal_requests` | `org_id` | `organizations` | cascade |
 | `demand_outlooks` | `generated_by` | `users` | no action |
 | `demand_outlooks` | `org_id` | `organizations` | cascade |
 | `departments` | `org_id` | `organizations` | cascade |
@@ -1481,6 +1570,9 @@ erDiagram
 | `policy_sources` | `org_id` | `organizations` | cascade |
 | `policy_sources` | `zone_id` | `pay_zones` | cascade |
 | `pooling_regions` | `org_id` | `organizations` | cascade |
+| `privacy_request_links` | `candidate_id` | `candidates` | cascade |
+| `privacy_request_links` | `org_id` | `organizations` | cascade |
+| `privacy_request_links` | `request_id` | `data_principal_requests` | cascade |
 | `profile_match_runs` | `org_id` | `organizations` | cascade |
 | `profile_match_runs` | `requisition_id` | `requisitions` | cascade |
 | `profile_match_scores` | `candidate_id` | `candidates` | cascade |
@@ -1496,6 +1588,8 @@ erDiagram
 | `requisitions` | `hiring_manager_member_id` | `org_members` | no action |
 | `requisitions` | `org_id` | `organizations` | cascade |
 | `requisitions` | `pay_zone_id` | `pay_zones` | no action |
+| `retention_policies` | `org_id` | `organizations` | cascade |
+| `retention_runs` | `org_id` | `organizations` | cascade |
 | `role_panels` | `approved_by` | `users` | no action |
 | `role_panels` | `org_id` | `organizations` | cascade |
 | `role_panels` | `requisition_id` | `requisitions` | cascade |
@@ -1654,14 +1748,16 @@ erDiagram
 | `candidate_term_runs` | — | 4 | — |
 | `candidate_terms` | — | 5 | — |
 | `candidate_verifications` | Candidates & pipeline | 11 | — |
-| `candidates` | Candidates & pipeline | 48 | — |
+| `candidates` | Candidates & pipeline | 52 | — |
 | `capture_events` | Sourcing & integrations | 10 | — |
 | `comp_knowledge` | Intelligence | 17 | — |
 | `compensation_details` | — | 19 | — |
 | `compensation_requests` | — | 12 | (token) |
 | `concept_vectors` | — | 5 | — |
+| `consent_events` | Privacy & retention | 8 | — |
 | `content_templates` | Requisitions & job content | 16 | — |
 | `copilot_messages` | Intelligence | 7 | — |
+| `data_principal_requests` | Privacy & retention | 20 | (orgId+reference) |
 | `demand_outlooks` | — | 4 | — |
 | `departments` | Organisations & masters | 8 | (orgId+name) |
 | `document_upload_links` | — | 12 | (token_hash) |
@@ -1705,7 +1801,7 @@ erDiagram
 | `org_profile_versions` | Organisations & masters | 16 | (orgId+version) |
 | `org_profiles` | Organisations & masters | 12 | — |
 | `org_workflow_profiles` | — | 8 | — |
-| `organizations` | Organisations & masters | 38 | (slug), (capture_token), (capture_token_hash), (distribution_token_hash) |
+| `organizations` | Organisations & masters | 43 | (slug), (capture_token), (capture_token_hash), (distribution_token_hash) |
 | `panel_agent_settings` | — | 5 | — |
 | `panel_assessments` | — | 23 | (interview_id) |
 | `panelist_scorecard_links` | — | 8 | (interviewId+panelistId), (token_hash) |
@@ -1721,6 +1817,7 @@ erDiagram
 | `policy_reads` | — | 10 | — |
 | `policy_sources` | — | 12 | (orgId+url) |
 | `pooling_regions` | — | 5 | (orgId+name) |
+| `privacy_request_links` | Privacy & retention | 9 | (token_hash) |
 | `product_catalogue_commercials` | Organisations & masters | 8 | — |
 | `profile_match_runs` | — | 13 | — |
 | `profile_match_scores` | — | 20 | (requisitionId+candidateId) |
@@ -1728,6 +1825,8 @@ erDiagram
 | `requirement_concepts` | — | 6 | — |
 | `requisition_board_postings` | — | 16 | (requisitionId+provider) |
 | `requisitions` | Requisitions & job content | 57 | (orgId+code) |
+| `retention_policies` | Privacy & retention | 5 | — |
+| `retention_runs` | Privacy & retention | 6 | — |
 | `role_panels` | — | 9 | (requisitionId+level) |
 | `round_negotiations` | — | 22 | — |
 | `round_substitutes` | — | 11 | — |
