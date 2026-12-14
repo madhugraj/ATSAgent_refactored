@@ -64,6 +64,21 @@ k() { kubectl --context $KCTX -n $NS "$@"; }
 - No live workflow re-enabled; `helm history` shows no revision after 107 that we didn't run.
 - Phase 9 (Python services) starts only after ~2 clean days.
 
+### Post-cut-over: RLS appRole switch (not on cut-over day)
+
+PO approved the single-deploy plan: prod stays on its current code and Helm revision until our cut-over, which delivers
+the RLS code. This switch runs afterwards from the refactored repo, as its own 🔒 PO-approved step. To be reviewed by
+the security session.
+
+1. Create the `ats-agent-db-app` secret.
+2. `helm upgrade` with `postgres.appRole.enabled=true`, so CNPG creates the `atsiq_app` role (the owner role lacks
+   CREATEROLE, so migration 0138 only logged a notice).
+3. Re-run the 0139 grant block by hand (the migration is already recorded in `pg_migrations`).
+4. Point `DATABASE_URL` at `atsiq_app` and `DATABASE_URL_SYSTEM` at the owner role; restart the Deployments.
+5. Verify with the security session's §8 checks.
+
+Rollback: point `DATABASE_URL` back at the owner role and restart.
+
 ## §10 Rollback
 
 | Situation                                  | Action                                                                                                                                                                                           |
