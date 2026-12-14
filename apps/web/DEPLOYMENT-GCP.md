@@ -190,12 +190,47 @@ back is a values-only upgrade to `shadow` or `off`; the TypeScript path stays.
   worker above.
 - **Secrets, created before the service leaves `off`.** One secret per service
   with key `SERVICE_TOKENS` (that service's row of `service_tokens`, never
-  shared). The name is `pythonServices.<key>.existingSecret`, or
-  `<fullname>-<name>` when empty. The chart only references it.
-- **Images.** By default `<image.repository>-<service>` (`-parser`,
-  `-matching-ml`, `-analytics-ml`) at the app's tag; set
-  `pythonServices.<key>.image.digest` to pin by digest. The deploy script does
-  not build these images yet.
+  shared), named in `pythonServices.<key>.existingSecret`. The chart only
+  references it, and refuses to render a service that is not `off` with an
+  empty name; `scripts/deploy-helm.sh` checks, read-only, that the secret
+  exists with a non-empty `SERVICE_TOKENS` before it builds anything.
+
+  | Service        | Secret                   | `service_tokens` row |
+  | -------------- | ------------------------ | -------------------- |
+  | `parser-py`    | `ats-agent-parser-py`    | `parser`             |
+  | `matching-ml`  | `ats-agent-matching-ml`  | `matching-ml`        |
+  | `analytics-ml` | `ats-agent-analytics-ml` | `analytics-ml`       |
+
+  The token comes from the app, not from a hand-made random string:
+  `rotateServiceTokenFn` (platform admin, audited, `allowedFeatures` empty
+  because none of the three calls the AI route) generates it, stores only its
+  encrypted copy in `service_tokens` and returns the plain value once. The app
+  sends that row (`serviceTokenFor`), so the app side needs no Kubernetes
+  secret; `SERVICE_TOKENS` / `SERVICE_TOKEN_FEATURES` in the app's own env are
+  the inbound bootstrap list and are not used for this. The service side gets
+  the same value:
+
+  ```sh
+  read -rs TOKEN   # paste the token; nothing is echoed
+  kubectl -n <namespace> create secret generic ats-agent-parser-py \
+    --from-literal=SERVICE_TOKENS="$TOKEN"; unset TOKEN
+  ```
+
+  `SERVICE_TOKENS` is a comma list, so a rotation is: rotate in the app, set
+  the secret to `<NEW>,<OLD>`, `kubectl rollout restart` the service's
+  Deployment, and drop `<OLD>` at the next change. The app picks up the new
+  row within a minute; until the restart the service answers 401 and the app
+  keeps the TypeScript result.
+
+- **Images.** `<image.repository>-<service>` (`-parser`, `-matching-ml`,
+  `-analytics-ml`), built from `services/<service>/Dockerfile` (context
+  `services/<service>`, base images pinned by digest). For every service that
+  is not `off`, `scripts/deploy-helm.sh --cutover-approved` builds
+  `<image.repository>-<service>:<sha>` with Kaniko in the same Job and from
+  the same commit as the app image, resolves its digest the same way, and
+  passes `pythonServices.<key>.image.repository` and `.image.digest`, so the
+  pods run `repository@sha256:…`. Services that are `off` are not built.
+  `--skip-build` expects those images to exist; the dry run never builds.
 - The pods have no database URL, AI key or service-account token, and are never
   routed on the gateway.
 

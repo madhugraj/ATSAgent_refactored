@@ -15,11 +15,19 @@
 #                       product owner's explicit approval of the cut-over
 #                       window. Never pass it on your own judgement.
 #   --sha SHA         commit to deploy (default: HEAD); must be pushed to origin
-#   --skip-build      the images <sha> and <sha>-migrate already exist
+#   --skip-build      the images <sha> and <sha>-migrate (and <repo>-<service>:<sha>
+#                     for every Python service that is not off) already exist
 #   --migrations X    required when the script cannot tell whether this release
 #                     adds migrations: "none", or "applied" (you ran the manual
 #                     migrate Job for this SHA — see values-prod.yaml header)
 #   --yes             do not ask before the upgrade (still prints the diff)
+#
+# Phase 9c Python services (pythonServices in the chart): every service whose
+# effective mode is not "off" must have its pre-created secret with key
+# SERVICE_TOKENS (checked read-only, before any build), and its image
+# <repo>-<service>:<sha> is built from services/<service>/Dockerfile beside
+# the app image and pinned by digest. Services that are off are neither
+# checked nor built.
 #
 # Steps: guards → build (Kaniko, in-cluster) → digest → diff → upgrade
 # (--atomic; the chart's hardened pre-upgrade boot-proof hook runs the image,
@@ -36,6 +44,8 @@ CHART=infra/helm/ats-agent
 VALUES=$CHART/values-prod.yaml
 SITE=https://www.scouts.yavar.ai
 KANIKO=gcr.io/kaniko-project/executor:v1.23.2
+# Phase 9c Python services: "<values key>:<object name>:<services/ dir = image suffix>".
+PY_SERVICES="parser:parser-py:parser matchingMl:matching-ml:matching-ml analyticsMl:analytics-ml:analytics-ml"
 MIGRATIONS_DIR=packages/db/drizzle/pg-migrations
 
 SHA="" SKIP_BUILD=0 MIGRATIONS="" YES=0 APPROVED=0
@@ -117,6 +127,37 @@ else
        echo "  migrations: unknown ($PREV_TAG is not in this repo's history; a real deploy needs --migrations none|applied)" ;; esac
 fi
 
+# Python services the release will run (mode not off) and their secrets, read
+# from the chart's own render of $VALUES (Helm merges the values; the awk
+# program reads the result). A service that is not off with no secret name
+# fails this render with the chart's own message.
+PLACEHOLDER_DIGEST="sha256:$(printf '%064d' 0)"
+h template "$RELEASE" "$CHART" -f "$VALUES" --set "image.tag=$SHA" \
+  --set "bootProof.imageDigest=$PLACEHOLDER_DIGEST" --no-hooks > "$WORK/modes.yaml" \
+  || fail "the chart does not render with $VALUES (error above)."
+PY_ON="" # lines "<key> <name> <service> <secret>"
+while read -r name secret; do
+  [ -n "$name" ] || continue
+  for row in $PY_SERVICES; do
+    IFS=: read -r key n svc <<< "$row"
+    if [ "$n" = "$name" ]; then PY_ON="$PY_ON$key $name $svc $secret
+"; fi
+  done
+done < <(awk -f scripts/deploy-helm-python-services.awk "$WORK/modes.yaml")
+if [ -z "$PY_ON" ]; then
+  echo "  Python services: all off (nothing to check or build)"
+fi
+while read -r key name svc secret; do
+  [ -n "$key" ] || continue
+  # Read-only: prints "yes" when the key is present and non-empty, never its value.
+  has=$(k get secret "$secret" \
+    -o go-template='{{with .data}}{{if index . "SERVICE_TOKENS"}}yes{{end}}{{end}}' 2>/dev/null) \
+    || fail "Python service $name is not off, but secret $secret cannot be read in $NS (missing, or no access). Create it with key SERVICE_TOKENS first (values.yaml header, deploy order step 2)."
+  [ "$has" = yes ] \
+    || fail "secret $secret in $NS has no non-empty key SERVICE_TOKENS (needed by Python service $name; values.yaml header, deploy order step 2)."
+  echo "  Python service $name: secret $secret has SERVICE_TOKENS; image $REPO-$svc:$SHA"
+done <<< "$PY_ON"
+
 # ------------------------------------------------------------------ build
 if [ "$APPROVED" = 1 ] && [ "$SKIP_BUILD" = 0 ]; then
   step "Building $REPO:$SHA and :$SHA-migrate with Kaniko (in-cluster, from $REPO_URL@$SHA)"
@@ -150,6 +191,22 @@ spec:
                  "--target=migrate", "--destination=$REPO:$SHA-migrate", "--cleanup"]
           volumeMounts: [{ name: docker-config, mountPath: /kaniko/.docker }]
           resources: { requests: { cpu: "2", memory: 6Gi, ephemeral-storage: 9Gi }, limits: { memory: 8Gi, ephemeral-storage: 10Gi } }
+YAML
+  # One init container per Python service that is not off: its own directory
+  # is the build context, so only that service's lockfile and app go in.
+  while read -r key name svc secret; do
+    [ -n "$key" ] || continue
+    echo "  + $REPO-$svc:$SHA (services/$svc/Dockerfile)"
+    cat >> "$WORK/kaniko.yaml" <<YAML
+        - name: $name-image
+          image: $KANIKO
+          args: ["--context=git://$REPO_URL#$FULL_SHA", "--context-sub-path=services/$svc",
+                 "--dockerfile=Dockerfile", "--destination=$REPO-$svc:$SHA", "--cleanup"]
+          volumeMounts: [{ name: docker-config, mountPath: /kaniko/.docker }]
+          resources: { requests: { cpu: "1", memory: 2Gi, ephemeral-storage: 4Gi }, limits: { memory: 4Gi, ephemeral-storage: 5Gi } }
+YAML
+  done <<< "$PY_ON"
+  cat >> "$WORK/kaniko.yaml" <<YAML
       containers:
         - name: app-image
           image: $KANIKO
@@ -159,10 +216,14 @@ spec:
           resources: { requests: { cpu: "2", memory: 6Gi, ephemeral-storage: 9Gi }, limits: { memory: 8Gi, ephemeral-storage: 10Gi } }
 YAML
   k apply -f "$WORK/kaniko.yaml" >/dev/null
-  k wait --for=condition=complete "job/$JOB" --timeout=45m >/dev/null 2>&1 \
+  BUILD_TIMEOUT=45m; [ -n "$PY_ON" ] && BUILD_TIMEOUT=60m # the service images build first, in turn
+  k wait --for=condition=complete "job/$JOB" --timeout="$BUILD_TIMEOUT" >/dev/null 2>&1 \
     || { k logs "job/$JOB" --all-containers --tail=40 || true; fail "image build failed."; }
   k delete secret "kaniko-push-$SHA" --ignore-not-found >/dev/null
   echo "  built $REPO:$SHA and $REPO:$SHA-migrate"
+  while read -r key name svc secret; do
+    if [ -n "$key" ]; then echo "  built $REPO-$svc:$SHA"; fi
+  done <<< "$PY_ON"
 fi
 
 # ------------------------------------------------------------------ digest
@@ -173,10 +234,22 @@ case "$DIGEST" in
      DIGEST="sha256:$(printf 'dry-run-%s' "$SHA" | shasum -a 256 | cut -c1-64)"
      echo "  $REPO:$SHA not built yet — dry run renders with a placeholder digest" ;;
 esac
+SET=(--set "image.tag=$SHA" --set "bootProof.imageDigest=$DIGEST")
+# Each Python service that is not off runs its own image, pinned by digest.
+while read -r key name svc secret; do
+  [ -n "$key" ] || continue
+  d=$(gcloud artifacts docker images describe "$REPO-$svc:$SHA" --format='value(image_summary.digest)' 2>/dev/null || true)
+  case "$d" in
+    sha256:*) echo "  $name digest $d" ;;
+    *) [ "$APPROVED" = 1 ] && fail "cannot resolve the digest of $REPO-$svc:$SHA (Python service $name)."
+       d="sha256:$(printf 'dry-run-%s-%s' "$svc" "$SHA" | shasum -a 256 | cut -c1-64)"
+       echo "  $REPO-$svc:$SHA not built yet — dry run renders with a placeholder digest" ;;
+  esac
+  SET+=(--set "pythonServices.$key.image.repository=$REPO-$svc" --set "pythonServices.$key.image.digest=$d")
+done <<< "$PY_ON"
 
 # ------------------------------------------------------------------ diff
 step "Diff against the live release"
-SET=(--set "image.tag=$SHA" --set "bootProof.imageDigest=$DIGEST")
 h get manifest "$RELEASE" > "$WORK/live.yaml"
 h template "$RELEASE" "$CHART" -f "$VALUES" "${SET[@]}" --no-hooks > "$WORK/next.yaml"
 diff -u "$WORK/live.yaml" "$WORK/next.yaml" | grep -E '^[+-][^+-]' | head -80 || true

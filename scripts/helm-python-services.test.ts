@@ -101,6 +101,8 @@ const pyObjects = (objs: Obj[], name: string) =>
 // written here): "<repo>:ci00000" → "<repo>".
 const appRepo = (objs: Obj[]) => String(appContainer(objs).image).replace(/:ci00000$/, "");
 
+const allOnArgs = () => SERVICES.flatMap((s) => ["--set", `pythonServices.${s.key}.mode=on`]);
+
 describe.skipIf(!HELM)("chart: Python services (phase 9c §D)", () => {
   for (const [label, values] of [
     ["values.yaml", dflt],
@@ -244,7 +246,55 @@ describe.skipIf(!HELM)("chart: Python services (phase 9c §D)", () => {
     expect(pyObjects(objs, "parser-py")).toHaveLength(0);
   });
 
-  const allOn = SERVICES.flatMap((s) => ["--set", `pythonServices.${s.key}.mode=on`]);
+  test("a service that is not off needs a secret name; off needs none", () => {
+    for (const s of SERVICES) {
+      const r = template([
+        ...prod,
+        "--set",
+        `pythonServices.${s.key}.mode=shadow`,
+        "--set",
+        `pythonServices.${s.key}.existingSecret=`,
+      ]);
+      expect(r.code).not.toBe(0);
+      expect(r.err).toContain(`pythonServices.${s.key}.existingSecret is empty`);
+      expect(r.err).toContain("SERVICE_TOKENS");
+      // Off: the empty name is never read.
+      const off = [...prod, "--set", `pythonServices.${s.key}.existingSecret=`];
+      expect(template(off).code).toBe(0);
+    }
+  });
+
+  // scripts/deploy-helm.sh reads the services it builds, and the secrets it
+  // checks, from this render through scripts/deploy-helm-python-services.awk.
+  test("deploy-helm.sh reads exactly the services that are not off, with their secrets", () => {
+    const awk = join(import.meta.dir, "deploy-helm-python-services.awk");
+    const read = (args: string[]) => {
+      const r = template(args);
+      if (r.code !== 0) throw new Error(`helm template failed: ${r.err}`);
+      const a = Bun.spawnSync(["awk", "-f", awk], { stdin: Buffer.from(r.out), stdout: "pipe" });
+      return a.stdout.toString().trim().split("\n").filter(Boolean).sort();
+    };
+    expect(read([...prod])).toEqual([]);
+    expect(read([...dflt])).toEqual([]);
+    expect(read([...prod, ...allOnArgs()])).toEqual([
+      "analytics-ml ats-agent-analytics-ml",
+      "matching-ml ats-agent-matching-ml",
+      "parser-py ats-agent-parser-py",
+    ]);
+    expect(
+      read([
+        ...prod,
+        "--set",
+        "pythonServices.matchingMl.mode=shadow",
+        "--set",
+        "pythonServices.matchingMl.existingSecret=other-name",
+        "--set",
+        "pythonServices.parser.mode=false",
+      ]),
+    ).toEqual(["matching-ml other-name"]);
+  });
+
+  const allOn = allOnArgs();
   for (const [label, extra] of [
     ["all off", [] as string[]],
     ["all on", allOn],

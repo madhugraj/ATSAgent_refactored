@@ -8,7 +8,8 @@ Phase 9 Python services: parser-py, matching-ml, analytics-ml
 Hardening as the TypeScript parser sandbox: reachable only from the app pods,
 egress denied, no service-account token, non-root, read-only root filesystem,
 no database, no AI keys. Each reads its own SERVICE_TOKENS from its own
-pre-created secret; the chart never creates it. Never on the gateway.
+pre-created secret (pythonServices.<key>.existingSecret, required unless off);
+the chart never creates it. Never on the gateway.
 */ -}}
 {{- $root := . -}}
 {{- $port := .Values.pythonServices.port | default 8080 -}}
@@ -18,6 +19,10 @@ pre-created secret; the chart never creates it. Never on the gateway.
 {{- $mode := include "atsagent.pyMode" (dict "key" $key "cfg" $cfg) -}}
 {{- if ne $mode "off" }}
 {{- $name := include "atsagent.pyName" (dict "root" $root "def" $def) }}
+{{- $secret := $cfg.existingSecret | default "" | toString | trim }}
+{{- if not $secret }}
+{{- fail (printf "pythonServices.%s.existingSecret is empty but mode is %q: name the pre-created secret holding SERVICE_TOKENS for %s (values.yaml deploy order, step 2)" $key $mode $def.name) }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -63,7 +68,7 @@ spec:
             - name: SERVICE_TOKENS
               valueFrom:
                 secretKeyRef:
-                  name: {{ $cfg.existingSecret | default $name }}
+                  name: {{ $secret }}
                   key: SERVICE_TOKENS
           securityContext:
             allowPrivilegeEscalation: false
