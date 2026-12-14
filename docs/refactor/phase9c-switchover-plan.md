@@ -150,7 +150,7 @@ Requirements:
    checks from Phase 8 PR E.
 8. **Old manifests.** `apps/web/infra/gke/35-parser-shadow.yaml` and the matching step in
    `.github/workflows/deploy-gke.yml` target the legacy deploy path. Retire them once the chart carries the parser
-   service (§9, open question 6).
+   service (§9, open question 5).
 9. Gate 9's doc rule: `apps/web/SECURITY.md` and `apps/web/DEPLOYMENT-GCP.md` are updated **in the same PR**.
 
 ### E. TypeScript callers: the `on` path (Dev 3, proposed)
@@ -212,8 +212,8 @@ the 9b review would have.
 
 ### J. Turning each service `on` (Dev 3, with the reviewer and product owner)
 
-1. Per service, once its production shadow diffs meet the same pass mark as §5 over the agreed shadow period
-   (§9, open question 1).
+1. Per service, once its production shadow diffs meet the same pass mark as §5 over **one week** in production
+   (decided 2026-12-14).
 2. The reviewer adds the production diff summary to that service's 9c review, and the product owner and reviewer
    approve the switch (plan §9: they approve per service).
 3. A values-only `helm upgrade` sets that service to `on`. No new image.
@@ -277,7 +277,7 @@ points or more fails the service, whatever the rate.
 3. **About 1 to 2 days after cut-over:** G, the parity run on the production copy (Dev 3), using the harness from C.
 4. **Then, per service:** H, the Gate 9 review and the go-ahead for `shadow`.
 5. **About 2 clean days after cut-over:** I, the one deploy, with every approved service in `shadow`.
-6. **After each service's production shadow period:** J, that service goes `on`.
+6. **After a week in `shadow` per service:** J, that service goes `on`.
 
 ## 8. What this plan does NOT do
 
@@ -294,23 +294,23 @@ points or more fails the service, whatever the rate.
 2. **The analytics caller moves from Dev 2 to the new developer** (F), with Dev 2's handover and review.
 3. **The matching tolerance follows the usual standard.** The concrete numbers in §5a are a proposal for the
    reviewer to confirm in H.
+4. **Each service runs one week in `shadow` in production before it can go `on`** (J), so the shadow
+   period covers a full weekly cycle, weekends and scheduled jobs included.
 
 **Still open (need an answer before the step named):**
 
-1. **How long is the production shadow period before `on`?** Needed before J. A full week of normal traffic would
-   cover the weekly cycles (weekends, the scheduled jobs).
-2. **Confirm the split in E.** This plan proposes that Dev 3 keeps the TypeScript callers, because Dev 3 wrote the
+1. **Confirm the split in E.** This plan proposes that Dev 3 keeps the TypeScript callers, because Dev 3 wrote the
    shadow hooks. If the new developer should take them, Dev 3 hands over in a note, and the overlap rule changes.
-3. **Ordering with the RLS role switch.** The cut-over runsheet also schedules the app's database role switch after
+2. **Ordering with the RLS role switch.** The cut-over runsheet also schedules the app's database role switch after
    cut-over, with at least a day of shadow detection first. Should the service deploy wait until that switch is
    done, so only one production change is in flight at a time?
-4. **Plan §9 text is out of date.** It still says 9c happens "before Phase 10" and that each service runs on Cloud
+3. **Plan §9 text is out of date.** It still says 9c happens "before Phase 10" and that each service runs on Cloud
    Run. The staffing table, the cut-over test plan and this plan say after cut-over, in the Helm chart. Who updates
    plan §9 to match?
-5. **Raw `fetch` in the shadow callers.** Plan rule 2 says calls go through `safeFetch`; the callers use a raw
+4. **Raw `fetch` in the shadow callers.** Plan rule 2 says calls go through `safeFetch`; the callers use a raw
    `fetch` with a documented reason (the URL is deployment config, never user input). The reviewer should confirm
    this deviation in H.
-6. **Retire the legacy parser-shadow manifest and deploy step (D.8)**, or keep them until the legacy namespace is
+5. **Retire the legacy parser-shadow manifest and deploy step (D.8)**, or keep them until the legacy namespace is
    retired?
-7. **The new developer's team label.** The team brief names Dev 1 to Dev 3 only. Add the new developer and their
+6. **The new developer's team label.** The team brief names Dev 1 to Dev 3 only. Add the new developer and their
    ownership (`services/*`, `scripts/parity/` and the analytics caller) to the brief's team section?
