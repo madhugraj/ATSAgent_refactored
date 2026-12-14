@@ -1,8 +1,13 @@
 /**
- * Phase 9b parser shadow hook (apps/web/src/server/parser/shadow.ts):
- * fire-and-forget — the served text never depends on the shadow, failures
- * never throw into the caller, and the diff log carries field names and
- * lengths only — never text, filenames or hashes of them.
+ * The parser service caller (apps/web/src/server/parser/shadow.ts), Phase 9b
+ * shadow and Phase 9c "on":
+ *  - off (no PARSER_SHADOW_URL) = no call; shadow (URL, no mode) = TS text
+ *    served; on = the service's text served;
+ *  - on with the service down, timing out or answering off-contract = TS text
+ *    served and a fallback line logged;
+ *  - the call goes through serviceFetch (safeFetch's guards), never raw fetch;
+ *  - logs carry field names, lengths and reason codes only — never text,
+ *    filenames or hashes of them.
  */
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
@@ -11,65 +16,224 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 process.env["DATABASE_URL"] ??= "postgres://127.0.0.1:1/none";
 process.env["SESSION_SECRET"] ??= crypto.randomUUID() + crypto.randomUUID();
 
-const { shadowParseCompare, buildShadowDiff } =
+const { shadowParseCompare, parseServe, buildShadowDiff } =
   await import("../apps/web/src/server/parser/shadow");
+const { attachmentText, registerParseServeHook, registerParseShadowHook } =
+  await import("../packages/std/src/server/cv-text.server");
+const { serviceConfig } = await import("../apps/web/src/server/service-mode");
 
 // Generated per run — no credential-shaped literal in the repo.
 const TOKEN = crypto.randomUUID();
-const deps = { token: async () => TOKEN };
+const SERVICE = "http://parser-py.internal:8080";
 
-let fetchCalls: { url: string; init: RequestInit }[] = [];
+type Call = { url: string; init: { method: string; headers: Record<string, string> } };
+let serviceCalls: Call[] = [];
+let serviceAnswer: () => Promise<Response> = async () =>
+  new Response(JSON.stringify({ text: "hello" }), { status: 200 });
+const serviceFetch = async (url: string, init: Call["init"]) => {
+  serviceCalls.push({ url, init });
+  return serviceAnswer();
+};
+const deps = { token: async () => TOKEN, fetch: serviceFetch };
+
+// Raw fetch is only the TS parser worker's (parseRemote); the service never uses it.
+let rawFetchCalls: string[] = [];
 const realFetch = globalThis.fetch;
-
-globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-  fetchCalls.push({ url: String(input), init: init ?? {} });
-  return new Response(JSON.stringify({ text: "hello" }), { status: 200 });
+globalThis.fetch = (async (input: string | URL | Request) => {
+  rawFetchCalls.push(String(input));
+  return new Response(JSON.stringify({ text: "ts text" }), { status: 200 });
 }) as typeof fetch;
 
 afterAll(() => {
   globalThis.fetch = realFetch;
 });
 
-describe("parser shadow hook", () => {
-  afterEach(() => {
-    fetchCalls = [];
-    delete process.env["PARSER_SHADOW_URL"];
-  });
+afterEach(() => {
+  serviceCalls = [];
+  rawFetchCalls = [];
+  serviceAnswer = async () => new Response(JSON.stringify({ text: "hello" }), { status: 200 });
+  for (const v of ["PARSER_SHADOW_URL", "PARSER_SERVICE_MODE", "PARSER_URL"]) delete process.env[v];
+});
 
-  test("calls the shadow URL with the worker's exact wire", async () => {
-    process.env["PARSER_SHADOW_URL"] = "http://parser-shadow.internal";
+async function captureLogs(fn: () => Promise<unknown>): Promise<string> {
+  const lines: string[] = [];
+  const [out, err] = [process.stdout.write, process.stderr.write];
+  const capture = ((chunk: string | Uint8Array) => {
+    lines.push(String(chunk));
+    return true;
+  }) as typeof process.stdout.write;
+  process.stdout.write = capture;
+  process.stderr.write = capture;
+  try {
+    await fn();
+  } finally {
+    process.stdout.write = out;
+    process.stderr.write = err;
+  }
+  return lines.join("");
+}
+
+describe("service mode (deployment config)", () => {
+  test("no URL = off; URL without mode = shadow; on; explicit off; unknown = shadow", () => {
+    expect(serviceConfig("parser")).toEqual({ mode: "off", url: null });
+    process.env["PARSER_SERVICE_MODE"] = "on";
+    expect(serviceConfig("parser").mode).toBe("off"); // a mode without a URL stays off
+    process.env["PARSER_SHADOW_URL"] = SERVICE;
+    delete process.env["PARSER_SERVICE_MODE"];
+    expect(serviceConfig("parser")).toEqual({ mode: "shadow", url: SERVICE });
+    process.env["PARSER_SERVICE_MODE"] = " ON ";
+    expect(serviceConfig("parser").mode).toBe("on");
+    process.env["PARSER_SERVICE_MODE"] = "off";
+    expect(serviceConfig("parser")).toEqual({ mode: "off", url: null });
+    process.env["PARSER_SERVICE_MODE"] = "typo";
+    expect(serviceConfig("parser").mode).toBe("shadow");
+  });
+});
+
+describe("parser shadow hook", () => {
+  test("calls the service with the worker's exact wire", async () => {
+    process.env["PARSER_SHADOW_URL"] = SERVICE;
     await shadowParseCompare("cv.pdf", new TextEncoder().encode("hello"), "hello", deps);
-    expect(fetchCalls.length).toBe(1);
-    expect(fetchCalls[0]!.url).toBe("http://parser-shadow.internal/parse");
-    expect(fetchCalls[0]!.init.method).toBe("POST");
-    const headers = fetchCalls[0]!.init.headers as Record<string, string>;
+    expect(serviceCalls.length).toBe(1);
+    expect(serviceCalls[0]!.url).toBe(`${SERVICE}/parse`);
+    expect(serviceCalls[0]!.init.method).toBe("POST");
+    const headers = serviceCalls[0]!.init.headers;
     expect(headers["authorization"]).toBe(`Bearer ${TOKEN}`);
     expect(headers["x-parser-token"]).toBeUndefined();
     expect(headers["x-file-name"]).toBe(encodeURIComponent("cv.pdf"));
     expect(headers["content-type"]).toBe("application/octet-stream");
   });
 
-  test("no-op without PARSER_SHADOW_URL (shadow off by default)", async () => {
+  test("no-op without PARSER_SHADOW_URL (off by default)", async () => {
     await shadowParseCompare("cv.pdf", new TextEncoder().encode("hello"), "hello", deps);
-    expect(fetchCalls.length).toBe(0);
+    expect(serviceCalls.length).toBe(0);
   });
 
   test("stays off when no parser service token is stored", async () => {
-    process.env["PARSER_SHADOW_URL"] = "http://parser-shadow.internal";
+    process.env["PARSER_SHADOW_URL"] = SERVICE;
     await shadowParseCompare("cv.pdf", new TextEncoder().encode("hello"), "hello", {
+      ...deps,
       token: async () => null,
     });
-    expect(fetchCalls.length).toBe(0);
+    expect(serviceCalls.length).toBe(0);
   });
 
   test("a shadow failure never throws into the caller", async () => {
-    process.env["PARSER_SHADOW_URL"] = "http://parser-shadow.internal";
-    globalThis.fetch = (async () => {
+    process.env["PARSER_SHADOW_URL"] = SERVICE;
+    serviceAnswer = async () => {
       throw new Error("connection refused");
-    }) as typeof fetch;
+    };
     await expect(
       shadowParseCompare("cv.pdf", new Uint8Array([1]), "", deps),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe("the call goes through serviceFetch, never raw fetch", () => {
+  test("shadow: a loopback service URL is refused by serviceFetch's guard", async () => {
+    process.env["PARSER_SHADOW_URL"] = "http://127.0.0.1:9";
+    const logs = await captureLogs(() =>
+      shadowParseCompare("cv.pdf", new Uint8Array([1]), "x", { token: async () => TOKEN }),
+    );
+    expect(rawFetchCalls.length).toBe(0);
+    expect(logs).toContain("parser.shadow_unavailable");
+  });
+
+  test("on: the same refusal falls back to the TS text", async () => {
+    process.env["PARSER_SHADOW_URL"] = "http://127.0.0.1:9";
+    process.env["PARSER_SERVICE_MODE"] = "on";
+    let served = "";
+    const logs = await captureLogs(async () => {
+      served = await parseServe("cv.pdf", new Uint8Array([1]), "ts text", {
+        token: async () => TOKEN,
+      });
+    });
+    expect(served).toBe("ts text");
+    expect(rawFetchCalls.length).toBe(0);
+    expect(logs).toContain("parser.service_fallback");
+  });
+});
+
+describe("served text per mode (std attachmentText with the app's hooks)", () => {
+  // The app's registrations (std-ports.server.ts), with the test's service fetch.
+  registerParseShadowHook((filename, bytes, text) =>
+    shadowParseCompare(filename, bytes, text, deps),
+  );
+  registerParseServeHook((filename, bytes, text) =>
+    serviceConfig("parser").mode === "on" ? parseServe(filename, bytes, text, deps) : null,
+  );
+  const bytes = new TextEncoder().encode("%PDF-1.4");
+  const flush = () => new Promise((r) => setTimeout(r, 10));
+
+  test("off: TS text served, no service call", async () => {
+    process.env["PARSER_URL"] = "http://parser-worker.test";
+    expect(await attachmentText("cv.pdf", bytes)).toBe("ts text");
+    await flush();
+    expect(serviceCalls.length).toBe(0);
+  });
+
+  test("shadow: TS text served, the service still called", async () => {
+    process.env["PARSER_URL"] = "http://parser-worker.test";
+    process.env["PARSER_SHADOW_URL"] = SERVICE;
+    expect(await attachmentText("cv.pdf", bytes)).toBe("ts text");
+    await flush();
+    expect(serviceCalls.length).toBe(1);
+  });
+
+  test("on: the service's text served; the TS parse still ran", async () => {
+    process.env["PARSER_URL"] = "http://parser-worker.test";
+    process.env["PARSER_SHADOW_URL"] = SERVICE;
+    process.env["PARSER_SERVICE_MODE"] = "on";
+    const logs = await captureLogs(async () => {
+      expect(await attachmentText("cv.pdf", bytes)).toBe("hello");
+    });
+    expect(rawFetchCalls).toEqual(["http://parser-worker.test/parse"]);
+    expect(serviceCalls.length).toBe(1);
+    expect(logs).toContain("parser.shadow_diff"); // logged exactly as shadow does
+  });
+
+  const failures: [string, () => Promise<Response>, string][] = [
+    ["service down", async () => Promise.reject(new TypeError("fetch failed")), "error"],
+    [
+      "timeout",
+      async () => Promise.reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
+      "timeout",
+    ],
+    ["HTTP 503", async () => new Response("{}", { status: 503 }), "status"],
+    ["off-contract payload", async () => new Response(JSON.stringify({ text: 5 })), "contract"],
+    ["non-JSON body", async () => new Response("<html>"), "contract"],
+  ];
+  for (const [name, answer, reason] of failures) {
+    test(`on, ${name}: TS text served and the fallback logged`, async () => {
+      process.env["PARSER_URL"] = "http://parser-worker.test";
+      process.env["PARSER_SHADOW_URL"] = SERVICE;
+      process.env["PARSER_SERVICE_MODE"] = "on";
+      serviceAnswer = answer;
+      let served = "";
+      const logs = await captureLogs(async () => {
+        served = await attachmentText("anita-cv.pdf", bytes);
+      });
+      expect(served).toBe("ts text");
+      const line = logs
+        .split("\n")
+        .filter((l) => l.includes("parser.service_fallback"))
+        .map((l) => JSON.parse(l) as Record<string, unknown>)[0];
+      expect(line?.["reason"]).toBe(reason);
+      expect(typeof line?.["fallbacks"]).toBe("number");
+      expect(logs).not.toContain("anita");
+    });
+  }
+
+  test("on without a stored token: TS text served, fallback logged, no call", async () => {
+    process.env["PARSER_SHADOW_URL"] = SERVICE;
+    process.env["PARSER_SERVICE_MODE"] = "on";
+    let served = "";
+    const logs = await captureLogs(async () => {
+      served = await parseServe("cv.pdf", bytes, "ts text", { ...deps, token: async () => null });
+    });
+    expect(served).toBe("ts text");
+    expect(serviceCalls.length).toBe(0);
+    expect(logs).toContain('"reason":"no_token"');
   });
 });
 
@@ -86,34 +250,32 @@ describe("comparison logs carry no document content", () => {
   });
 
   test("structured log lines (observability logger) never carry CV text or the filename", async () => {
-    process.env["PARSER_SHADOW_URL"] = "http://parser-shadow.internal";
-    globalThis.fetch = (async () =>
-      new Response(JSON.stringify({ text: "hello" }), { status: 200 })) as typeof fetch;
-    const lines: string[] = [];
-    const [out, err] = [process.stdout.write, process.stderr.write];
-    const capture = ((chunk: string | Uint8Array) => {
-      lines.push(String(chunk));
-      return true;
-    }) as typeof process.stdout.write;
-    process.stdout.write = capture;
-    process.stderr.write = capture;
-    try {
-      await shadowParseCompare(
+    process.env["PARSER_SHADOW_URL"] = SERVICE;
+    const joined = await captureLogs(() =>
+      shadowParseCompare(
         cvFile,
         new TextEncoder().encode(cvText),
         `${cvText}\n[Hidden text removed from this document: 57 characters]`,
         deps,
-      );
-    } finally {
-      process.stdout.write = out;
-      process.stderr.write = err;
-    }
-    const joined = lines.join("");
+      ),
+    );
     expect(joined).toContain("parser.shadow_diff");
     expect(joined).toContain("firstDiffAt");
     expect(joined).not.toContain("Anita");
     expect(joined).not.toContain(cvFile);
     expect(joined).not.toContain("Hidden text removed");
     expect(joined).not.toMatch(/"\w*sha\w*":/i);
+  });
+
+  test("the on path logs the same way: no text, no filename", async () => {
+    process.env["PARSER_SHADOW_URL"] = SERVICE;
+    process.env["PARSER_SERVICE_MODE"] = "on";
+    serviceAnswer = async () => new Response(JSON.stringify({ text: "Anita Das (service)" }));
+    const joined = await captureLogs(() =>
+      parseServe(cvFile, new TextEncoder().encode(cvText), cvText, deps),
+    );
+    expect(joined).toContain("parser.shadow_diff");
+    expect(joined).not.toContain("Anita");
+    expect(joined).not.toContain(cvFile);
   });
 });

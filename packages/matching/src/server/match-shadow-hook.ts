@@ -17,3 +17,38 @@ export function registerMatchShadowHook(hook: MatchShadowHook | null): void {
 export function matchShadowHook(): MatchShadowHook | null {
   return shadowHook;
 }
+
+/**
+ * Phase 9c "on" mode, same pattern: the app registers a serve hook that
+ * returns null (synchronously, no call made) unless matching-ml is switched
+ * on, and otherwise a promise of the score set to serve — the service's
+ * scores, or the TypeScript scores on any failure (the hook falls back itself
+ * and never rejects; scoreCandidate still catches). matching-ml returns
+ * scores only: risk flags, gates and the recommendation stay in TypeScript,
+ * computed from the served scores. Unregistered or null means the 9b
+ * behaviour, unchanged.
+ */
+export type MatchScoreSet = {
+  overall: number;
+  skills: number;
+  experience: number;
+  career: number;
+  impactInnovation: number;
+  education: number;
+  social: number;
+};
+
+export type MatchServeHook = (
+  features: unknown,
+  tsScores: MatchScoreSet,
+) => Promise<MatchScoreSet> | null;
+
+let serveHook: MatchServeHook | null = null;
+
+export function registerMatchServeHook(hook: MatchServeHook | null): void {
+  serveHook = hook;
+}
+
+export function matchServeHook(): MatchServeHook | null {
+  return serveHook;
+}

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { matchShadowHook } from "./match-shadow-hook";
+import { matchServeHook, matchShadowHook, type MatchScoreSet } from "./match-shadow-hook";
 import { looksLikeInjection } from "@ats/ai/server";
 import { aiJson, INJECTION_RULES, untrusted, type AiConfig } from "@ats/ai/server";
 import {
@@ -524,6 +524,58 @@ export async function scoreCandidate(opts: {
   }));
   const overall = clamp(contributions.reduce((s, p) => s + p.weighted, 0));
 
+  // Phase 9b shadow / 9c "on" (refactor plan): the Python matching-ml service
+  // sees the derived features dict — the AI extraction rides in as input, no
+  // AI keys and no CV text leave the TS side. Shadow (the default): the TS
+  // scores are served and the per-score diff is logged, fire-and-forget.
+  // On: the service's scores are served (the hook falls back to the TS scores
+  // on any failure), and the risk flags, gates and recommendation below are
+  // computed in TS from the served scores. Both comparators are app-side
+  // scaffolding, registered as hooks (ruling 31). Off or shadow: served is
+  // the TS score set itself.
+  const features = {
+    orgId: opts.orgId ?? null,
+    now: new Date().toISOString(),
+    jd: { experienceMin: jd.experienceMin, experienceMax: jd.experienceMax },
+    candidate: { experienceYears: candidate.experienceYears },
+    weights,
+    customDimensions,
+    socialScore: social.score,
+    ai: {
+      skillsScore: skills,
+      educationScore: education,
+      employmentHistory: (ai.data.employment_history ?? []).map((h) => ({
+        company: h.company ?? "",
+        title: h.title ?? "",
+        start: h.start ?? "",
+        end: h.end ?? "",
+      })),
+      skillRecencyYears: ai.data.skill_recency_years ?? undefined,
+      impactScore: impact,
+      innovationScore: innovation,
+      additionalScores: (ai.data.additional_scores ?? []).map((a) => ({
+        key: a.key,
+        score: a.score,
+        evidence: a.evidence ?? "",
+      })),
+    },
+  };
+  const tsScores: MatchScoreSet = {
+    overall,
+    skills,
+    experience,
+    career: career.score,
+    impactInnovation,
+    education,
+    social: social.score,
+  };
+  const serve = matchServeHook()?.(features, tsScores) ?? null;
+  if (!serve) {
+    const shadowMatchCompare = matchShadowHook() ?? (async () => {});
+    void shadowMatchCompare(features, tsScores).catch(() => {});
+  }
+  const served = serve ? await serve.catch(() => tsScores) : tsScores;
+
   const riskFlags = [...(ai.data.risk_flags ?? []), ...career.flags];
   if (injectionSuspected) riskFlags.unshift(INJECTION_HOLD_FLAG);
   const levelMismatch = ai.data.experience_fit !== "within";
@@ -538,7 +590,7 @@ export async function scoreCandidate(opts: {
   }
   if (candidate.experienceYears < jd.experienceMin)
     riskFlags.push("Below requisition experience band");
-  if (experience <= EXPERIENCE_BAND_GATE)
+  if (served.experience <= EXPERIENCE_BAND_GATE)
     riskFlags.push(
       "Far outside the experience band — held at ai_screened for a person to decide, whatever the weighted score",
     );
@@ -560,61 +612,16 @@ export async function scoreCandidate(opts: {
   if (socialOn && !signals.some((s) => s.status === "ok"))
     riskFlags.push("No verifiable public profile signal — social score defaulted to 0");
 
-  // Phase 9b shadow (refactor plan): the Python matching-ml service sees the
-  // derived features dict — the AI extraction rides in as input, no AI keys
-  // and no CV text leave the TS side — and the per-score diff is logged. The
-  // TS result is always the served one; fire-and-forget.
-  // The comparator is app-side 9b scaffolding, registered as a hook (ruling 31).
-  const shadowMatchCompare = matchShadowHook() ?? (async () => {});
-  void shadowMatchCompare(
-    {
-      orgId: opts.orgId ?? null,
-      now: new Date().toISOString(),
-      jd: { experienceMin: jd.experienceMin, experienceMax: jd.experienceMax },
-      candidate: { experienceYears: candidate.experienceYears },
-      weights,
-      customDimensions,
-      socialScore: social.score,
-      ai: {
-        skillsScore: skills,
-        educationScore: education,
-        employmentHistory: (ai.data.employment_history ?? []).map((h) => ({
-          company: h.company ?? "",
-          title: h.title ?? "",
-          start: h.start ?? "",
-          end: h.end ?? "",
-        })),
-        skillRecencyYears: ai.data.skill_recency_years ?? undefined,
-        impactScore: impact,
-        innovationScore: innovation,
-        additionalScores: (ai.data.additional_scores ?? []).map((a) => ({
-          key: a.key,
-          score: a.score,
-          evidence: a.evidence ?? "",
-        })),
-      },
-    },
-    {
-      overall,
-      skills,
-      experience,
-      career: career.score,
-      impactInnovation,
-      education,
-      social: social.score,
-    },
-  ).catch(() => {});
-
   return {
-    skills_score: skills,
-    experience_score: experience,
-    career_score: career.score,
+    skills_score: served.skills,
+    experience_score: served.experience,
+    career_score: served.career,
     impact_score: impact,
     innovation_score: innovation,
-    impact_innovation_score: impactInnovation,
-    education_score: education,
-    social_score: social.score,
-    overall_score: overall,
+    impact_innovation_score: served.impactInnovation,
+    education_score: served.education,
+    social_score: served.social,
+    overall_score: served.overall,
     weights,
     matched_skills: ai.data.matched_skills ?? [],
     missing_skills: ai.data.missing_skills ?? [],
@@ -624,9 +631,9 @@ export async function scoreCandidate(opts: {
     // A suspected injection, a level or career direction the JD is not hiring
     // for, an ask above the approved band, or a candidate far outside the band
     // never earns "select": a person reads them first.
-    recommendation: gatedRecommendation(overall, {
+    recommendation: gatedRecommendation(served.overall, {
       injectionSuspected,
-      experienceScore: experience,
+      experienceScore: served.experience,
       levelMismatch,
       directionMismatch,
       ctcOverBand: ctcOverBand || otherHolds.length > 0,
