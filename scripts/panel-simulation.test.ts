@@ -427,137 +427,145 @@ const HR_DECISION: Record<
 for (const level of [1, 2, 3] as const) {
   describe(`L${level} panel agent`, () => {
     for (const c of ["agree", "partial", "disagree"] as const) {
-      test(`${c}`, async () => {
-        const agent = `panel_l${level}`;
-        const name = `Cand L${level} ${c}`;
-        VIEW[name] = SETUP[c].view;
-        const x = await seedRound(level, name);
-        const final = level === 3;
+      // L3 cases do the most work per case and run close to bun's 5 s default on
+      // shared CI runners: "L3 panel agent > partial/disagree" timed out at 5000 ms
+      // four times (#147, #152) with no assertion failing. Explicit 15 s for L3;
+      // L1/L2 keep the default.
+      test(
+        `${c}`,
+        async () => {
+          const agent = `panel_l${level}`;
+          const name = `Cand L${level} ${c}`;
+          VIEW[name] = SETUP[c].view;
+          const x = await seedRound(level, name);
+          const final = level === 3;
 
-        // 1. The call's transcript is in: the level's agent reads it.
-        await transcriptReady(x, level);
-        await drain();
-        const assessRuns = await runsFor(x.applicationId, agent);
-        expect(assessRuns.map((r) => r.status)).toEqual(["done"]);
-        const a = await assessment(x.interviewId);
-        expect(a).toMatchObject({
-          level,
-          rating: SETUP[c].view.rating,
-          verdict: SETUP[c].view.verdict,
-        });
-        expect(a!.summarySentAt).not.toBeNull();
-        // Hidden: the run's own log never carries the score or verdict.
-        const steps = await db
-          .select()
-          .from(s.agentSteps)
-          .where(eq(s.agentSteps.runId, assessRuns[0]!.id));
-        const log = JSON.stringify(steps.map((st) => [st.input, st.output]));
-        // (The log is real: it holds the tools' results — counts, facts, the summary send.)
-        expect(steps.length).toBeGreaterThanOrEqual(5);
-        expect(log).toContain("competenciesAssessed");
-        expect(log).toContain("sentTo");
-        expect(log).not.toMatch(/"rating"|"verdict"|"select"|"reject"/);
-        // The panel got the same factual summary, once each.
-        const mails = await db
-          .select({ to: s.emailOutbox.toEmail })
-          .from(s.emailOutbox)
-          .where(
-            and(
-              eq(s.emailOutbox.applicationId, x.applicationId),
-              eq(s.emailOutbox.kind, "panel_summary"),
-            ),
-          );
-        expect(mails.map((m) => m.to).sort()).toEqual([ARUN, PRIYA].sort());
-
-        // 2. The panel scores. The last scorecard triggers the comparison.
-        const res = await scorecards(x, level, SETUP[c].panel);
-        expect(res.panelCheck).toBe(c);
-        const afterScore = await stageOf(x.applicationId);
-        const held = Boolean((await assessment(x.interviewId))!.held);
-        if (c === "agree") {
-          // The panel's verdict stands exactly as before.
-          expect(afterScore).toBe(final ? `l${level}` : `l${level + 1}`);
-          expect(held).toBe(false);
-        } else if (c === "partial") {
-          expect(afterScore).toBe(final ? `l${level}` : `l${level + 1}`);
-          expect(held).toBe(false);
-        } else {
-          // Disagree: held where something would move; the final round never moves on its own.
-          expect(afterScore).toBe(`l${level}`);
-          expect(held).toBe(!final);
-          if (!final) expect(res.blocked).toContain("On hold for the HR head");
-        }
-
-        // 3. Partial / disagree: the agent asks the HR head; agree: nothing is raised.
-        await drain();
-        const card = await openReviewCard(x.applicationId, agent);
-        let decision = "—";
-        let afterDecision = afterScore;
-        if (c === "agree") {
-          expect(card).toBeUndefined();
-        } else {
-          expect(card).toBeDefined();
-          expect(card!.assigneeRole).toBe("hr_head");
-          expect(card!.body).toContain("The panel — verdict select");
-          expect(card!.body).toContain(
-            `The L${level} panel agent, from the call's transcript — ${SETUP[c].view.verdict}`,
-          );
-          expect(card!.body).toContain("How the round was run (for the HR head only)");
-
-          // 4. The HR head decides; it is carried out as them, and the run ends.
-          const d = HR_DECISION[`${level}:${c}`]!;
-          await resolveTask({ orgId, taskId: card!.id, userId: hrId, decision: d });
+          // 1. The call's transcript is in: the level's agent reads it.
+          await transcriptReady(x, level);
           await drain();
-          afterDecision = await stageOf(x.applicationId);
-          const reviewed = (await assessment(x.interviewId))!.reviewDecision;
-          decision = reviewed ?? "?";
-          if (d.status === "approved") {
-            expect(reviewed).toBe(held ? "go_with_panel" : "confirmed");
-            expect(afterDecision).toBe(held ? `l${level + 1}` : afterScore);
-          } else if ("rejectCandidate" in d && d.rejectCandidate) {
-            expect(reviewed).toBe("rejected");
-            expect(afterDecision).toBe("rejected");
-          } else {
-            expect(reviewed).toBe("held");
-            expect(afterDecision).toBe("on_hold");
-            // Stopped before the next round: it is cancelled, not left to run.
-            const next = await db
-              .select({ status: s.interviews.status })
-              .from(s.interviews)
-              .where(
-                and(
-                  eq(s.interviews.applicationId, x.applicationId),
-                  eq(s.interviews.level, level + 1),
-                ),
-              );
-            for (const n of next) expect(n.status).toBe("cancelled");
-          }
-          const audit = await db
+          const assessRuns = await runsFor(x.applicationId, agent);
+          expect(assessRuns.map((r) => r.status)).toEqual(["done"]);
+          const a = await assessment(x.interviewId);
+          expect(a).toMatchObject({
+            level,
+            rating: SETUP[c].view.rating,
+            verdict: SETUP[c].view.verdict,
+          });
+          expect(a!.summarySentAt).not.toBeNull();
+          // Hidden: the run's own log never carries the score or verdict.
+          const steps = await db
             .select()
-            .from(s.auditLog)
+            .from(s.agentSteps)
+            .where(eq(s.agentSteps.runId, assessRuns[0]!.id));
+          const log = JSON.stringify(steps.map((st) => [st.input, st.output]));
+          // (The log is real: it holds the tools' results — counts, facts, the summary send.)
+          expect(steps.length).toBeGreaterThanOrEqual(5);
+          expect(log).toContain("competenciesAssessed");
+          expect(log).toContain("sentTo");
+          expect(log).not.toMatch(/"rating"|"verdict"|"select"|"reject"/);
+          // The panel got the same factual summary, once each.
+          const mails = await db
+            .select({ to: s.emailOutbox.toEmail })
+            .from(s.emailOutbox)
             .where(
               and(
-                eq(s.auditLog.entityId, x.interviewId),
-                eq(s.auditLog.action, "panel_review.decided"),
+                eq(s.emailOutbox.applicationId, x.applicationId),
+                eq(s.emailOutbox.kind, "panel_summary"),
               ),
             );
-          expect(audit).toHaveLength(1);
-        }
-        const runs = await runsFor(x.applicationId, agent);
-        for (const r of runs) expect(r.status).toBe("done");
+          expect(mails.map((m) => m.to).sort()).toEqual([ARUN, PRIYA].sort());
 
-        results.push({
-          agent: `L${level}`,
-          case: c,
-          "agent view": `${SETUP[c].view.rating}/5 ${SETUP[c].view.verdict}`,
-          panel: SETUP[c].panel.map(([r, v]) => `${r} ${v}`).join(", "),
-          "after scorecards": `${afterScore}${held ? " (held)" : ""}`,
-          "HR card": c === "agree" ? "none" : "raised",
-          "HR decision": decision,
-          "final stage": afterDecision,
-          "agent runs": `${runs.length} done`,
-        });
-      });
+          // 2. The panel scores. The last scorecard triggers the comparison.
+          const res = await scorecards(x, level, SETUP[c].panel);
+          expect(res.panelCheck).toBe(c);
+          const afterScore = await stageOf(x.applicationId);
+          const held = Boolean((await assessment(x.interviewId))!.held);
+          if (c === "agree") {
+            // The panel's verdict stands exactly as before.
+            expect(afterScore).toBe(final ? `l${level}` : `l${level + 1}`);
+            expect(held).toBe(false);
+          } else if (c === "partial") {
+            expect(afterScore).toBe(final ? `l${level}` : `l${level + 1}`);
+            expect(held).toBe(false);
+          } else {
+            // Disagree: held where something would move; the final round never moves on its own.
+            expect(afterScore).toBe(`l${level}`);
+            expect(held).toBe(!final);
+            if (!final) expect(res.blocked).toContain("On hold for the HR head");
+          }
+
+          // 3. Partial / disagree: the agent asks the HR head; agree: nothing is raised.
+          await drain();
+          const card = await openReviewCard(x.applicationId, agent);
+          let decision = "—";
+          let afterDecision = afterScore;
+          if (c === "agree") {
+            expect(card).toBeUndefined();
+          } else {
+            expect(card).toBeDefined();
+            expect(card!.assigneeRole).toBe("hr_head");
+            expect(card!.body).toContain("The panel — verdict select");
+            expect(card!.body).toContain(
+              `The L${level} panel agent, from the call's transcript — ${SETUP[c].view.verdict}`,
+            );
+            expect(card!.body).toContain("How the round was run (for the HR head only)");
+
+            // 4. The HR head decides; it is carried out as them, and the run ends.
+            const d = HR_DECISION[`${level}:${c}`]!;
+            await resolveTask({ orgId, taskId: card!.id, userId: hrId, decision: d });
+            await drain();
+            afterDecision = await stageOf(x.applicationId);
+            const reviewed = (await assessment(x.interviewId))!.reviewDecision;
+            decision = reviewed ?? "?";
+            if (d.status === "approved") {
+              expect(reviewed).toBe(held ? "go_with_panel" : "confirmed");
+              expect(afterDecision).toBe(held ? `l${level + 1}` : afterScore);
+            } else if ("rejectCandidate" in d && d.rejectCandidate) {
+              expect(reviewed).toBe("rejected");
+              expect(afterDecision).toBe("rejected");
+            } else {
+              expect(reviewed).toBe("held");
+              expect(afterDecision).toBe("on_hold");
+              // Stopped before the next round: it is cancelled, not left to run.
+              const next = await db
+                .select({ status: s.interviews.status })
+                .from(s.interviews)
+                .where(
+                  and(
+                    eq(s.interviews.applicationId, x.applicationId),
+                    eq(s.interviews.level, level + 1),
+                  ),
+                );
+              for (const n of next) expect(n.status).toBe("cancelled");
+            }
+            const audit = await db
+              .select()
+              .from(s.auditLog)
+              .where(
+                and(
+                  eq(s.auditLog.entityId, x.interviewId),
+                  eq(s.auditLog.action, "panel_review.decided"),
+                ),
+              );
+            expect(audit).toHaveLength(1);
+          }
+          const runs = await runsFor(x.applicationId, agent);
+          for (const r of runs) expect(r.status).toBe("done");
+
+          results.push({
+            agent: `L${level}`,
+            case: c,
+            "agent view": `${SETUP[c].view.rating}/5 ${SETUP[c].view.verdict}`,
+            panel: SETUP[c].panel.map(([r, v]) => `${r} ${v}`).join(", "),
+            "after scorecards": `${afterScore}${held ? " (held)" : ""}`,
+            "HR card": c === "agree" ? "none" : "raised",
+            "HR decision": decision,
+            "final stage": afterDecision,
+            "agent runs": `${runs.length} done`,
+          });
+        },
+        level === 3 ? 15_000 : undefined,
+      );
     }
   });
 }
