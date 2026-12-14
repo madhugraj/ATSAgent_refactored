@@ -509,8 +509,15 @@ export async function poolCoverage(
     skills: r.skills,
     demand: r.demand,
   }));
-  const requisitionRows = computeCoverage(reqDemand, pool);
-  const roleRows = computeCoverage(roleDemand, pool);
+  // Phase 9c: the analytics-ml caller runs after each TS result. Off or
+  // shadow: the TS rows are returned (shadow logs the diff in the background).
+  // On: the service's rows, or the TS rows on any failure.
+  const now = new Date();
+  const { poolCoverageService } = await import("../analytics/shadow");
+  const [requisitionRows, roleRows] = await Promise.all([
+    poolCoverageService(ctx.orgId, reqDemand, pool, now, computeCoverage(reqDemand, pool, now)),
+    poolCoverageService(ctx.orgId, roleDemand, pool, now, computeCoverage(roleDemand, pool, now)),
+  ]);
   return {
     poolSize: pool.length,
     summary: summariseCoverage(requisitionRows.length ? requisitionRows : roleRows),
@@ -594,8 +601,9 @@ export async function buildDemandOutlook(ctx: CopilotCtx): Promise<DemandOutlook
     openings: r.openings,
     createdAt: r.createdAt,
   }));
-  const trends = roleTrends(classified);
-  const history = historyQuarters(reqs);
+  const now = new Date();
+  const trends = roleTrends(classified, now);
+  const history = historyQuarters(reqs, now);
   const candidates = [
     ...[...trends].sort((a, b) => b.recent + b.prior - (a.recent + a.prior)).map((t) => t.role),
     ...ont.emerging.map((e) => e.name),
@@ -605,20 +613,42 @@ export async function buildDemandOutlook(ctx: CopilotCtx): Promise<DemandOutlook
     marketSignal(ctx.orgId, org[0]?.industry ?? null, ont.domain.name, marketRoles),
     poolCoverage(fullCtx, ont),
   ]);
-  return {
-    generatedAt: new Date().toISOString(),
+  const emerging = ont.emerging.map((e) => ({ name: e.name, status: e.status }));
+  const roleCoverage = coverage.roles.map((r) => ({ label: r.label, status: r.status }));
+  const tsOutlook = {
     historyQuarters: history,
     thinHistory: history < MIN_HISTORY_QUARTERS,
-    marketGrounded: market.grounded,
-    marketAvailable: market.available,
     rows: rankOutlook({
       trends,
       market: market.signals,
-      emerging: ont.emerging.map((e) => ({ name: e.name, status: e.status })),
-      coverage: coverage.roles.map((r) => ({ label: r.label, status: r.status })),
+      emerging,
+      coverage: roleCoverage,
       historyQuarters: history,
       marketGrounded: market.grounded,
     }),
+  };
+  // Phase 9c: the analytics-ml caller, after the TS result (see poolCoverage).
+  const { demandOutlookService } = await import("../analytics/shadow");
+  const served = await demandOutlookService(
+    {
+      orgId: ctx.orgId,
+      now,
+      requisitions: classified,
+      market: market.signals,
+      emerging,
+      coverage: roleCoverage,
+      marketGrounded: market.grounded,
+      limit: 10,
+    },
+    tsOutlook,
+  );
+  return {
+    generatedAt: new Date().toISOString(),
+    historyQuarters: served.historyQuarters,
+    thinHistory: served.thinHistory,
+    marketGrounded: market.grounded,
+    marketAvailable: market.available,
+    rows: served.rows,
   };
 }
 

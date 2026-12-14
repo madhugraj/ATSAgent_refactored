@@ -22,5 +22,41 @@
     "service": "parser",
     "module": "apps/web/src/lib/parser-shadow.contract.ts",
     "export": "ParserShadowResponse"
+  },
+  {
+    "id": "AnalyticsSelectionParityRequest",
+    "service": "analytics-ml",
+    "module": "apps/web/src/lib/analytics-shadow.contract.ts",
+    "export": "AnalyticsSelectionParityRequest"
+  },
+  {
+    "id": "AnalyticsSelectionParityResponse",
+    "service": "analytics-ml",
+    "module": "apps/web/src/lib/analytics-shadow.contract.ts",
+    "export": "AnalyticsSelectionParityResponse"
+  },
+  {
+    "id": "AnalyticsPoolCoverageRequest",
+    "service": "analytics-ml",
+    "module": "apps/web/src/lib/analytics-shadow.contract.ts",
+    "export": "AnalyticsPoolCoverageRequest"
+  },
+  {
+    "id": "AnalyticsPoolCoverageResponse",
+    "service": "analytics-ml",
+    "module": "apps/web/src/lib/analytics-shadow.contract.ts",
+    "export": "AnalyticsPoolCoverageResponse"
+  },
+  {
+    "id": "AnalyticsDemandOutlookRequest",
+    "service": "analytics-ml",
+    "module": "apps/web/src/lib/analytics-shadow.contract.ts",
+    "export": "AnalyticsDemandOutlookRequest"
+  },
+  {
+    "id": "AnalyticsDemandOutlookResponse",
+    "service": "analytics-ml",
+    "module": "apps/web/src/lib/analytics-shadow.contract.ts",
+    "export": "AnalyticsDemandOutlookResponse"
   }
 ]

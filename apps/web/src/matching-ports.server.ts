@@ -7,11 +7,13 @@
  *    match), best-effort as before.
  *  - Ruling 31: the app-side 9b matching shadow as matching's shadow hook, and
  *    the 9c "on" path as its serve hook.
+ *  - 9c: the analytics-ml caller for selection parity (bias.server).
  */
 import { onDomainEvent, registerClaimVerificationPort } from "@ats/kernel/server";
 import {
   registerMatchServeHook,
   registerMatchShadowHook,
+  registerSelectionParityHook,
   scoreUnscored,
   verifyClaims,
 } from "@ats/matching/server";
@@ -45,6 +47,13 @@ export function wireMatchingPorts(): void {
     if (serviceConfig("matching-ml").mode !== "on") return null;
     return import("./server/matching/shadow").then(({ matchServe }) =>
       matchServe(features, tsScores),
+    );
+  });
+  // Returns the TS result without a call while analytics-ml is off.
+  registerSelectionParityHook((orgId, pairs, ts) => {
+    if (serviceConfig("analytics-ml").mode === "off") return Promise.resolve(ts);
+    return import("./server/analytics/shadow").then(({ selectionParityService }) =>
+      selectionParityService(orgId, pairs, ts),
     );
   });
 }
