@@ -153,3 +153,5 @@ The product owner approved deploying live's SOC 2 release (#259 encrypt-at-rest,
 **Same exposure as live (noted, not fixed):** package background loops (distribution boards poll/ingest, knowledge thesaurus, observability slo) have no `withSystem` in live either. Under FORCE RLS they would read no tenant rows.
 
 **depcruise:** 51, WARN_MAX unchanged. **agents:lock:** unchanged.
+
+**Decrypt path (#259; the prod backfill has run, so stored files are ciphertext):** `packages/security/.../crypto.ts` is byte-identical to live and reads the same `SECRET_ENCRYPTION_KEY`. `storage.ts` (putObject/getObject encrypt and decrypt, `encryptStoredObject`, `listAllKeys`, `deletePrefix`), `erase.server.ts` and `scripts/encrypt-at-rest.ts` differ from live only in import specifiers. The encrypted columns in `schema.ts` are line-for-line live's. `scripts/data-at-rest.test.ts` passes (7). The RC check is added to cut-over test plan §C row 13: open an encrypted CV and an encrypted onboarding file from the new prod copy. Row 14 covers RLS.
