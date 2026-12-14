@@ -18,6 +18,7 @@ import {
   Scale,
   ScrollText,
   SlidersHorizontal,
+  ShieldCheck,
 } from "lucide-react";
 
 import { archiveOwnOrganization, listMembers, updateOrganization } from "@/lib/org.functions";
@@ -35,6 +36,7 @@ import { PageHeader } from "@/components/ats";
 import { CodeSelect, CURRENCY_OPTIONS } from "@/components/code-select";
 import { OrgProfilePanel } from "@/components/OrgProfilePanel";
 import { TrainingDataCard } from "@/components/TrainingDataCard";
+import { PrivacyPanel } from "@/components/PrivacyPanel";
 import { AssessmentPolicyCard } from "@/components/AssessmentPolicyCard";
 import { PhoneScreeningCard } from "@/components/PhoneScreeningCard";
 import { PayConventionsCard } from "@/components/PayConventionsCard";
@@ -88,6 +90,7 @@ const TABS = [
   { id: "pay", label: "Pay", icon: Coins },
   { id: "rules", label: "Rules & policy", icon: Scale },
   { id: "ai", label: "AI & calls", icon: Bot },
+  { id: "privacy", label: "Privacy", icon: ShieldCheck },
   { id: "lifecycle", label: "Lifecycle", icon: Archive },
 ] as const;
 
@@ -581,6 +584,8 @@ function OrganisationSettings() {
           </SettingsRow>
         </div>
       )}
+
+      {tab === "privacy" && <PrivacyPanel isOwner={Boolean(isOwner)} />}
 
       {tab === "lifecycle" && isOwner && (
         <section className="panel space-y-2 border-destructive/40 p-4">

@@ -96,6 +96,7 @@ import { Route as ApiPublicPrivacyExportRouteImport } from './routes/api/public/
 import { Route as ApiPublicPrivacyLinkRouteImport } from './routes/api/public/privacy-link'
 import { Route as ApiPublicPrivacyRequestRouteImport } from './routes/api/public/privacy-request'
 import { Route as ApiPublicProcessEmailOutboxRouteImport } from './routes/api/public/process-email-outbox'
+import { Route as ApiPublicRetentionPurgeRouteImport } from './routes/api/public/retention-purge'
 import { Route as ApiPublicScreeningPrepRouteImport } from './routes/api/public/screening-prep'
 import { Route as ApiPublicSyncCandidatesRouteImport } from './routes/api/public/sync-candidates'
 import { Route as ApiPublicSyncHrmsRouteImport } from './routes/api/public/sync-hrms'
@@ -544,6 +545,11 @@ const ApiPublicProcessEmailOutboxRoute =
     path: '/api/public/process-email-outbox',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicRetentionPurgeRoute = ApiPublicRetentionPurgeRouteImport.update({
+  id: '/api/public/retention-purge',
+  path: '/api/public/retention-purge',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicScreeningPrepRoute = ApiPublicScreeningPrepRouteImport.update({
   id: '/api/public/screening-prep',
   path: '/api/public/screening-prep',
@@ -684,6 +690,7 @@ export interface FileRoutesByFullPath {
   '/api/public/privacy-link': typeof ApiPublicPrivacyLinkRoute
   '/api/public/privacy-request': typeof ApiPublicPrivacyRequestRoute
   '/api/public/process-email-outbox': typeof ApiPublicProcessEmailOutboxRoute
+  '/api/public/retention-purge': typeof ApiPublicRetentionPurgeRoute
   '/api/public/screening-prep': typeof ApiPublicScreeningPrepRoute
   '/api/public/sync-candidates': typeof ApiPublicSyncCandidatesRoute
   '/api/public/sync-hrms': typeof ApiPublicSyncHrmsRoute
@@ -782,6 +789,7 @@ export interface FileRoutesByTo {
   '/api/public/privacy-link': typeof ApiPublicPrivacyLinkRoute
   '/api/public/privacy-request': typeof ApiPublicPrivacyRequestRoute
   '/api/public/process-email-outbox': typeof ApiPublicProcessEmailOutboxRoute
+  '/api/public/retention-purge': typeof ApiPublicRetentionPurgeRoute
   '/api/public/screening-prep': typeof ApiPublicScreeningPrepRoute
   '/api/public/sync-candidates': typeof ApiPublicSyncCandidatesRoute
   '/api/public/sync-hrms': typeof ApiPublicSyncHrmsRoute
@@ -881,6 +889,7 @@ export interface FileRoutesById {
   '/api/public/privacy-link': typeof ApiPublicPrivacyLinkRoute
   '/api/public/privacy-request': typeof ApiPublicPrivacyRequestRoute
   '/api/public/process-email-outbox': typeof ApiPublicProcessEmailOutboxRoute
+  '/api/public/retention-purge': typeof ApiPublicRetentionPurgeRoute
   '/api/public/screening-prep': typeof ApiPublicScreeningPrepRoute
   '/api/public/sync-candidates': typeof ApiPublicSyncCandidatesRoute
   '/api/public/sync-hrms': typeof ApiPublicSyncHrmsRoute
@@ -981,6 +990,7 @@ export interface FileRouteTypes {
     | '/api/public/privacy-link'
     | '/api/public/privacy-request'
     | '/api/public/process-email-outbox'
+    | '/api/public/retention-purge'
     | '/api/public/screening-prep'
     | '/api/public/sync-candidates'
     | '/api/public/sync-hrms'
@@ -1079,6 +1089,7 @@ export interface FileRouteTypes {
     | '/api/public/privacy-link'
     | '/api/public/privacy-request'
     | '/api/public/process-email-outbox'
+    | '/api/public/retention-purge'
     | '/api/public/screening-prep'
     | '/api/public/sync-candidates'
     | '/api/public/sync-hrms'
@@ -1177,6 +1188,7 @@ export interface FileRouteTypes {
     | '/api/public/privacy-link'
     | '/api/public/privacy-request'
     | '/api/public/process-email-outbox'
+    | '/api/public/retention-purge'
     | '/api/public/screening-prep'
     | '/api/public/sync-candidates'
     | '/api/public/sync-hrms'
@@ -1276,6 +1288,7 @@ export interface RootRouteChildren {
   ApiPublicPrivacyLinkRoute: typeof ApiPublicPrivacyLinkRoute
   ApiPublicPrivacyRequestRoute: typeof ApiPublicPrivacyRequestRoute
   ApiPublicProcessEmailOutboxRoute: typeof ApiPublicProcessEmailOutboxRoute
+  ApiPublicRetentionPurgeRoute: typeof ApiPublicRetentionPurgeRoute
   ApiPublicScreeningPrepRoute: typeof ApiPublicScreeningPrepRoute
   ApiPublicSyncCandidatesRoute: typeof ApiPublicSyncCandidatesRoute
   ApiPublicSyncHrmsRoute: typeof ApiPublicSyncHrmsRoute
@@ -1898,6 +1911,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicProcessEmailOutboxRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/retention-purge': {
+      id: '/api/public/retention-purge'
+      path: '/api/public/retention-purge'
+      fullPath: '/api/public/retention-purge'
+      preLoaderRoute: typeof ApiPublicRetentionPurgeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/screening-prep': {
       id: '/api/public/screening-prep'
       path: '/api/public/screening-prep'
@@ -2052,6 +2072,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicPrivacyLinkRoute: ApiPublicPrivacyLinkRoute,
   ApiPublicPrivacyRequestRoute: ApiPublicPrivacyRequestRoute,
   ApiPublicProcessEmailOutboxRoute: ApiPublicProcessEmailOutboxRoute,
+  ApiPublicRetentionPurgeRoute: ApiPublicRetentionPurgeRoute,
   ApiPublicScreeningPrepRoute: ApiPublicScreeningPrepRoute,
   ApiPublicSyncCandidatesRoute: ApiPublicSyncCandidatesRoute,
   ApiPublicSyncHrmsRoute: ApiPublicSyncHrmsRoute,

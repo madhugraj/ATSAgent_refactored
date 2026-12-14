@@ -203,6 +203,12 @@ cronJobs:
       activeDeadlineSeconds: 120
       curlTimeoutSeconds: 100
       containerName: curl
+    retention-purge: # DPDP/GDPR automatic deletion of expired candidate data, 02:00 IST
+      enabled: true
+      schedule: "30 20 * * *"
+      activeDeadlineSeconds: 1800
+      curlTimeoutSeconds: 1700
+      containerName: curl
     inbox-sync: # Microsoft 365 careers mailbox
       enabled: true
       schedule: "*/5 * * * *"

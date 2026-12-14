@@ -42,6 +42,7 @@ import { normalizeExternalUrl } from "@/lib/external-links";
 import { nextAction, STAGE_LABEL, type Stage } from "@/lib/lifecycle";
 import { CandidateCostLine } from "@/components/HiringCost";
 import { StageMover } from "@/components/StageMover";
+import { CandidatePrivacyCard } from "@/components/CandidatePrivacyCard";
 import {
   EmptyState,
   LoadError,
@@ -680,6 +681,8 @@ function CandidateDetail() {
               <SkillPills skills={c.skills} />
             </div>
           </section>
+
+          <CandidatePrivacyCard candidateId={c.id} />
         </div>
       </div>
 

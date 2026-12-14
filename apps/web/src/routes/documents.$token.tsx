@@ -387,6 +387,7 @@ function Slot({
 function ConsentCard({ token, text, onDone }: { token: string; text: string; onDone: () => void }) {
   const consent = useServerFn(consentWithLink);
   const [agree, setAgree] = useState(false);
+  const [keepInPool, setKeepInPool] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
@@ -403,6 +404,16 @@ function ConsentCard({ token, text, onDone }: { token: string; text: string; onD
         />
         <span className="text-muted-foreground">{text}</span>
       </label>
+      <label className="flex items-start gap-2">
+        <Checkbox
+          checked={keepInPool}
+          onCheckedChange={(v) => setKeepInPool(v === true)}
+          className="mt-0.5"
+        />
+        <span className="text-muted-foreground">
+          Also keep my profile for other suitable roles for 12 months (optional)
+        </span>
+      </label>
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
       <div className="flex justify-end">
         <Button
@@ -412,7 +423,7 @@ function ConsentCard({ token, text, onDone }: { token: string; text: string; onD
             if (!agree) return setError("Tick the box to continue.");
             setBusy(true);
             try {
-              await consent({ data: { token, agree: true } });
+              await consent({ data: { token, agree: true, keepInPool } });
               onDone();
             } catch (e) {
               setError(e instanceof Error ? e.message : "Something went wrong.");

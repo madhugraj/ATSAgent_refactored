@@ -353,7 +353,10 @@ async function declarationFor(link: LinkRow) {
 }
 
 /** Public: the candidate agrees to collection and verification. Audited. */
-export async function publicConsent(token: string): Promise<{ ok: true }> {
+export async function publicConsent(
+  token: string,
+  opts: { keepInPool?: boolean } = {},
+): Promise<{ ok: true }> {
   const link = await openLink(token);
   const [cand] = await db
     .select({ email: candidates.email })
@@ -382,6 +385,24 @@ export async function publicConsent(token: string): Promise<{ ok: true }> {
     entityId: link.applicationId,
     detail: { version: CONSENT_VERSION },
   });
+  // Consent events (docs/security/dpdp-rights-retention.md §2.8): the
+  // documents consent, and the talent pool only when the candidate ticks it.
+  const { recordConsent } = await import("./privacy.server");
+  await recordConsent({
+    orgId: link.orgId,
+    candidateId: link.candidateId,
+    purpose: "onboarding_documents",
+    action: "granted",
+    source: "upload_link",
+  });
+  if (opts.keepInPool)
+    await recordConsent({
+      orgId: link.orgId,
+      candidateId: link.candidateId,
+      purpose: "talent_pool",
+      action: "granted",
+      source: "upload_link",
+    });
   return { ok: true };
 }
 

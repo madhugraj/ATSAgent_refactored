@@ -405,6 +405,7 @@ export const SERVER_FN_MODULE_CAPABILITY: Record<string, Capability | null> = {
   "labour-policy.functions.ts": null, // cross-cutting policy sources
   "templates.functions.ts": null, // Content templates (governance)
   "training.functions.ts": null, // training settings (governance)
+  "privacy.functions.ts": null, // governance: candidate privacy requests, retention, legal holds
   "capture.functions.ts": null, // consent-gated capture + public token paths
   "step-up.functions.ts": null, // auth infrastructure
   "nudges.functions.ts": null, // cross-cutting notifications

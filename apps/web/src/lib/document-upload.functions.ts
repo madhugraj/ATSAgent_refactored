@@ -65,10 +65,12 @@ export const uploadWithLink = createServerFn({ method: "POST" })
 
 export const consentWithLink = createServerFn({ method: "POST" })
   .middleware([linkScope("upload")])
-  .validator((d: unknown) => Token.extend({ agree: z.literal(true) }).parse(d))
+  .validator((d: unknown) =>
+    Token.extend({ agree: z.literal(true), keepInPool: z.boolean().optional() }).parse(d),
+  )
   .handler(async ({ data }) => {
     const { publicConsent } = await import("./document-upload.server");
-    return publicConsent(data.token);
+    return publicConsent(data.token, { keepInPool: data.keepInPool === true });
   });
 
 const Month = z.string().regex(/^\d{4}-\d{2}$/);
