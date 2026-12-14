@@ -305,7 +305,7 @@ export const orgMembers = pgTable(
     status: text("status").notNull().default("invited"),
     isOwner: boolean("is_owner").notNull().default(false),
     invitedRole: appRoleEnum("invited_role"),
-    /** Further roles granted before sign-in, beyond invited_role (migration 0140). */
+    /** Further roles granted before sign-in, beyond invited_role (migration 0141). */
     invitedExtraRoles: appRoleEnum("invited_extra_roles")
       .array()
       .notNull()
