@@ -26,12 +26,12 @@ lifecycle cores, agent governance and the AI gateway (plan §9).
 **Timing.** Nothing in this plan is deployed until about **2 clean days after cut-over** (cut-over runsheet, "After
 cut-over"). Steps 1 and 2 can be built and tested locally before then.
 
-## 2. Day-one rules for the new developer
+## 2. Day-one rules for Dev 4
 
 These hold from the first day, with no exceptions:
 
 1. **No production access.** No cluster credentials, no production secrets, no production database and no
-   production dump. Nothing the new developer builds is deployed until about 2 days after a clean cut-over.
+   production dump. Nothing Dev 4 builds is deployed until about 2 days after a clean cut-over.
 2. **Pull requests go through the merge turns, never self-merged.** Merges follow team brief Part F: only after the
    reviewer's file records a verdict, and with CI green on the head commit.
    **The repository is public**, so commits, branch names and PR text carry **no project IDs, cluster names,
@@ -44,16 +44,16 @@ reviews their own work.
 
 ## 3. Who owns what
 
-The split keeps the new developer on Python code and local tooling, and keeps Dev 3 on everything that touches the
+The split keeps Dev 4 on Python code and local tooling, and keeps Dev 3 on everything that touches the
 chart, the TypeScript callers, production data and the deploy. The product owner decided on 2026-12-14 that Claude
 agent sessions build Dev 2's and Dev 3's code pieces (D, E, F) as draft PRs; the people who own those packages
 review them, and nothing merges outside the merge turns.
 
 | #   | Workstream                                                         | Owner                                                    | Files                                                              | Can start                    |
 | --- | ------------------------------------------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------------ | ---------------------------- |
-| A   | Read-in and local setup                                            | New developer                                            | none (reading only)                                                | now                          |
-| B   | Service readiness: close the known gaps in the three services      | New developer                                            | `services/parser`, `services/matching-ml`, `services/analytics-ml` | now                          |
-| C   | Parity harness: replay captured requests, report diff rates        | New developer                                            | new files under `scripts/parity/` (proposed path)                  | now, on synthetic data       |
+| A   | Read-in and local setup                                            | Dev 4                                                    | none (reading only)                                                | now                          |
+| B   | Service readiness: close the known gaps in the three services      | Dev 4                                                    | `services/parser`, `services/matching-ml`, `services/analytics-ml` | now                          |
+| C   | Parity harness: replay captured requests, report diff rates        | Dev 4                                                    | new files under `scripts/parity/` (proposed path)                  | now, on synthetic data       |
 | D   | Helm chart: three services with the `off` / `shadow` / `on` switch | Claude, in Dev 3's role: draft PR #164                   | `infra/helm/ats-agent/**`, chart render tests, two docs            | built, in review             |
 | E   | TypeScript callers: `serviceFetch` and the `on` path with fallback | Claude, in Dev 3's role: draft PR #165                   | `packages/security`, parser and matching callers and hooks         | built, in review             |
 | F   | Analytics shadow caller                                            | Claude, in Dev 2's role: draft PR #166 (stacked on #165) | analytics call sites, contract, `services/analytics-ml`            | built, in review             |
@@ -64,22 +64,22 @@ review them, and nothing merges outside the merge turns.
 
 **Where the two could overlap, and the rule for each:**
 
-- **The parity harness (C) vs the production-copy run (G).** The new developer writes and tests the harness on
-  synthetic and fixture data only. Dev 3 runs that same harness on the production copy. The new developer never
-  holds production data (rule 1), and Dev 3 doesn't edit the harness; changes go back to the new developer as a
+- **The parity harness (C) vs the production-copy run (G).** Dev 4 writes and tests the harness on
+  synthetic and fixture data only. Dev 3 runs that same harness on the production copy. Dev 4 never
+  holds production data (rule 1), and Dev 3 doesn't edit the harness; changes go back to Dev 4 as a
   request.
 - **The analytics caller (F) vs Dev 2's code.** PR #166 touches only the three call sites and their tests, the
   contract and `services/analytics-ml`. There is no `packages/analytics` yet: the computations live in
   `@ats/matching` and `apps/web`, so Dev 2 reviews it as their owner.
-- **Chart (D) vs service code (B).** The new developer never edits `infra/helm/**`. If a service needs a new env
-  var, port or probe, the new developer asks for it in their PR description and the chart owner adds it.
+- **Chart (D) vs service code (B).** Dev 4 never edits `infra/helm/**`. If a service needs a new env
+  var, port or probe, Dev 4 asks for it in their PR description and the chart owner adds it.
 - **Callers (E) vs service contracts (B).** A contract change starts in the zod schema and is regenerated
   (`bun tools/contracts/generate.mjs`). Whoever changes a contract tells the other owner in the PR, and both sides'
   contract tests must pass in that PR.
 
 ## 4. The work, step by step
 
-### A. Read-in and local setup (new developer, now)
+### A. Read-in and local setup (Dev 4, now)
 
 1. Read the documents in the "Read with" line above, in that order.
 2. Get a clean local setup with its **own** `bun install` (a shared `node_modules` symlink loads the wrong
@@ -90,7 +90,7 @@ review them, and nothing merges outside the merge turns.
 5. Run `bun test scripts/parser-shadow.test.ts scripts/matching-shadow.test.ts`.
 6. Note anything that doesn't reproduce in a handoff note (template E2), not in a fix.
 
-### B. Service readiness (new developer)
+### B. Service readiness (Dev 4)
 
 1. **Parser:** the parity gap vs pdf.js noted in `services/parser/app/extraction.py` and the README
    (`painted_background` is judged per page, where pdf.js judges it at each text operation). Either close it, or add
@@ -102,7 +102,7 @@ review them, and nothing merges outside the merge turns.
 4. **Docs:** `services/matching-ml/README.md` still carries the template's text; rewrite it for the service.
 5. No service gains database access, AI provider keys, disk writes or network egress (plan §9 rules 1, 4, 7).
 
-### C. Parity harness (new developer)
+### C. Parity harness (Dev 4)
 
 One script per service, or one script with a `--service` flag, that:
 
@@ -113,7 +113,7 @@ One script per service, or one script with a `--service` flag, that:
   person, or a hash of any of them (plan rule 7; the shadow callers follow the same rule);
 - exits non-zero when a service misses its pass mark (§5).
 
-The new developer proves it on the synthetic parser corpus and on fixture data for the other two.
+Dev 4 proves it on the synthetic parser corpus and on fixture data for the other two.
 
 ### D. Helm chart (Claude in Dev 3's role, draft PR #164)
 
@@ -278,7 +278,7 @@ points or more fails the service, whatever the rate.
 
 ## 7. Order
 
-1. **Now, before cut-over:** A, then B and C (new developer). D, E and F are built as draft PRs #164 to #166 and wait for review. Everything stays local or in PRs; nothing is deployed.
+1. **Now, before cut-over:** A, then B and C (Dev 4). D, E and F are built as draft PRs #164 to #166 and wait for review. Everything stays local or in PRs; nothing is deployed.
 2. **Right after cut-over:** the product owner takes a new, complete production dump (G.2).
 3. **About 1 to 2 days after cut-over:** G, the parity run on the production copy (Dev 3), using the harness from C.
 4. **Then, per service:** H, the Gate 9 review and the go-ahead for `shadow`.
@@ -311,7 +311,7 @@ points or more fails the service, whatever the rate.
 8. **The app calls the services through safeFetch's rules**, via `serviceFetch` (E.2), not a raw `fetch`.
 9. **Plan §9 is updated to match this plan** in the same PR as this document.
 
-**Still open:**
+10. **The new developer is Dev 4.** The team brief lists Dev 4 with `services/parser`, `services/matching-ml`,
+    `services/analytics-ml` and `scripts/parity/` for Phase 9c (A, B, C).
 
-1. **The new developer's team label.** The team brief names Dev 1 to Dev 3 only. Add the new developer and their
-   ownership (`services/*` and `scripts/parity/`) to the brief's team section?
+Nothing is still open.
