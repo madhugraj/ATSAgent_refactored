@@ -46,6 +46,9 @@ image:
 migrate:
   enabled: true
   tagSuffix: -migrate
+  # Secret key holding the DB owner URL; overrides DATABASE_URL in the migrate
+  # Job when present (see templates/migrate-job.yaml). "" disables.
+  ownerUrlKey: DATABASE_URL_SYSTEM
   resources:
     requests: { cpu: 250m, memory: 512Mi }
 
