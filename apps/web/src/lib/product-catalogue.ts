@@ -189,6 +189,22 @@ export const CATALOGUE_MODULES: CatalogueModule[] = [
         "Recruiter overrides",
         "Any recommendation can be overridden with a reason; the original score and the override are both retained for audit.",
       ),
+      c(
+        "Search by meaning",
+        "CVs are read once into the skills, methods and domains their work shows and linked to the organisation's glossary, so search and matching find the same concept in other words.",
+      ),
+      c(
+        "Organisation glossary",
+        "Abbreviations, synonyms and other-language terms, seeded from platform starter packs and learned from the organisation's own CVs and JDs; the HR head or CBO approves, blocks or adds labels.",
+      ),
+      c(
+        "Competencies from the CV's work",
+        "The AI names the competencies a CV's work shows without naming them, each citing the claims behind it, and matching counts them as evidence.",
+      ),
+      c(
+        "Required language levels",
+        "A JD can ask for a spoken language at a CEFR level; the level each CV states is read in any language and checked by rule.",
+      ),
     ],
     defaultTier: "Included",
   },
@@ -296,6 +312,10 @@ export const CATALOGUE_MODULES: CatalogueModule[] = [
         "Incoming applications are filed against the right role, parsed into a structured profile and scored without anyone opening the mailbox.",
       ),
       c(
+        "Microsoft 365 careers mailbox",
+        "A careers mailbox on Microsoft 365 that cannot be forwarded is connected by signing in as it; new mail is read every few minutes without changing the mailbox.",
+      ),
+      c(
         "Bulk upload with structured parsing",
         "PDF and DOCX CVs are parsed into employment history, skills, education and contact details.",
       ),
@@ -349,6 +369,10 @@ export const CATALOGUE_MODULES: CatalogueModule[] = [
         "Candidate e-mails",
         "Acknowledgement, stage updates, interview invitations and offers, each switchable per organisation.",
       ),
+      c(
+        "Candidate e-mail limits",
+        "A per-candidate cap and a per-round scheduling budget stop excess automated mail, and each role's thread gets a daily report of what was sent and blocked.",
+      ),
     ],
     defaultTier: "Growth",
   },
@@ -380,6 +404,10 @@ export const CATALOGUE_MODULES: CatalogueModule[] = [
         "Employment history, skills, education, compensation, contact completeness and pipeline status in one place.",
       ),
       c("Bulk actions and export", "Act on many candidates at once and export to CSV."),
+      c(
+        "One live pipeline per candidate",
+        "Agents never add someone who is interviewing or holding an offer in another open role; closing a role keeps its open candidates for later and cancels their waiting calls.",
+      ),
     ],
     defaultTier: "Included",
   },
@@ -461,6 +489,10 @@ export const CATALOGUE_MODULES: CatalogueModule[] = [
         "Reasoned decisions",
         "Reschedule and cancel need a reason; select, hold and reject decisions carry reasons specific to the destination.",
       ),
+      c(
+        "Rounds and decisions from the chat",
+        "In the hiring desk chat, ask when a round is, check a panellist's availability, move, cancel or mark a round as not held, and select, hold, reject or add a round for a candidate.",
+      ),
     ],
     defaultTier: "Included",
   },
@@ -486,6 +518,14 @@ export const CATALOGUE_MODULES: CatalogueModule[] = [
       c(
         "Pre-onboarding gate",
         "Documents are collected, extracted by an agent and validated by HR before the offer can be released.",
+      ),
+      c(
+        "Candidate document upload link",
+        "A private, expiring link where the candidate gives consent, enters work history and pay, uploads documents and signs a declaration, with no login.",
+      ),
+      c(
+        "Candidate pay answer and negotiation call",
+        "From a private link the candidate accepts the proposed figure, proposes another or asks for a call; an optional AI call can offer at most one improved figure at or under the approved ceiling, and a person confirms any agreement.",
       ),
       c(
         "Complete outcome states",
@@ -584,7 +624,7 @@ export const CATALOGUE_MODULES: CatalogueModule[] = [
     capabilities: [
       c(
         "Chat-first hiring desk",
-        "One thread per hiring need, showing every step the agents take and every decision waiting for a person.",
+        "One thread per hiring need, showing every step the agents take and every decision waiting for a person; messages about each candidate are grouped under their name, and the thread can be narrowed to one candidate.",
       ),
       c(
         "Specialist agents across the lifecycle",
@@ -828,6 +868,10 @@ export const CATALOGUE_MODULES: CatalogueModule[] = [
         "Works without AI",
         "Deterministic analysis keeps running when the organisation's AI provider is unavailable.",
       ),
+      c(
+        "Organisation picker",
+        "The product owner can open any one organisation's Talent Brain or an all-organisations view.",
+      ),
     ],
     defaultTier: "Enterprise",
   },
@@ -881,6 +925,10 @@ export const CATALOGUE_MODULES: CatalogueModule[] = [
       c(
         "Hiring cost and Return on Individual",
         "What hiring cost and the capability it returned against the organisation's goals.",
+      ),
+      c(
+        "AI hiring cost",
+        "AI spend for the last 3, 6 or 12 months: cost per hire, by month, by role, by hiring stage and on candidates not hired.",
       ),
       c("Exports", "CSV export throughout; PDF and Excel reports by period on the agent pages."),
     ],
@@ -1034,6 +1082,14 @@ export const CATALOGUE_MODULES: CatalogueModule[] = [
       c(
         "Audit trails",
         "Stage changes, ownership, verification and every privileged action are logged with who and when.",
+      ),
+      c(
+        "DPDP Act support",
+        "Controls that support obligations under India's Digital Personal Data Protection Act, 2023: recorded consent, encryption at rest, isolation, audit logging and erasure with the candidate.",
+      ),
+      c(
+        "Consent-gated training data",
+        "AI work is kept for model training only after an owner agrees, with pseudonymised exports and a retention period the owner sets.",
       ),
       c(
         "Rate-limited public surface",
