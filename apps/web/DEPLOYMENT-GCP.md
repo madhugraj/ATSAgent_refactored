@@ -166,6 +166,42 @@ do all of this, using IAM-only invocation and Direct VPC egress into a network
 with no NAT. On GKE, use a NetworkPolicy that denies all egress for the parser
 pods and allows ingress only from the app pods.
 
+### Python services: parser-py, matching-ml, analytics-ml (Helm chart)
+
+The Helm chart (`infra/helm/ats-agent`) can run the three Phase 9 Python
+services next to the app. Each has one switch in `pythonServices.<key>.mode`
+(`parser`, `matchingMl`, `analyticsMl`). Quote the value: YAML reads a bare
+`off`/`on` as a boolean.
+
+| Mode     | Rendered                                     | App env                                               |
+| -------- | -------------------------------------------- | ----------------------------------------------------- |
+| `off`    | nothing                                      | nothing: the app's shadow call stays a no-op          |
+| `shadow` | Deployment, ClusterIP Service, NetworkPolicy | `<PREFIX>_SHADOW_URL`, `<PREFIX>_SERVICE_MODE=shadow` |
+| `on`     | the same objects                             | the same, with `<PREFIX>_SERVICE_MODE=on`             |
+
+`<PREFIX>` is `PARSER`, `MATCHING` or `ANALYTICS`; the URL is
+`http://<fullname>-<name>.<release namespace>.svc:8080`. All three are `off` in
+`values.yaml` and `values-prod.yaml`; a service moves to `shadow`, then `on`,
+only after its review (docs/refactor/phase9c-switchover-plan.md §H–§J). Going
+back is a values-only upgrade to `shadow` or `off`; the TypeScript path stays.
+
+- **Names.** `<fullname>-parser-py`, `<fullname>-matching-ml`,
+  `<fullname>-analytics-ml`. `<fullname>-parser` remains the TypeScript parser
+  worker above.
+- **Secrets, created before the service leaves `off`.** One secret per service
+  with key `SERVICE_TOKENS` (that service's row of `service_tokens`, never
+  shared). The name is `pythonServices.<key>.existingSecret`, or
+  `<fullname>-<name>` when empty. The chart only references it.
+- **Images.** By default `<image.repository>-<service>` (`-parser`,
+  `-matching-ml`, `-analytics-ml`) at the app's tag; set
+  `pythonServices.<key>.image.digest` to pin by digest. The deploy script does
+  not build these images yet.
+- The pods have no database URL, AI key or service-account token, and are never
+  routed on the gateway.
+
+The chart's HTTPRoute also refuses `/api/internal/*` at the gateway in every
+mode (a rule with no backend: the gateway answers 500 itself).
+
 ### Supply chain
 
 Base images are pinned by digest and GitHub Actions by commit SHA. Dependabot

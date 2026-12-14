@@ -666,3 +666,10 @@ released letter prints that photo and the ID masked to its last four characters
 - A workflow run's thread (`hiring_conversations.kind = 'workflow'`) is readable by its starter, the organisation owner, and holders of the roles that see the workflow's runs (HR head, CBO, department head, hiring manager, recruiter); every read stays org-scoped through `loadConversation`.
 - The thread is read-only: `accessible()` refuses `kind = 'workflow'` for every desk action (message, JD attach, role choice, screening, pool, close, delete, retry, research and the rest) and only the conversation view reads it; `startForThread` also returns without starting. Decisions on the run's request cards go through `decideAgentTask` as everywhere. The workflow engine alone starts its agents, as the run's human principal.
 - One thread per run: a partial unique index on `workflow_run_id`; concurrent advances reuse it.
+
+## Python services in the Helm chart (Phase 9c)
+
+- `parser-py`, `matching-ml` and `analytics-ml` each have a mode in the chart (`off`, `shadow`, `on`); all are `off` by default and in production values. `off` renders nothing and gives the app no URL, so no request leaves the app for that service.
+- Isolation, per service: a ClusterIP Service only (no gateway route); a NetworkPolicy allowing ingress only from the app pods on 8080 and **denying all egress**; `automountServiceAccountToken: false`; non-root, no privilege escalation, all capabilities dropped, read-only root filesystem; no database URL and no AI provider key.
+- Credentials: each service reads `SERVICE_TOKENS` from its own pre-created secret (its row of `service_tokens`); no token is shared between services or with the parser worker's `PARSER_TOKEN`. The chart never creates these secrets.
+- `/api/internal/*` is refused at the public gateway (9a review B1): the chart's HTTPRoute has a rule for that prefix with no backend, so the gateway answers 500 and the app never sees the request. The route's own refusal of requests carrying `X-Forwarded-For` stays as the second check.

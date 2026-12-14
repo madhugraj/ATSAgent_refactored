@@ -1,0 +1,130 @@
+{{- /*
+Phase 9 Python services: parser-py, matching-ml, analytics-ml
+(docs/refactor/phase9c-switchover-plan.md §D). Each has pythonServices.<key>.mode:
+  off    → nothing renders and the app gets no URL (its shadow call is a no-op)
+  shadow → Deployment + ClusterIP Service + NetworkPolicy; the app gets
+           <PREFIX>_SHADOW_URL and <PREFIX>_SERVICE_MODE=shadow
+  on     → the same objects; <PREFIX>_SERVICE_MODE=on
+Hardening as the TypeScript parser sandbox: reachable only from the app pods,
+egress denied, no service-account token, non-root, read-only root filesystem,
+no database, no AI keys. Each reads its own SERVICE_TOKENS from its own
+pre-created secret; the chart never creates it. Never on the gateway.
+*/ -}}
+{{- $root := . -}}
+{{- $port := .Values.pythonServices.port | default 8080 -}}
+{{- $table := include "atsagent.pythonServices" . | fromYaml -}}
+{{- range $key, $def := $table }}
+{{- $cfg := index ($root.Values.pythonServices | default dict) $key | default dict -}}
+{{- $mode := include "atsagent.pyMode" (dict "key" $key "cfg" $cfg) -}}
+{{- if ne $mode "off" }}
+{{- $name := include "atsagent.pyName" (dict "root" $root "def" $def) }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "atsagent.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $def.name }}
+spec:
+  replicas: {{ $cfg.replicas | default 1 }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "atsagent.name" $root }}
+      app.kubernetes.io/instance: {{ $root.Release.Name }}
+      app.kubernetes.io/component: {{ $def.name }}
+  template:
+    metadata:
+      labels:
+        {{- include "atsagent.labels" $root | nindent 8 }}
+        app.kubernetes.io/component: {{ $def.name }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001 # the image's `service` user (services/*/Dockerfile)
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: {{ $def.name }}
+          image: {{ include "atsagent.pyImage" (dict "root" $root "key" $key "def" $def "cfg" $cfg) | quote }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          ports:
+            - { containerPort: {{ $port }}, name: http }
+          env:
+            - { name: PORT, value: {{ $port | quote }} }
+            - { name: SERVICE_NAME, value: {{ $def.service | quote }} }
+            # Bytecode is compiled at build time; the root filesystem is read-only.
+            - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
+            # This service's own token list (its row of service_tokens), never
+            # shared with another service or with the parser worker's PARSER_TOKEN.
+            - name: SERVICE_TOKENS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $cfg.existingSecret | default $name }}
+                  key: SERVICE_TOKENS
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            {{- required (printf "pythonServices.%s.resources is required" $key) $cfg.resources | toYaml | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "atsagent.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $def.name }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: {{ include "atsagent.name" $root }}
+    app.kubernetes.io/instance: {{ $root.Release.Name }}
+    app.kubernetes.io/component: {{ $def.name }}
+  ports:
+    - { name: http, port: {{ $port }}, targetPort: http, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-isolation
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "atsagent.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $def.name }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "atsagent.name" $root }}
+      app.kubernetes.io/instance: {{ $root.Release.Name }}
+      app.kubernetes.io/component: {{ $def.name }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ include "atsagent.name" $root }}
+              app.kubernetes.io/instance: {{ $root.Release.Name }}
+              app.kubernetes.io/component: app
+      ports:
+        - { port: {{ $port }}, protocol: TCP }
+  egress: [] # deny all: no database, no AI provider, no network
+{{- end }}
+{{- end }}

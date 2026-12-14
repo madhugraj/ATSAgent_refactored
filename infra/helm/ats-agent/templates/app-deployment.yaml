@@ -44,6 +44,11 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.parser.existingSecret }}
                   key: PARSER_TOKEN
+            {{- /* Phase 9 Python services in shadow or on (templates/python-services.yaml);
+            nothing here for a service that is off. */}}
+            {{- with include "atsagent.pythonServicesAppEnv" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- range $k, $v := .Values.env.plain }}
             {{- if hasPrefix "AI_STUB" ($k | upper) }}
             {{- fail (printf "env.plain.%s: the AI stub is for the local cut-over test rig only and never renders in this chart" $k) }}
