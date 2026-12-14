@@ -73,7 +73,7 @@ ATSIQ by Yavar AI is an enterprise recruiting intelligence platform. It combines
 ## Architecture
 
 - TanStack Start, React 19 and Vite
-- PostgreSQL as the system of record, accessed with Drizzle ORM
+- PostgreSQL as the system of record, accessed with Drizzle ORM; the `vector` extension (pgvector) stores the concept index's embeddings for search by meaning (`CONCEPT_INDEX`, see DEPLOYMENT-GCP.md)
 - First-party password authentication with a shared password policy, database-backed HttpOnly cookie sessions
 - S3-compatible private object storage for CVs and screening recordings
 - Organisation-supplied AI provider credentials encrypted at rest; Gemini is reached through Vertex AI (the organisation's stored Google Cloud service account, else the platform's account for organisations a platform super user switched on) before any API key; there is no shared AI-key fallback except that platform Vertex route and the third AI try, and vendor/model names are never exposed outside the organisation's own integrations settings
@@ -110,7 +110,7 @@ See also `SECURITY.md` and `VERIFICATION_REPORT.md` for operating, security and 
 
 ## Local development
 
-Use Bun and a PostgreSQL database.
+Use Bun and a PostgreSQL database with the `vector` extension (pgvector) available: migration 0121 runs `create extension if not exists vector`, so the migrating role must be allowed to create it (or an admin creates it first).
 
 ```sh
 bun install
