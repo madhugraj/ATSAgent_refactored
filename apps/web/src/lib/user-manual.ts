@@ -538,6 +538,20 @@ const SECTIONS: ManualSection[] = [
       "Sign out on a shared device. Administrators can pause a membership immediately from Users & roles without deleting its audit history.",
     ],
   },
+  {
+    id: "security-privacy",
+    title: "25. Security, privacy and where your data is kept",
+    summary: "How your organisation's data is separated from others, encrypted, logged and erased.",
+    steps: [
+      "Your organisation's data is visible only to its own members. Every request is checked against your organisation and role, and every database query is limited to your organisation's rows. A second, database-level check that refuses any row from another organisation is being switched on during the December 2026 platform upgrade.",
+      "Links sent to candidates and panelists (offers, interview times, uploads, scorecards, assessments) open only that one record of your organisation, expire, and are refused once used or withdrawn.",
+      "Files (CVs, documents, call recordings) are kept in private storage, encrypted, and opened only through short-lived links. Sensitive onboarding details (extracted document text, declarations, pay, experience and education) are encrypted in the database. Integration keys, mail and AI credentials are encrypted and never shown back in full.",
+      "Everything you see in the browser travels over HTTPS.",
+      "Privileged actions — role grants, credential changes, organisation operations, decisions on candidates and offers — are written to the audit log with who did it and when. HR heads, the CBO and owners can ask Aditi about the audit log.",
+      "Erasing a candidate removes their record, files and onboarding documents together.",
+      "Your organisation's acceptance of the Terms of Service, Privacy Policy and Data Processing Agreement is recorded with the signatory and version (see Registering your organisation).",
+    ],
+  },
 ];
 
 const FLOWS: Record<string, ManualFlow[]> = {
