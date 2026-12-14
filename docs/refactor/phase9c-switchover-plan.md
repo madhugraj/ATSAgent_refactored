@@ -101,6 +101,15 @@ review them, and nothing merges outside the merge turns.
    compares the three computations (selection parity, pool coverage, demand outlook) with the TypeScript output.
 4. **Docs:** `services/matching-ml/README.md` still carries the template's text; rewrite it for the service.
 5. No service gains database access, AI provider keys, disk writes or network egress (plan §9 rules 1, 4, 7).
+6. **Request identity (plan §9 rule 3):** every endpoint of all three services requires `x-org-id` and
+   `x-request-id`, returns a generic 400 when either is missing, and puts both in every log line. Today parser and
+   analytics-ml carry neither, and matching-ml only logs `orgId` when the payload happens to include it. Add the headers
+   to the contracts so the drift check covers them; the TypeScript callers (E, F) send them.
+7. **Parser timeout ends the work:** `/parse` currently returns 504 at `PARSE_LIMIT_MS` while the extraction thread
+   keeps running. Run extraction in a child process (per request or a small bounded pool), terminate it at the limit,
+   and cap concurrent parses with a 503 above the cap. Add a test with a deliberately slow document that proves the
+   work stops.
+8. **Malformed `content-length`** on `/parse` returns 400, not an unhandled 500. Add a test for it.
 
 ### C. Parity harness (Dev 4)
 
