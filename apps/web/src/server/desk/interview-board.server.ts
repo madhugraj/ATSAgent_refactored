@@ -135,6 +135,17 @@ function arrangingLines(
   return { lines, now };
 }
 
+/** Stages after the interviews, and the journey step each one sits under. */
+const MOVED_ON: Record<string, string> = {
+  offer: "Offer",
+  offer_pending: "Offer",
+  offer_released: "Pre-onboarding & joining",
+  offer_accepted: "Pre-onboarding & joining",
+  hired: "Pre-onboarding & joining",
+  joining_deferred: "Pre-onboarding & joining",
+  joined: "Pre-onboarding & joining",
+};
+
 /** One candidate's row, from what is stored (pure; unit-tested). */
 export function interviewRow(input: {
   applicationId: string;
@@ -276,23 +287,31 @@ export function interviewRow(input: {
     .filter((t) => t.status === "open")
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
   const current = steps.find((s) => s.state === "current");
+  // Same reading as the journey rail (journey-steps.ts): an approved hiring decision
+  // hands the candidate to the Offer step even before their stage moves.
+  const lastDecision = decisions.filter((d) => d.subject === "hiring_decision").at(-1);
+  const movedTo =
+    MOVED_ON[input.stage] ?? (lastDecision?.status === "approved" ? "Offer" : undefined);
   const now: InterviewBoardRow["now"] = stopped
     ? { text: `Stopped (${input.stage.replace("_", " ")})`, tone: "stopped", taskId: null }
-    : open
-      ? {
-          text: `${input.agentTitle(open.agentType)} — ${open.title} · waiting for you`,
-          tone: "decide",
-          taskId: open.id,
-        }
-      : input.activeAgent
+    : movedTo
+      ? // Past the interviews: the next step's agents and requests show under that step.
+        { text: `Interviews done — moved to ${movedTo}`, tone: "done", taskId: null }
+      : open
         ? {
-            text: `${input.agentTitle(input.activeAgent)} is working`,
-            tone: "working",
-            taskId: null,
+            text: `${input.agentTitle(open.agentType)} — ${open.title} · waiting for you`,
+            tone: "decide",
+            taskId: open.id,
           }
-        : current
-          ? { text: nowText ?? current.text, tone: "working", taskId: null }
-          : { text: "Every round is done", tone: "done", taskId: null };
+        : input.activeAgent
+          ? {
+              text: `${input.agentTitle(input.activeAgent)} is working`,
+              tone: "working",
+              taskId: null,
+            }
+          : current
+            ? { text: nowText ?? current.text, tone: "working", taskId: null }
+            : { text: "Every round is done", tone: "done", taskId: null };
   return { applicationId: input.applicationId, name: input.name, now, steps };
 }
 
