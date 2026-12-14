@@ -177,6 +177,8 @@ describe.skipIf(!HELM)("chart: Python services (phase 9c §D)", () => {
           ]),
         );
         expect(env["SERVICE_NAME"]?.value).toBe(s.service);
+        // Only the parser takes a concurrency cap, sized to its pod (1 CPU / 1Gi).
+        expect(env["PARSE_MAX_CONCURRENT"]?.value).toBe(s.key === "parser" ? "1" : undefined);
         expect(env["SERVICE_TOKENS"]?.valueFrom).toEqual({
           secretKeyRef: { name, key: "SERVICE_TOKENS" },
         });
@@ -191,6 +193,21 @@ describe.skipIf(!HELM)("chart: Python services (phase 9c §D)", () => {
       });
     }
   }
+
+  test("parser concurrency follows pythonServices.parser.maxConcurrentParses", () => {
+    const objs = render([
+      ...prod,
+      "--set",
+      "pythonServices.parser.mode=shadow",
+      "--set",
+      "pythonServices.parser.maxConcurrentParses=3",
+    ]);
+    const c = find(objs, "Deployment", "ats-agent-parser")!.spec.template.spec.containers[0];
+    const cap = (c.env as { name: string; value?: string }[]).find(
+      (e) => e.name === "PARSE_MAX_CONCURRENT",
+    );
+    expect(cap?.value).toBe("3");
+  });
 
   test("URL follows the release namespace (none hard-coded)", () => {
     const objs = render([...prod, "--set", "pythonServices.matchingMl.mode=shadow"], "other-ns");

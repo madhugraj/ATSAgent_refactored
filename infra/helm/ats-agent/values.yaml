@@ -158,6 +158,9 @@ pythonServices:
   parser:
     mode: "off"
     replicas: 2
+    # PARSE_MAX_CONCURRENT: parses at once per pod. 1 fits the 1 CPU / 1Gi
+    # limit below; raise it only together with the limits.
+    maxConcurrentParses: 1
     existingSecret: ""
     image: { repository: "", tag: "", digest: "" }
     resources:
