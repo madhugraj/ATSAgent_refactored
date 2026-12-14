@@ -45,21 +45,22 @@ reviews their own work.
 ## 3. Who owns what
 
 The split keeps the new developer on Python code and local tooling, and keeps Dev 3 on everything that touches the
-chart, the TypeScript callers, production data and the deploy. Where a cell says **proposed**, it needs the product
-owner's confirmation (§9).
+chart, the TypeScript callers, production data and the deploy. The product owner decided on 2026-12-14 that Claude
+agent sessions build Dev 2's and Dev 3's code pieces (D, E, F) as draft PRs; the people who own those packages
+review them, and nothing merges outside the merge turns.
 
-| #   | Workstream                                                         | Owner                                | Files                                                                            | Can start                    |
-| --- | ------------------------------------------------------------------ | ------------------------------------ | -------------------------------------------------------------------------------- | ---------------------------- |
-| A   | Read-in and local setup                                            | New developer                        | none (reading only)                                                              | now                          |
-| B   | Service readiness: close the known gaps in the three services      | New developer                        | `services/parser`, `services/matching-ml`, `services/analytics-ml`               | now                          |
-| C   | Parity harness: replay captured requests, report diff rates        | New developer                        | new files under `scripts/parity/` (proposed path)                                | now, on synthetic data       |
-| D   | Helm chart: three services with the `off` / `shadow` / `on` switch | Dev 3                                | `infra/helm/ats-agent/**`                                                        | now                          |
-| E   | TypeScript callers: the `on` path with a TypeScript fallback       | Dev 3 (**proposed**)                 | `apps/web/src/server/parser/shadow.ts`, `apps/web/src/server/matching/shadow.ts` | after D's values shape       |
-| F   | Analytics shadow caller (none exists yet)                          | New developer, taken over from Dev 2 | the analytics package (Dev 2's) and `apps/web`                                   | after Dev 2's handover note  |
-| G   | Parity run on a production copy                                    | Dev 3, with the product owner        | local only, nothing committed but counts                                         | after cut-over               |
-| H   | Gate 9 review and the switch decision, per service                 | reviewer + product owner             | `reviews/phase-9c-<service>-review.md`                                           | after G                      |
-| I   | The one deploy, every approved service in `shadow`                 | Dev 3, with the product owner        | none (runs `deploy-helm.sh`)                                                     | ~2 clean days after cut-over |
-| J   | Turning each service `on` after its production shadow period       | Dev 3, with reviewer + product owner | `values-prod.yaml` override only                                                 | per service, after I         |
+| #   | Workstream                                                         | Owner                                                    | Files                                                              | Can start                    |
+| --- | ------------------------------------------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------------ | ---------------------------- |
+| A   | Read-in and local setup                                            | New developer                                            | none (reading only)                                                | now                          |
+| B   | Service readiness: close the known gaps in the three services      | New developer                                            | `services/parser`, `services/matching-ml`, `services/analytics-ml` | now                          |
+| C   | Parity harness: replay captured requests, report diff rates        | New developer                                            | new files under `scripts/parity/` (proposed path)                  | now, on synthetic data       |
+| D   | Helm chart: three services with the `off` / `shadow` / `on` switch | Claude, in Dev 3's role: draft PR #164                   | `infra/helm/ats-agent/**`, chart render tests, two docs            | built, in review             |
+| E   | TypeScript callers: `serviceFetch` and the `on` path with fallback | Claude, in Dev 3's role: draft PR #165                   | `packages/security`, parser and matching callers and hooks         | built, in review             |
+| F   | Analytics shadow caller                                            | Claude, in Dev 2's role: draft PR #166 (stacked on #165) | analytics call sites, contract, `services/analytics-ml`            | built, in review             |
+| G   | Parity run on a production copy                                    | Dev 3, with the product owner                            | local only, nothing committed but counts                           | after cut-over               |
+| H   | Gate 9 review and the switch decision, per service                 | reviewer + product owner                                 | `reviews/phase-9c-<service>-review.md`                             | after G                      |
+| I   | The one deploy, every approved service in `shadow`                 | Dev 3, with the product owner                            | none (runs `deploy-helm.sh`)                                       | ~2 clean days after cut-over |
+| J   | Turning each service `on` after its production shadow period       | Dev 3, with reviewer + product owner                     | `values-prod.yaml` override only                                   | per service, after I         |
 
 **Where the two could overlap, and the rule for each:**
 
@@ -67,12 +68,11 @@ owner's confirmation (§9).
   synthetic and fixture data only. Dev 3 runs that same harness on the production copy. The new developer never
   holds production data (rule 1), and Dev 3 doesn't edit the harness; changes go back to the new developer as a
   request.
-- **The analytics caller (F) vs Dev 2's package.** The product owner moved this piece from Dev 2 to the new
-  developer (2026-12-14). Dev 2 writes a short handover note (where the three computations live and which tests
-  cover them) and reviews the PR as the package owner. The new developer touches only the caller and its tests in
-  that package; anything else there stays Dev 2's.
+- **The analytics caller (F) vs Dev 2's code.** PR #166 touches only the three call sites and their tests, the
+  contract and `services/analytics-ml`. There is no `packages/analytics` yet: the computations live in
+  `@ats/matching` and `apps/web`, so Dev 2 reviews it as their owner.
 - **Chart (D) vs service code (B).** The new developer never edits `infra/helm/**`. If a service needs a new env
-  var, port or probe, the new developer asks for it in their PR description and Dev 3 adds it.
+  var, port or probe, the new developer asks for it in their PR description and the chart owner adds it.
 - **Callers (E) vs service contracts (B).** A contract change starts in the zod schema and is regenerated
   (`bun tools/contracts/generate.mjs`). Whoever changes a contract tells the other owner in the PR, and both sides'
   contract tests must pass in that PR.
@@ -115,7 +115,7 @@ One script per service, or one script with a `--service` flag, that:
 
 The new developer proves it on the synthetic parser corpus and on fixture data for the other two.
 
-### D. Helm chart (Dev 3)
+### D. Helm chart (Claude in Dev 3's role, draft PR #164)
 
 One values block per service, all three defaulting to **`off`**:
 
@@ -148,29 +148,34 @@ Requirements:
 7. **Tests and CI.** `helm template` renders for each mode with `values.yaml` and `values-prod.yaml`; `off` renders
    no object for the service; `on` and `shadow` render the NetworkPolicy with empty egress. Add these to the Helm
    checks from Phase 8 PR E.
-8. **Old manifests.** `apps/web/infra/gke/35-parser-shadow.yaml` and the matching step in
-   `.github/workflows/deploy-gke.yml` target the legacy deploy path. Retire them once the chart carries the parser
-   service (§9, open question 5).
+8. **Old manifests stay.** `apps/web/infra/gke/35-parser-shadow.yaml` and the matching step in
+   `.github/workflows/deploy-gke.yml` target the legacy deploy path. The product owner decided on 2026-12-14 to
+   leave them as they are.
 9. Gate 9's doc rule: `apps/web/SECURITY.md` and `apps/web/DEPLOYMENT-GCP.md` are updated **in the same PR**.
 
-### E. TypeScript callers: the `on` path (Dev 3, proposed)
+### E. TypeScript callers: the `on` path (Claude in Dev 3's role, draft PR #165)
 
-1. Read the mode from deployment config, next to the existing `PARSER_SHADOW_URL` / `MATCHING_SHADOW_URL`.
-2. In `on`: serve the Python result, keep computing the TypeScript result, and **fall back to TypeScript** on an
+1. Read the mode from deployment config: `<SERVICE>_SHADOW_URL` plus `<SERVICE>_SERVICE_MODE` (`shadow` or `on`), set
+   by the chart. No URL means off.
+2. **Calls go through safeFetch's rules** (decided 2026-12-14). safeFetch refuses private addresses, and the
+   services live on the private cluster network, so PR #165 adds `serviceFetch` beside it in `packages/security`:
+   every safeFetch guard stays, and private addresses are allowed only for the exact origins configured in the
+   three `*_SHADOW_URL` variables, never for anything from a request. `packages/security` is Dev 1's package, so
+   Dev 1 and the reviewer approve that part.
+3. In `on`: serve the Python result, keep computing the TypeScript result, and **fall back to TypeScript** on an
    error, a timeout or a contract validation failure. Log the diff exactly as shadow mode does (numbers only).
-3. The TypeScript path stays for **one release after the switch** (plan §9). Removing it is a separate PR after
+4. The TypeScript path stays for **one release after the switch** (plan §9). Removing it is a separate PR after
    that release.
-4. For matching: Python returns **scores only**. Gates, shortlists and stage decisions stay in TypeScript
+5. For matching: Python returns **scores only**. Gates, shortlists and stage decisions stay in TypeScript
    (plan §9, services table).
-5. Tests: `off` = no call; `shadow` = TypeScript served; `on` = Python served; `on` with the service down =
+6. Tests: `off` = no call; `shadow` = TypeScript served; `on` = Python served; `on` with the service down =
    TypeScript served, and the fallback is logged.
 
-### F. Analytics shadow caller (new developer, taken over from Dev 2)
+### F. Analytics shadow caller (Claude in Dev 2's role, draft PR #166)
 
-`analytics-ml` has a service and fixtures (#68) but no caller in the app; its PR said the hooks would follow after
-review. It can't enter shadow until a caller exists. The caller sits in the analytics package, which is Dev 2's
-(team brief, Dev 2 owns Phase 7 `analytics`). The product owner moved this piece to the new developer on
-2026-12-14, with Dev 2's handover and review (§3).
+`analytics-ml` had a service and fixtures (#68) but no caller in the app; its PR said the hooks would follow after
+review. PR #166 adds the callers. The three computations sit in code Dev 2 owns (`@ats/matching` and `apps/web`;
+there is no separate analytics package yet), so Dev 2 reviews it.
 
 1. One shadow call per computation (selection parity, pool coverage, demand outlook), after the TypeScript result,
    built the same way as the parser and matching callers: off without a URL, never blocks, never throws, its own
@@ -201,7 +206,8 @@ the 9b review would have.
 
 ### I. The one deploy (Dev 3, with the product owner)
 
-1. About 2 clean days after cut-over, in working hours.
+1. About 2 clean days after cut-over, in working hours, and **only after the database role switch that follows
+   cut-over is done** (decided 2026-12-14), so only one production change is in flight at a time.
 2. Through `scripts/deploy-helm.sh`: guards, build (now including the service images), boot proofs, `helm diff`,
    operator confirmation, `helm upgrade --atomic`. No database migration is expected; if one is, the migrate Job
    stays manual (Phase 8 decision 4).
@@ -272,18 +278,19 @@ points or more fails the service, whatever the rate.
 
 ## 7. Order
 
-1. **Now, before cut-over:** A, then B, C and F (new developer; F after Dev 2's handover). D, then E (Dev 3). Everything stays local or in PRs; nothing is deployed.
+1. **Now, before cut-over:** A, then B and C (new developer). D, E and F are built as draft PRs #164 to #166 and wait for review. Everything stays local or in PRs; nothing is deployed.
 2. **Right after cut-over:** the product owner takes a new, complete production dump (G.2).
 3. **About 1 to 2 days after cut-over:** G, the parity run on the production copy (Dev 3), using the harness from C.
 4. **Then, per service:** H, the Gate 9 review and the go-ahead for `shadow`.
-5. **About 2 clean days after cut-over:** I, the one deploy, with every approved service in `shadow`.
+5. **About 2 clean days after cut-over, and after the database role switch:** I, the one deploy, with every
+   approved service in `shadow`.
 6. **After a week in `shadow` per service:** J, that service goes `on`.
 
 ## 8. What this plan does NOT do
 
 - No change to production, `values-prod.yaml`, secrets or the database before the deploy in I.
 - No `voice` service.
-- No change to who owns the TypeScript packages, apart from the analytics caller moved to the new developer (F).
+- No change to who owns the TypeScript packages; the owners review the PRs that touch them.
 - No auto-migration and no deploy from CI.
 
 ## 9. Decisions and open questions
@@ -291,26 +298,20 @@ points or more fails the service, whatever the rate.
 **Decided by the product owner, 2026-12-14:**
 
 1. **The one deploy runs `shadow` first.** Each approved service goes to `shadow`; `on` follows per service (J).
-2. **The analytics caller moves from Dev 2 to the new developer** (F), with Dev 2's handover and review.
+2. **The analytics caller moves from Dev 2** (F). Built by Claude in Dev 2's role (decision 5); Dev 2 reviews.
 3. **The matching tolerance follows the usual standard.** The concrete numbers in §5a are a proposal for the
    reviewer to confirm in H.
 4. **Each service runs one week in `shadow` in production before it can go `on`** (J), so the shadow
    period covers a full weekly cycle, weekends and scheduled jobs included.
 
-**Still open (need an answer before the step named):**
+5. **Claude agent sessions build Dev 2's and Dev 3's code pieces** (D, E, F) as draft PRs, reviewed by the package
+   owners and merged only in the merge turns.
+6. **The one deploy waits for the database role switch** after cut-over (I.1).
+7. **The legacy parser-shadow manifest and deploy step stay as they are** (D.8).
+8. **The app calls the services through safeFetch's rules**, via `serviceFetch` (E.2), not a raw `fetch`.
+9. **Plan §9 is updated to match this plan** in the same PR as this document.
 
-1. **Confirm the split in E.** This plan proposes that Dev 3 keeps the TypeScript callers, because Dev 3 wrote the
-   shadow hooks. If the new developer should take them, Dev 3 hands over in a note, and the overlap rule changes.
-2. **Ordering with the RLS role switch.** The cut-over runsheet also schedules the app's database role switch after
-   cut-over, with at least a day of shadow detection first. Should the service deploy wait until that switch is
-   done, so only one production change is in flight at a time?
-3. **Plan §9 text is out of date.** It still says 9c happens "before Phase 10" and that each service runs on Cloud
-   Run. The staffing table, the cut-over test plan and this plan say after cut-over, in the Helm chart. Who updates
-   plan §9 to match?
-4. **Raw `fetch` in the shadow callers.** Plan rule 2 says calls go through `safeFetch`; the callers use a raw
-   `fetch` with a documented reason (the URL is deployment config, never user input). The reviewer should confirm
-   this deviation in H.
-5. **Retire the legacy parser-shadow manifest and deploy step (D.8)**, or keep them until the legacy namespace is
-   retired?
-6. **The new developer's team label.** The team brief names Dev 1 to Dev 3 only. Add the new developer and their
-   ownership (`services/*`, `scripts/parity/` and the analytics caller) to the brief's team section?
+**Still open:**
+
+1. **The new developer's team label.** The team brief names Dev 1 to Dev 3 only. Add the new developer and their
+   ownership (`services/*` and `scripts/parity/`) to the brief's team section?
