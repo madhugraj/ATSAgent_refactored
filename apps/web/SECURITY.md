@@ -161,7 +161,7 @@ We credit reporters in release notes on request.
   private address refuses the host); when one is unreachable, the next vetted address is dialled,
   only after a connect-phase failure (nothing sent, so nothing is replayed), with a 4 s connect
   timeout per address inside the request's overall timeout.
-- Step-up re-authentication: releasing an offer and rejecting candidates in bulk (directly, or by
+- Step-up re-authentication: revoking an offer, releasing an offer and rejecting candidates in bulk (directly, or by
   approving an agent's offer release or rejection batch) need the password re-entered in that
   session within 10 minutes; audited `auth.step_up` / `auth.step_up_failed`, locked after five
   wrong passwords in 15 minutes.

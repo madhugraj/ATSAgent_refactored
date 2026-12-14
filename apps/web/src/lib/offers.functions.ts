@@ -41,7 +41,7 @@ const OFFER_TRANSITIONS: Partial<
   released: { from: ["approved"], role: "hr_head" },
   accepted: { from: ["released"] },
   declined: { from: ["released"] },
-  revoked: { from: ["released", "accepted"], role: ["hr_head", "president_cbo"] },
+  // Revoking goes through revokeOfferCore only (reason, audit, candidate notice).
 };
 
 /**
@@ -214,6 +214,7 @@ export const advanceOfferCore = createServerOnlyFn(async function advanceOfferCo
   const [current] = await db
     .select({
       status: offers.status,
+      revision: offers.revision,
       letter: offers.letter,
       approvalTrail: offers.approvalTrail,
       applicationId: offers.applicationId,
@@ -307,12 +308,16 @@ export const advanceOfferCore = createServerOnlyFn(async function advanceOfferCo
     data.status === "released"
       ? `${crypto.randomUUID()}${crypto.randomUUID()}`.replace(/-/g, "")
       : null;
+  // A revoked offer reopened for corrections is the next revision, so its
+  // release is a new email with a new link (the old link stays dead).
+  const reopened = current.status === "revoked" && data.status === "draft";
   await db
     .update(offers)
     .set({
       status: data.status,
       approvalTrail: trail as never,
       ...(responseToken ? { responseToken, respondedAt: null } : {}),
+      ...(reopened ? { revision: current.revision + 1, responseToken: null } : {}),
     })
     .where(and(eq(offers.id, data.id), eq(offers.orgId, actor.orgId)));
   // Approved: its exchange rate to the reporting currency is fixed now (Phase 4).
@@ -533,6 +538,187 @@ export const sendBackOffer = createServerFn({ method: "POST" })
       data,
     ),
   );
+
+/**
+ * Revoke a released or accepted offer (HR head or CBO, with a reason).
+ * `reissue`: the offer is being corrected — it reopens as the next revision in
+ * draft, keeps its letter for editing, and goes through approval and release
+ * again (a new email and a new private link). Otherwise it is withdrawn.
+ * Either way the candidate's current link stops working and they are told.
+ * A person's decision only: agents never revoke.
+ */
+export const revokeOfferCore = createServerOnlyFn(async function revokeOfferCore(
+  actor: { orgId: string; userId: string; memberEmail: string; via?: "agent" },
+  input: { id: string; reason: string; reissue: boolean },
+): Promise<{ ok: true; status: "draft" | "revoked"; revision: number }> {
+  if (actor.via) throw new Error("Only a person can revoke an offer.");
+  const reason = input.reason.replace(/\s+/g, " ").trim().slice(0, 1000);
+  if (reason.length < 3) throw new Error("Say why the offer is revoked.");
+  const [o] = await db
+    .select({
+      status: offers.status,
+      revision: offers.revision,
+      approvalTrail: offers.approvalTrail,
+      applicationId: offers.applicationId,
+    })
+    .from(offers)
+    .where(and(eq(offers.id, input.id), eq(offers.orgId, actor.orgId)))
+    .limit(1);
+  if (!o) throw new Error("Offer not found");
+  if (o.status !== "released" && o.status !== "accepted")
+    throw new Error(`Only a released or accepted offer can be revoked; this one is ${o.status}.`);
+  await assertRole(actor.userId, actor.orgId, ["hr_head", "president_cbo"]);
+
+  const at = new Date().toISOString();
+  const revision = input.reissue ? o.revision + 1 : o.revision;
+  const status = input.reissue ? ("draft" as const) : ("revoked" as const);
+  const trail = [
+    ...(Array.isArray(o.approvalTrail) ? (o.approvalTrail as unknown[]) : []),
+    {
+      from: o.status,
+      to: "revoked",
+      actor: actor.memberEmail,
+      decision: "revoked",
+      comment: reason,
+      at,
+    },
+    ...(input.reissue
+      ? [
+          {
+            from: "revoked",
+            to: "draft",
+            actor: actor.memberEmail,
+            decision: "reopened",
+            revision,
+            at,
+          },
+        ]
+      : []),
+  ];
+  const done = await db
+    .update(offers)
+    .set({
+      status,
+      revision,
+      responseToken: null,
+      respondedAt: null,
+      approvalTrail: trail as never,
+    })
+    .where(and(eq(offers.id, input.id), eq(offers.orgId, actor.orgId), eq(offers.status, o.status)))
+    .returning({ id: offers.id });
+  if (!done.length) throw new Error("This offer has already moved on; refresh to see it.");
+
+  const { writeAudit } = await import("../server/audit");
+  await writeAudit({
+    actor: actor.memberEmail,
+    actorUserId: actor.userId,
+    orgId: actor.orgId,
+    action: "offer.revoked",
+    entityType: "offer",
+    entityId: input.id,
+    detail: { from: o.status, reason, reissue: input.reissue, revision },
+  });
+
+  // The candidate is back to waiting on an offer.
+  try {
+    const { recordOfferStageCore } = await import("./pipeline.server");
+    await recordOfferStageCore(actor, { applicationId: o.applicationId, toStage: "offer_pending" });
+  } catch (e) {
+    console.error("[offers] stage update failed (revoke unaffected):", e);
+  }
+
+  const [a] = await db
+    .select({
+      requisitionId: applications.requisitionId,
+      name: candidates.fullName,
+      email: candidates.email,
+      jobTitle: requisitions.title,
+      orgName: organizations.name,
+    })
+    .from(applications)
+    .innerJoin(candidates, eq(candidates.id, applications.candidateId))
+    .innerJoin(requisitions, eq(requisitions.id, applications.requisitionId))
+    .innerJoin(organizations, eq(organizations.id, applications.orgId))
+    .where(and(eq(applications.id, o.applicationId), eq(applications.orgId, actor.orgId)))
+    .limit(1);
+
+  // Tell the candidate: their link no longer works, and why it changed.
+  if (a?.email) {
+    try {
+      const { enqueueEmail } = await import("@ats/comms/server");
+      await enqueueEmail({
+        orgId: actor.orgId,
+        kind: "offer_revoked",
+        templateName: "offer_revoked",
+        toEmail: a.email,
+        applicationId: o.applicationId,
+        templateData: {
+          candidateName: a.name,
+          orgName: a.orgName,
+          jobTitle: a.jobTitle,
+          ...(input.reissue ? { reissue: "yes" } : {}),
+        },
+        idempotencyKey: `offer-revoked:${input.id}:r${o.revision}`,
+      });
+    } catch (e) {
+      console.error("[offers] revoke notice not queued (revoke unaffected):", e);
+    }
+  }
+
+  const { emitAgentEvent } = await import("../server/agents/events");
+  await emitAgentEvent({
+    orgId: actor.orgId,
+    type: "offer.status_changed",
+    subjectType: "offer",
+    subjectId: input.id,
+    actorUserId: actor.userId,
+    payload: {
+      from: o.status,
+      to: status,
+      applicationId: o.applicationId,
+      revoked: true,
+      reissue: input.reissue,
+      comment: reason,
+    },
+  });
+  try {
+    const desk = await import("@ats/desk-core/server");
+    const conv = a ? await desk.conversationForRequisition(actor.orgId, a.requisitionId) : null;
+    if (conv)
+      await desk.postMessage(conv, {
+        role: "desk",
+        applicationId: o.applicationId,
+        body: input.reissue
+          ? `${actor.memberEmail} revoked ${a!.name}'s offer to correct it: "${reason}". It is back in draft as revision ${revision}; once approved and released, ${a!.name} gets the corrected letter with a new link.`
+          : `${actor.memberEmail} withdrew ${a!.name}'s offer: "${reason}". ${a!.name} has been told.`,
+      });
+  } catch {
+    /* the trail and audit are the record */
+  }
+  return { ok: true, status, revision };
+});
+
+export const revokeOffer = createServerFn({ method: "POST" })
+  .middleware([requireOrg, requireCapability("recruiting.offers")])
+  .validator((data: unknown) =>
+    z
+      .object({
+        id: z.string().uuid(),
+        reason: z.string().min(3).max(1000),
+        reissue: z.boolean(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data, context }) => {
+    // Revoking reaches the candidate: fresh password, as for release.
+    const { assertStepUp } = await import("../server/step-up");
+    const { getRequest } = await import("@tanstack/react-start/server");
+    await assertStepUp(context.userId, getRequest());
+    return revokeOfferCore(
+      { orgId: context.orgId, userId: context.userId, memberEmail: context.memberEmail },
+      data,
+    );
+  });
 
 /* --------------------------------------------------------- offer letter */
 

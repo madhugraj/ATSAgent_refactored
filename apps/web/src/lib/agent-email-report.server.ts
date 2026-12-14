@@ -41,6 +41,8 @@ export function senderOf(kind: EmailOutboxKind, key: string): string {
       return agentDisplayName("offer", "Offer agent");
     case "offer_released":
       return "A person (offer release)";
+    case "offer_revoked":
+      return "A person (offer revoked)";
     case "ack":
       return "System (application received)";
     default:
