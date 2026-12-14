@@ -2,7 +2,7 @@
  * Years of experience, computed in code from the job list a CV parse extracted:
  * every job's start–end range (an open or "present" end runs to today), with
  * overlapping jobs counted once. Models agree on job dates far more than on a
- * free-hand total (Manning pilot: 97% vs 71–73%), and their own totals used
+ * free-hand total (first pilot: 97% vs 71–73%), and their own totals used
  * different rules (all work vs "relevant" work), so the total is never left to
  * the model. Null when no job has a usable start date — then the caller may fall
  * back to the model's figure.
