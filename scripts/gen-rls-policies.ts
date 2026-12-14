@@ -7,12 +7,12 @@
  *
  * Outputs:
  *   packages/db/src/server/rls-tables.ts   tenant table names (shadow detector)
- *   packages/db/src/server/rls/enforce.sql    enable + force RLS, tenant_isolation policy (tests)
- *   packages/db/src/server/rls/policies.sql   enable RLS (no force), tenant_isolation policy —
+ *   packages/db/drizzle/rls/enforce.sql    enable + force RLS, tenant_isolation policy (tests)
+ *   packages/db/drizzle/rls/policies.sql   enable RLS (no force), tenant_isolation policy —
  *                              shipped as migration 0139; new tenant tables
  *                              need a follow-up migration (scripts/check-rls-coverage.ts)
- *   packages/db/src/server/rls/shadow.sql     permissive policies that record cross-org rows
- *   packages/db/src/server/rls/off.sql        drop policies, disable RLS
+ *   packages/db/drizzle/rls/shadow.sql     permissive policies that record cross-org rows
+ *   packages/db/drizzle/rls/off.sql        drop policies, disable RLS
  *
  * Every file is idempotent.
  */
@@ -149,10 +149,10 @@ ${tables.map((t) => `  "${t}",`).join("\n")}
 
 const outputs: Record<string, string> = {
   "packages/db/src/server/rls-tables.ts": ts,
-  "packages/db/src/server/rls/enforce.sql": enforce,
-  "packages/db/src/server/rls/policies.sql": policies,
-  "packages/db/src/server/rls/shadow.sql": shadow,
-  "packages/db/src/server/rls/off.sql": off,
+  "packages/db/drizzle/rls/enforce.sql": enforce,
+  "packages/db/drizzle/rls/policies.sql": policies,
+  "packages/db/drizzle/rls/shadow.sql": shadow,
+  "packages/db/drizzle/rls/off.sql": off,
 };
 
 if (process.argv.includes("--check")) {

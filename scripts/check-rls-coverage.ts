@@ -2,7 +2,7 @@
  * Fails when a tenant table in the migrated database lacks row-level security
  * or its tenant_isolation policy (docs/security/rls-design.md). Run in CI
  * after migrations: a new org_id table needs a migration that enables RLS
- * and creates its policy (copy its block from packages/db/src/server/rls/policies.sql).
+ * and creates its policy (copy its block from packages/db/drizzle/rls/policies.sql).
  *
  *   DATABASE_URL=... bun scripts/check-rls-coverage.ts
  */
@@ -24,7 +24,7 @@ const missing = want.filter((t) => !found.get(t)?.rls || !found.get(t)?.policy);
 if (missing.length) {
   console.error(`Tenant tables without row-level security: ${missing.join(", ")}`);
   console.error(
-    "Add a migration enabling RLS + tenant_isolation (blocks in packages/db/src/server/rls/policies.sql).",
+    "Add a migration enabling RLS + tenant_isolation (blocks in packages/db/drizzle/rls/policies.sql).",
   );
   process.exit(1);
 }
