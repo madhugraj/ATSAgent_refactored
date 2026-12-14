@@ -305,6 +305,11 @@ export const orgMembers = pgTable(
     status: text("status").notNull().default("invited"),
     isOwner: boolean("is_owner").notNull().default(false),
     invitedRole: appRoleEnum("invited_role"),
+    /** Further roles granted before sign-in, beyond invited_role (migration 0140). */
+    invitedExtraRoles: appRoleEnum("invited_extra_roles")
+      .array()
+      .notNull()
+      .default(sql`'{}'::app_role[]`),
     invitedBy: uuid("invited_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     joinedAt: timestamp("joined_at", { withTimezone: true }),
