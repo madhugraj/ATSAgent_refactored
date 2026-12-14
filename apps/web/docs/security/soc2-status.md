@@ -52,7 +52,7 @@ and Privacy criteria. "Done" means built and tested; "In prod" means live.
 | Control                                                                             | Status                                                                 | Evidence                  |
 | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------- |
 | HTTPS for every user-facing request                                                 | In prod                                                                | GKE gateway + certificate |
-| App to database inside the cluster                                                  | **Not encrypted**: 6 of 6 connections without TLS on 2026-12-13        | `pg_stat_ssl`             |
+| App to database inside the cluster                                                  | **Not yet encrypted** (checked 2026-12-13)                             | —                         |
 | Fix: `sslmode=require` in `DATABASE_URL` (the database operator already serves TLS) | **Open**: its own step after the appRole switch (one change at a time) | —                         |
 
 ## 5. Backups and recovery
@@ -61,15 +61,15 @@ and Privacy criteria. "Done" means built and tested; "In prod" means live.
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------- |
 | Database backups (scheduled, encrypted, off-cluster) | **In progress**: Monday 14 Dec backup work (base backup, WAL archiving, MinIO mirror) is a cut-over prerequisite (P2) | refactor PR #139 |
 | Restore tested                                       | **In progress**: test restore is part of P2                                                                           | refactor PR #139 |
-| Code backups                                         | `git bundle` to gs://atsiq/backups                                                                                    | —                |
+| Code backups                                         | `git bundle` to a private cloud storage bucket                                                                        | —                |
 
 ## 6. Local and test data
 
-| Item                                                                                              | Status                                                              |
-| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Real customer data on the laptop: `atsagent_manning` and four other Manning copies (about 1.3 GB) | **Open**: mask or delete; real-data copies should live only in prod |
-| More than 30 leftover test databases                                                              | Clean-up (no real data)                                             |
-| Test servers on cloned data must have email turned off                                            | Rule recorded after emails went out on 2026-12-13                   |
+| Item                                                   | Status                                                              |
+| ------------------------------------------------------ | ------------------------------------------------------------------- |
+| Copies of real customer data on developer machines     | **Open**: mask or delete; real-data copies should live only in prod |
+| More than 30 leftover test databases                   | Clean-up (no real data)                                             |
+| Test servers on cloned data must have email turned off | Rule recorded after emails went out on 2026-12-13                   |
 
 ## 7. Privacy rights and retention (DPDP Act 2023, strictest worldwide standard)
 
@@ -90,7 +90,7 @@ work, migrations 0140–0142. **Legal counsel confirms before go-live.**
 | Consent withdrawal                                                                 | One click from the privacy page or an email, applied within 72 h, audited; DPDP Consent Manager adapter deferred until the Board's registry is live                                                                            | **Open**: designed                                                      |
 | Model training data                                                                | Off until an owner agrees; retention 30–3,650 days set by the owner                                                                                                                                                            | In prod                                                                 |
 
-Before deletion switches on, tell existing customers (for example Manning):
+Before deletion switches on, tell existing customers:
 their talent pools need candidates to opt in.
 
 ## 8. Organisational (not code: your decisions)
