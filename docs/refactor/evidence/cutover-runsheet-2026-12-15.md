@@ -68,6 +68,17 @@ Day-1 = Mon 14 Dec (backups and baseline); Day 0 = Tue 15 Dec, 10:00–12:30 IST
 - CI flake: `scripts/panel-simulation.test.ts` "L3 panel agent > disagree" hit its 5 s timeout 3 times (#147); give it an explicit timeout in a tests-only PR.
 - Phase 9 (Python services) starts only after ~2 clean days.
 
+### Post-cut-over: local alignment (🔒 PO step: :9000 is the PO's own server)
+
+1. Stop :9000 by its PID or port only (`lsof -ti :9000`), never by pattern.
+2. Start :9000 from an ATSAgent_refactored checkout at exactly the deployed SHA, with its own `bun install` (a shared
+   `node_modules` symlink loads the wrong `@ats/*` packages), against the PO's local DB. Leave `SMTP_URL` and
+   `MICROSOFT_OAUTH_*` blank unless real mail is intended.
+3. Record three SHAs side by side in the evidence report: `origin/main`; the prod image tag plus the newest
+   `pg_migrations` row; and the :9000 commit. All must match.
+4. :9001 (the Manning copy): open question for the PO: align it the same way, or record that it is deliberately
+   separate.
+
 ### Post-cut-over: RLS appRole switch (not on cut-over day)
 
 PO approved the single-deploy plan: prod stays on its current code and Helm revision until our cut-over, which delivers
