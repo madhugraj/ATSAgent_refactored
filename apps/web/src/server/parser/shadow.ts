@@ -21,9 +21,11 @@
  * No stored token → shadow stays off; "on" falls back to TS.
  *
  * Request identity (9c B.6): `x-org-id` and `x-request-id` (../service-identity).
- * The std hook passes no org, so the org is the one in scope for the work: the
- * request's tenant scope (withOrg), else the agent run's. With neither, shadow
- * makes no call (`parser.shadow_skipped`) and "on" falls back to TS (`no_org`).
+ * The org is the one std attachmentText's caller passed (its `orgId` option,
+ * through the std-ports hooks — parseOrgId below), else the one in scope for
+ * the work: the request's tenant scope (withOrg), else the agent run's. With
+ * none, shadow makes no call (`parser.shadow_skipped`) and "on" falls back to
+ * TS (`no_org`).
  *
  * Logging: field names, lengths, a boolean, a reason code and timings ONLY.
  * Never document content, extracted text, the filename, or a hash of any of
@@ -77,6 +79,15 @@ async function defaultOrgId(): Promise<string | null | undefined> {
   const { currentOrgId } = await import("../org-scope");
   const { currentAgentRun } = await import("@ats/ai/server");
   return currentOrgId() ?? currentAgentRun()?.orgId;
+}
+
+/**
+ * The org lookup for one parse: the org id the caller of attachmentText gave
+ * (explicit, it wins), else the org in scope. The std-ports hooks pass this
+ * as `deps.orgId`.
+ */
+export function parseOrgId(explicit?: string | null): () => Promise<string | null | undefined> {
+  return async () => explicit || (await defaultOrgId());
 }
 
 function firstDiff(a: string, b: string): number {

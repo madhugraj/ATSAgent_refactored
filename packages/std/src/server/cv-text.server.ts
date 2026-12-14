@@ -1,12 +1,26 @@
 /** CV/document attachment detection and text extraction shared by the careers inbox, Capture and onboarding. */
 
 /**
+ * What a caller of attachmentText may say about the parse. `orgId` is the org
+ * the document belongs to, when the caller holds it: the hooks below pass it
+ * on so the parser service call carries that org (9c B.6) even where no
+ * tenant scope is ambient (an inbound mail, a background job). Optional —
+ * without it the hooks use the org in scope, as before.
+ */
+export type AttachmentTextOptions = { orgId?: string | null };
+
+/**
  * The 9b parser shadow (ruling 31 pattern): the app registers its comparator
  * (apps/web/src/std-ports.server.ts, imported by boot.ts and the voice
  * worker). Unregistered means no shadow comparison, as an unset
  * PARSER_SHADOW_URL does; the served text never depends on it.
  */
-export type ParseShadowHook = (filename: string, bytes: Uint8Array, text: string) => Promise<void>;
+export type ParseShadowHook = (
+  filename: string,
+  bytes: Uint8Array,
+  text: string,
+  options?: AttachmentTextOptions,
+) => Promise<void>;
 let parseShadowImpl: ParseShadowHook | null = null;
 export function registerParseShadowHook(hook: ParseShadowHook | null): void {
   parseShadowImpl = hook;
@@ -27,6 +41,7 @@ export type ParseServeHook = (
   filename: string,
   bytes: Uint8Array,
   text: string,
+  options?: AttachmentTextOptions,
 ) => Promise<string> | null;
 let parseServeImpl: ParseServeHook | null = null;
 export function registerParseServeHook(hook: ParseServeHook | null): void {
@@ -52,8 +67,15 @@ export function looksLikeCv(filename: string): boolean {
  * text — parsing never falls back into this process, so a crafted file cannot
  * reach the app by crashing the sandbox. Without PARSER_URL (local
  * development) the same code runs in-process.
+ *
+ * `options.orgId` (see AttachmentTextOptions) only reaches the app's parser
+ * service hooks; the extraction itself does not use it.
  */
-export async function attachmentText(filename: string, bytes: Uint8Array): Promise<string> {
+export async function attachmentText(
+  filename: string,
+  bytes: Uint8Array,
+  options: AttachmentTextOptions = {},
+): Promise<string> {
   if (bytes.byteLength > 15_000_000) return "";
   const url = process.env["PARSER_URL"];
   if (!url) return storableText(await extractTextLocal(filename, bytes));
@@ -61,14 +83,14 @@ export async function attachmentText(filename: string, bytes: Uint8Array): Promi
   const text = await parseRemote(url, filename, bytes);
   // Phase 9c "on": the service's text is served, the TS text above is the
   // fallback. Null when the service is not on — then the shadow below runs.
-  const serve = parseServeImpl?.(filename, bytes, text) ?? null;
+  const serve = parseServeImpl?.(filename, bytes, text, options) ?? null;
   if (serve) return storableText(await serve.catch(() => text));
   // Phase 9b shadow (refactor plan): the Python parser service sees the same
   // payload; the TS result stays the served one and the diff is only logged.
   // Fire-and-forget — it must never delay or fail the live path. The
   // comparator is app-side 9b scaffolding, registered as a hook (ruling 31).
   const shadow = parseShadowImpl;
-  if (shadow) void shadow(filename, bytes, text).catch(() => {});
+  if (shadow) void shadow(filename, bytes, text, options).catch(() => {});
   return storableText(text);
 }
 

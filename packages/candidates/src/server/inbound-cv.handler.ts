@@ -83,7 +83,7 @@ export async function handleCvInbound(
   const { mail: message } = mail;
   try {
     const bytes = base64ToBytes(cv.content);
-    const text = await attachmentText(cv.filename, bytes);
+    const text = await attachmentText(cv.filename, bytes, { orgId });
     if (text.trim().length < 40) {
       return {
         status: "error",

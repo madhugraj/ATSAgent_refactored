@@ -8,7 +8,10 @@
  *  - the call goes through serviceFetch (safeFetch's guards), never raw fetch;
  *  - logs carry field names, lengths and reason codes only — never text,
  *    filenames or hashes of them;
- *  - every call carries x-org-id (the org in scope) and x-request-id (9c B.6).
+ *  - every call carries x-org-id and x-request-id (9c B.6): the org id the
+ *    caller of attachmentText passed wins over the org in scope, so a parse
+ *    run outside any tenant scope (an inbound CV mail under system scope)
+ *    is still compared when its caller knows the org.
  */
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
@@ -17,12 +20,16 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 process.env["DATABASE_URL"] ??= "postgres://127.0.0.1:1/none";
 process.env["SESSION_SECRET"] ??= crypto.randomUUID() + crypto.randomUUID();
 
-const { shadowParseCompare, parseServe, buildShadowDiff } =
+const { shadowParseCompare, parseServe, buildShadowDiff, parseOrgId } =
   await import("../apps/web/src/server/parser/shadow");
 const { attachmentText, registerParseServeHook, registerParseShadowHook } =
   await import("../packages/std/src/server/cv-text.server");
 const { serviceConfig } = await import("../apps/web/src/server/service-mode");
-const { withOrg } = await import("../apps/web/src/server/org-scope");
+const { withOrg, withSystem } = await import("../apps/web/src/server/org-scope");
+// The app's real registrations (std-ports), built with the test's token and fetch.
+const { parseHooks } = await import("../apps/web/src/std-ports.server");
+// The careers-inbox CV branch (@ats/candidates), reached by the mail transport under system scope.
+const { handleCvInbound } = await import("../packages/candidates/src/server/inbound-cv.handler");
 const { agentRunScope } = await import("@ats/ai/server");
 const { withRequestContext, contextFromHeaders } = await import("@ats/observability/server");
 
@@ -203,16 +210,15 @@ describe("the call goes through serviceFetch, never raw fetch", () => {
   });
 });
 
+// The app's registrations (std-ports.server.ts parseHooks), with the test's token and fetch.
+const hooks = parseHooks({ token: deps.token, fetch: deps.fetch });
+registerParseShadowHook(hooks.shadow);
+registerParseServeHook(hooks.serve);
+const flush = () => new Promise((r) => setTimeout(r, 10));
+
 describe("served text per mode (std attachmentText with the app's hooks)", () => {
-  // The app's registrations (std-ports.server.ts), with the test's service fetch.
-  registerParseShadowHook((filename, bytes, text) =>
-    shadowParseCompare(filename, bytes, text, deps),
-  );
-  registerParseServeHook((filename, bytes, text) =>
-    serviceConfig("parser").mode === "on" ? parseServe(filename, bytes, text, deps) : null,
-  );
   const bytes = new TextEncoder().encode("%PDF-1.4");
-  const flush = () => new Promise((r) => setTimeout(r, 10));
+  const forOrg = { orgId: ORG };
 
   test("off: TS text served, no service call", async () => {
     process.env["PARSER_URL"] = "http://parser-worker.test";
@@ -224,7 +230,7 @@ describe("served text per mode (std attachmentText with the app's hooks)", () =>
   test("shadow: TS text served, the service still called", async () => {
     process.env["PARSER_URL"] = "http://parser-worker.test";
     process.env["PARSER_SHADOW_URL"] = SERVICE;
-    expect(await attachmentText("cv.pdf", bytes)).toBe("ts text");
+    expect(await attachmentText("cv.pdf", bytes, forOrg)).toBe("ts text");
     await flush();
     expect(serviceCalls.length).toBe(1);
   });
@@ -234,7 +240,7 @@ describe("served text per mode (std attachmentText with the app's hooks)", () =>
     process.env["PARSER_SHADOW_URL"] = SERVICE;
     process.env["PARSER_SERVICE_MODE"] = "on";
     const logs = await captureLogs(async () => {
-      expect(await attachmentText("cv.pdf", bytes)).toBe("hello");
+      expect(await attachmentText("cv.pdf", bytes, forOrg)).toBe("hello");
     });
     expect(rawFetchCalls).toEqual(["http://parser-worker.test/parse"]);
     expect(serviceCalls.length).toBe(1);
@@ -260,7 +266,7 @@ describe("served text per mode (std attachmentText with the app's hooks)", () =>
       serviceAnswer = answer;
       let served = "";
       const logs = await captureLogs(async () => {
-        served = await attachmentText("anita-cv.pdf", bytes);
+        served = await attachmentText("anita-cv.pdf", bytes, forOrg);
       });
       expect(served).toBe("ts text");
       const line = logs
@@ -283,6 +289,102 @@ describe("served text per mode (std attachmentText with the app's hooks)", () =>
     expect(served).toBe("ts text");
     expect(serviceCalls.length).toBe(0);
     expect(logs).toContain('"reason":"no_token"');
+  });
+});
+
+describe("the caller's org id (attachmentText's orgId option)", () => {
+  const bytes = new TextEncoder().encode("%PDF-1.4");
+  const EXPLICIT = crypto.randomUUID();
+  const SCOPED = crypto.randomUUID();
+  const sentOrgs = () => serviceCalls.map((c) => c.init.headers["x-org-id"]);
+
+  test("parseOrgId: the explicit org wins over the tenant scope and the agent run", async () => {
+    expect(await withOrg(SCOPED, () => parseOrgId(EXPLICIT)())).toBe(EXPLICIT);
+    const run = { runId: crypto.randomUUID(), orgId: SCOPED, agentType: "t" };
+    expect(await agentRunScope.run(run, () => parseOrgId(EXPLICIT)())).toBe(EXPLICIT);
+    // None given: the org in scope, as before.
+    expect(await withOrg(SCOPED, () => parseOrgId(undefined)())).toBe(SCOPED);
+    expect(await withOrg(SCOPED, () => parseOrgId(null)())).toBe(SCOPED);
+    expect(await parseOrgId()()).toBeUndefined();
+  });
+
+  test("shadow: the explicit org is sent, and wins over the org in scope", async () => {
+    process.env["PARSER_URL"] = "http://parser-worker.test";
+    process.env["PARSER_SHADOW_URL"] = SERVICE;
+    await withSystem(() => attachmentText("cv.pdf", bytes, { orgId: EXPLICIT }));
+    await withOrg(SCOPED, () => attachmentText("cv.pdf", bytes, { orgId: EXPLICIT }));
+    await withOrg(SCOPED, () => attachmentText("cv.pdf", bytes));
+    await flush();
+    expect(sentOrgs()).toEqual([EXPLICIT, EXPLICIT, SCOPED]);
+  });
+
+  test("on: the service call carries the explicit org over the org in scope", async () => {
+    process.env["PARSER_URL"] = "http://parser-worker.test";
+    process.env["PARSER_SHADOW_URL"] = SERVICE;
+    process.env["PARSER_SERVICE_MODE"] = "on";
+    const served = await withOrg(SCOPED, () =>
+      attachmentText("cv.pdf", bytes, { orgId: EXPLICIT }),
+    );
+    expect(served).toBe("hello");
+    expect(sentOrgs()).toEqual([EXPLICIT]);
+  });
+
+  test("no org given and none in scope: still skipped with parser.shadow_skipped", async () => {
+    process.env["PARSER_URL"] = "http://parser-worker.test";
+    process.env["PARSER_SHADOW_URL"] = SERVICE;
+    const logs = await captureLogs(async () => {
+      await withSystem(() => attachmentText("cv.pdf", bytes));
+      await flush();
+    });
+    expect(serviceCalls.length).toBe(0);
+    expect(logs).toContain("parser.shadow_skipped");
+  });
+
+  test("the org id goes only into the header: not in the URL or any log line", async () => {
+    process.env["PARSER_URL"] = "http://parser-worker.test";
+    process.env["PARSER_SHADOW_URL"] = SERVICE;
+    const logs = await captureLogs(async () => {
+      await attachmentText("cv.pdf", bytes, { orgId: EXPLICIT });
+      await flush();
+    });
+    expect(serviceCalls.length).toBe(1);
+    expect(serviceCalls[0]!.url).toBe(`${SERVICE}/parse`);
+    expect(logs).toContain("parser.shadow_diff");
+    expect(logs).not.toContain(EXPLICIT);
+    expect(rawFetchCalls.join(" ")).not.toContain(EXPLICIT);
+  });
+
+  test("an inbound CV mail under system scope is compared for the mailbox's org", async () => {
+    process.env["PARSER_URL"] = "http://parser-worker.test";
+    process.env["PARSER_SHADOW_URL"] = SERVICE;
+    const mailOrg = crypto.randomUUID();
+    const cv = {
+      filename: "cv.pdf",
+      contentType: "application/pdf",
+      content: Buffer.from("%PDF-1.4").toString("base64"),
+    };
+    // The parser answers too little text, so the handler stops before any
+    // database work ("could not be read") — the parse and its shadow still ran.
+    let result: { status: string } | undefined;
+    const logs = await captureLogs(async () => {
+      result = await withSystem(() =>
+        handleCvInbound(
+          {
+            orgId: mailOrg,
+            mail: { to: "careers@example.com", from: "applicant@example.com" },
+            sender: { email: "applicant@example.com", name: null },
+            addresses: ["careers@example.com"],
+            attachments: [cv],
+          },
+          crypto.randomUUID(),
+          cv,
+        ),
+      );
+      await flush();
+    });
+    expect(result?.status).toBe("error");
+    expect(sentOrgs()).toEqual([mailOrg]);
+    expect(logs).not.toContain("parser.shadow_skipped");
   });
 });
 

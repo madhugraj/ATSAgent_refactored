@@ -4,9 +4,42 @@
  * "on" path as its parse-serve hook. Registers at load; imported by boot.ts
  * and the voice worker entry.
  */
-import { registerParseServeHook, registerParseShadowHook } from "@ats/std/server";
+import {
+  registerParseServeHook,
+  registerParseShadowHook,
+  type ParseServeHook,
+  type ParseShadowHook,
+} from "@ats/std/server";
 import { markWired } from "./boot-wired";
+import type { ShadowDeps } from "./server/parser/shadow";
 import { serviceConfig } from "./server/service-mode";
+
+/**
+ * The two hooks std calls. The caller's org id (attachmentText's `orgId`
+ * option) wins over the org in scope (parseOrgId). `deps` is the token and
+ * fetch, injectable for tests; production uses the defaults.
+ */
+export function parseHooks(deps: Omit<ShadowDeps, "orgId"> = {}): {
+  shadow: ParseShadowHook;
+  serve: ParseServeHook;
+} {
+  return {
+    shadow: async (filename, bytes, text, options) => {
+      const { shadowParseCompare, parseOrgId } = await import("./server/parser/shadow");
+      await shadowParseCompare(filename, bytes, text, {
+        ...deps,
+        orgId: parseOrgId(options?.orgId),
+      });
+    },
+    // Null (no call, the shadow runs) unless PARSER_SERVICE_MODE=on.
+    serve: (filename, bytes, text, options) => {
+      if (serviceConfig("parser").mode !== "on") return null;
+      return import("./server/parser/shadow").then(({ parseServe, parseOrgId }) =>
+        parseServe(filename, bytes, text, { ...deps, orgId: parseOrgId(options?.orgId) }),
+      );
+    },
+  };
+}
 
 let wired = false;
 /**
@@ -18,17 +51,9 @@ export function wireStdPorts(): void {
   if (wired) return;
   wired = true;
   markWired("parse-shadow-hook");
-  registerParseShadowHook(async (filename, bytes, text) => {
-    const { shadowParseCompare } = await import("./server/parser/shadow");
-    await shadowParseCompare(filename, bytes, text);
-  });
-  // Null (no call, the shadow above runs) unless PARSER_SERVICE_MODE=on.
-  registerParseServeHook((filename, bytes, text) => {
-    if (serviceConfig("parser").mode !== "on") return null;
-    return import("./server/parser/shadow").then(({ parseServe }) =>
-      parseServe(filename, bytes, text),
-    );
-  });
+  const hooks = parseHooks();
+  registerParseShadowHook(hooks.shadow);
+  registerParseServeHook(hooks.serve);
 }
 
 wireStdPorts();

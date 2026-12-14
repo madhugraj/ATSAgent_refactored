@@ -230,7 +230,9 @@ export async function capture(input: CaptureInput): Promise<CaptureResult> {
       // PDF parsers may transfer/detach the ArrayBuffer they receive. Parse a
       // copy so the original bytes remain intact for the private CV vault.
       const parseBytes = Uint8Array.from(fileBytes);
-      const fromFile = (await attachmentText(input.file.filename, parseBytes)).trim();
+      const fromFile = (
+        await attachmentText(input.file.filename, parseBytes, { orgId: org.id })
+      ).trim();
       // The attached CV is the better source; the page text stays as a fallback
       // and as extra context when the file yields little.
       text = fromFile.length >= 200 ? fromFile : [fromFile, pageText].filter(Boolean).join("\n\n");
