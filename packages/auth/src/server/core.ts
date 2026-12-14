@@ -17,7 +17,7 @@
  */
 import { and, eq, inArray } from "drizzle-orm";
 
-import { db, orgMembers, userRoles } from "@ats/db/server";
+import { db, orgMembers, userRoles, withSystem } from "@ats/db/server";
 
 /** The verified-identity claim shape the rest of the app reads. */
 export type IdentityClaims = {
@@ -70,6 +70,16 @@ export async function isPanelOnly(
 export async function activeOrgOf(
   userId: string,
   opts: { allowPanel?: boolean } = {},
+): Promise<OrgContext | null> {
+  // Memberships are looked up by user before any organisation is known, so
+  // this read runs as system work (row-level security would hide them).
+  // Live 6dfb806 (RLS M1).
+  return withSystem(() => resolveActiveOrg(userId, opts));
+}
+
+async function resolveActiveOrg(
+  userId: string,
+  opts: { allowPanel?: boolean },
 ): Promise<OrgContext | null> {
   const [membership] = await db
     .select({ orgId: orgMembers.orgId, isOwner: orgMembers.isOwner, email: orgMembers.email })
