@@ -18,7 +18,10 @@ from app.main import app
 
 # Generated per run: no credential-shaped literal in the repo (gitleaks).
 TOKEN = secrets.token_hex(24)
-AUTH = {"authorization": f"Bearer {TOKEN}"}
+# Every call but /healthz names its org and request (plan §9 rule 3); see
+# test_request_identity.py for the refusals.
+IDENTITY = {"x-org-id": "00000000-0000-4000-8000-000000000001", "x-request-id": "parse-test-1"}
+AUTH = {"authorization": f"Bearer {TOKEN}", **IDENTITY}
 
 
 @pytest.fixture()
@@ -48,7 +51,7 @@ def test_wrong_token_is_401_and_fail_closed(client: TestClient) -> None:
     res = client.post(
         "/parse",
         content=b"plain CV text",
-        headers={"x-file-name": "cv.txt", "authorization": "Bearer wrong",
+        headers={"x-file-name": "cv.txt", "authorization": "Bearer wrong", **IDENTITY,
                  "content-type": "application/octet-stream"},
     )
     assert res.status_code == 401
@@ -59,7 +62,8 @@ def test_missing_token_is_401(client: TestClient) -> None:
     res = client.post(
         "/parse",
         content=b"plain CV text",
-        headers={"x-file-name": "cv.txt", "content-type": "application/octet-stream"},
+        headers={"x-file-name": "cv.txt", "content-type": "application/octet-stream",
+                 **IDENTITY},
     )
     assert res.status_code == 401
 
@@ -127,7 +131,7 @@ def test_legacy_parser_token_header_is_401(client: TestClient) -> None:
     res = client.post(
         "/parse",
         content=b"plain CV text",
-        headers={"x-file-name": "cv.txt", "x-parser-token": TOKEN,
+        headers={"x-file-name": "cv.txt", "x-parser-token": TOKEN, **IDENTITY,
                  "content-type": "application/octet-stream"},
     )
     assert res.status_code == 401

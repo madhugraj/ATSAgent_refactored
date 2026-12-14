@@ -7,7 +7,8 @@
  *    served and a fallback line logged;
  *  - the call goes through serviceFetch (safeFetch's guards), never raw fetch;
  *  - logs carry field names, lengths and reason codes only — never text,
- *    filenames or hashes of them.
+ *    filenames or hashes of them;
+ *  - every call carries x-org-id (the org in scope) and x-request-id (9c B.6).
  */
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
@@ -21,10 +22,14 @@ const { shadowParseCompare, parseServe, buildShadowDiff } =
 const { attachmentText, registerParseServeHook, registerParseShadowHook } =
   await import("../packages/std/src/server/cv-text.server");
 const { serviceConfig } = await import("../apps/web/src/server/service-mode");
+const { withOrg } = await import("../apps/web/src/server/org-scope");
+const { agentRunScope } = await import("@ats/ai/server");
+const { withRequestContext, contextFromHeaders } = await import("@ats/observability/server");
 
 // Generated per run — no credential-shaped literal in the repo.
 const TOKEN = crypto.randomUUID();
 const SERVICE = "http://parser-py.internal:8080";
+const ORG = crypto.randomUUID();
 
 type Call = { url: string; init: { method: string; headers: Record<string, string> } };
 let serviceCalls: Call[] = [];
@@ -34,7 +39,7 @@ const serviceFetch = async (url: string, init: Call["init"]) => {
   serviceCalls.push({ url, init });
   return serviceAnswer();
 };
-const deps = { token: async () => TOKEN, fetch: serviceFetch };
+const deps = { token: async () => TOKEN, orgId: async () => ORG, fetch: serviceFetch };
 
 // Raw fetch is only the TS parser worker's (parseRemote); the service never uses it.
 let rawFetchCalls: string[] = [];
@@ -102,6 +107,46 @@ describe("parser shadow hook", () => {
     expect(headers["x-parser-token"]).toBeUndefined();
     expect(headers["x-file-name"]).toBe(encodeURIComponent("cv.pdf"));
     expect(headers["content-type"]).toBe("application/octet-stream");
+    expect(headers["x-org-id"]).toBe(ORG);
+    expect(headers["x-request-id"]).toMatch(/^[A-Za-z0-9._:-]{1,128}$/);
+  });
+
+  test("identity: the org in tenant scope, else the agent run's; the request's trace id", async () => {
+    process.env["PARSER_SHADOW_URL"] = SERVICE;
+    const scoped = { token: deps.token, fetch: deps.fetch }; // no orgId: the default lookup
+    const bytes = new TextEncoder().encode("hello");
+    await withOrg(ORG, () => shadowParseCompare("cv.pdf", bytes, "hello", scoped));
+    const runOrg = crypto.randomUUID();
+    await agentRunScope.run({ runId: crypto.randomUUID(), orgId: runOrg, agentType: "t" }, () =>
+      shadowParseCompare("cv.pdf", bytes, "hello", scoped),
+    );
+    const ctx = contextFromHeaders(new Headers());
+    await withRequestContext(ctx, () => shadowParseCompare("cv.pdf", bytes, "hello", deps));
+    await shadowParseCompare("cv.pdf", bytes, "hello", deps);
+    const sent = serviceCalls.map((c) => c.init.headers);
+    expect(sent.map((h) => h["x-org-id"])).toEqual([ORG, runOrg, ORG, ORG]);
+    expect(sent[2]!["x-request-id"]).toBe(ctx.traceId);
+    // Outside a request: a fresh id per call.
+    expect(sent[3]!["x-request-id"]).not.toBe(sent[0]!["x-request-id"]);
+  });
+
+  test("no org in scope: shadow makes no call, on serves the TS text (no_org)", async () => {
+    process.env["PARSER_SHADOW_URL"] = SERVICE;
+    const noOrg = { ...deps, orgId: async () => undefined };
+    const bytes = new TextEncoder().encode("hello");
+    const shadowLogs = await captureLogs(() => shadowParseCompare("cv.pdf", bytes, "hello", noOrg));
+    expect(shadowLogs).toContain("parser.shadow_skipped");
+    process.env["PARSER_SERVICE_MODE"] = "on";
+    let served = "";
+    const logs = await captureLogs(async () => {
+      served = await parseServe("cv.pdf", bytes, "ts text", {
+        ...noOrg,
+        orgId: async () => "acme",
+      });
+    });
+    expect(served).toBe("ts text");
+    expect(logs).toContain('"reason":"no_org"');
+    expect(serviceCalls.length).toBe(0);
   });
 
   test("no-op without PARSER_SHADOW_URL (off by default)", async () => {
@@ -133,7 +178,10 @@ describe("the call goes through serviceFetch, never raw fetch", () => {
   test("shadow: a loopback service URL is refused by serviceFetch's guard", async () => {
     process.env["PARSER_SHADOW_URL"] = "http://127.0.0.1:9";
     const logs = await captureLogs(() =>
-      shadowParseCompare("cv.pdf", new Uint8Array([1]), "x", { token: async () => TOKEN }),
+      shadowParseCompare("cv.pdf", new Uint8Array([1]), "x", {
+        token: async () => TOKEN,
+        orgId: async () => ORG,
+      }),
     );
     expect(rawFetchCalls.length).toBe(0);
     expect(logs).toContain("parser.shadow_unavailable");
@@ -146,6 +194,7 @@ describe("the call goes through serviceFetch, never raw fetch", () => {
     const logs = await captureLogs(async () => {
       served = await parseServe("cv.pdf", new Uint8Array([1]), "ts text", {
         token: async () => TOKEN,
+        orgId: async () => ORG,
       });
     });
     expect(served).toBe("ts text");

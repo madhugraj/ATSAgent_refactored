@@ -22,6 +22,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.auth import require_service_token
+from app.request_identity import RequestIdentityMiddleware, install_log_identity
 from app.scoring import score
 
 SERVICE_NAME = os.environ.get("SERVICE_NAME", "matching-ml")
@@ -30,6 +31,9 @@ logger = logging.getLogger(f"ats.service.{SERVICE_NAME}")
 logging.basicConfig(level=logging.INFO)
 
 app = FastAPI(title="atsiq-matching-ml-service", docs_url=None, redoc_url=None, openapi_url=None)
+# x-org-id / x-request-id on every call but /healthz, and in every log line (plan §9 rule 3).
+app.add_middleware(RequestIdentityMiddleware)
+install_log_identity()
 
 
 @app.get("/healthz")
@@ -53,7 +57,7 @@ async def score_endpoint(request: Request) -> JSONResponse:
     try:
         result = score(payload, now)
     except Exception:  # noqa: BLE001 — generic 422; the error detail never leaves
-        logger.warning("matching.shadow_score_failed", extra={"org_id": payload.get("orgId")})
+        logger.warning("matching.shadow_score_failed")
         return JSONResponse({"error": "could not score"}, status_code=422)
     logger.info(
         "matching.shadow_scored",

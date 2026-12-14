@@ -28,3 +28,9 @@ Known deviations (for the reviewer):
   unauthenticated local dev when `PARSER_TOKEN` is unset and undeployed).
 - PDF `painted_background` is a per-page aggregate (pdf.js evaluates it per
   show-text op in stream order).
+
+Request identity (9c B.6, plan §9 rule 3): every call but `GET /healthz` must
+send `x-org-id` (a UUID) and `x-request-id` (1–128 of `A-Z a-z 0-9 . _ : -`),
+or it gets a generic 400 `{ error: "bad request" }`. Both ids end every log
+line written for the request. See `app/request_identity.py`; the header rules
+come from `apps/web/src/lib/service-identity.contract.ts` (drift-checked).

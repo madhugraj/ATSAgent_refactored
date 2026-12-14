@@ -8,7 +8,8 @@
  *    background; on = the service's result served;
  *  - on with the service down, timing out or off-contract = TS served and
  *    the fallback logged;
- *  - the call goes through serviceFetch; logs carry numbers only.
+ *  - the call goes through serviceFetch; logs carry numbers only;
+ *  - every call carries x-org-id (the request's orgId) and x-request-id (9c B.6).
  */
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -47,13 +48,13 @@ const ORG = parityReq.orgId as string;
 const TOKEN = crypto.randomUUID();
 const SERVICE = "http://analytics-ml.internal:8080";
 
-type Call = { url: string; body: string };
+type Call = { url: string; body: string; headers: Record<string, string> };
 let calls: Call[] = [];
 let answer: (url: string) => Promise<Response> = async () => new Response("{}");
 const deps = {
   token: async () => TOKEN,
-  fetch: async (url: string, init: { body: string }) => {
-    calls.push({ url, body: init.body });
+  fetch: async (url: string, init: { body: string; headers: Record<string, string> }) => {
+    calls.push({ url, body: init.body, headers: init.headers });
     return answer(url);
   },
 };
@@ -227,6 +228,10 @@ describe("modes", () => {
     const coverageBody = JSON.parse(calls.find((c) => c.url.endsWith("/pool-coverage"))!.body);
     expect(Object.keys(coverageBody.pool[0]).sort()).toEqual(["isInternal", "seenAt", "skills"]);
     expect(logs.filter((l) => l.includes("analytics.shadow_diff")).length).toBe(3);
+    for (const c of calls) {
+      expect(c.headers["x-org-id"]).toBe(ORG);
+      expect(c.headers["x-request-id"]).toMatch(/^[A-Za-z0-9._:-]{1,128}$/);
+    }
   });
 
   test("shadow with matching numbers logs a match", async () => {
@@ -298,6 +303,18 @@ describe("modes", () => {
     });
     expect(r).toBe(parityRes);
     expect(calls.length).toBe(0);
+  });
+
+  test("on with an org id the services would refuse: TS served, no_org logged, no call", async () => {
+    process.env["ANALYTICS_SHADOW_URL"] = SERVICE;
+    process.env["ANALYTICS_SERVICE_MODE"] = "on";
+    let r: unknown = null;
+    const logs = await captureLogs(async () => {
+      r = await selectionParityService("acme", parityReq.pairs, parityRes, deps);
+    });
+    expect(r).toBe(parityRes);
+    expect(calls.length).toBe(0);
+    expect(logs.some((l) => l.includes('"reason":"no_org"'))).toBe(true);
   });
 });
 

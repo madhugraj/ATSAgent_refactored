@@ -33,13 +33,18 @@ const GENERATOR_NOTE = "GENERATED — do not edit; run bun tools/contracts/gener
 
 const manifest = JSON.parse(readFileSync(MANIFEST, "utf8"));
 
-/** Group manifest entries by source module so one .py file holds one module's models. */
+/**
+ * Group manifest entries by owning service and source module, so one .py file
+ * holds one module's models for one service. A module listed under several
+ * services (the shared request-identity headers) is generated into each.
+ */
 function groupByModule(entries) {
   const byModule = new Map();
   for (const entry of entries) {
-    const list = byModule.get(entry.module) ?? [];
+    const key = `${entry.service}\u0000${entry.module}`;
+    const list = byModule.get(key) ?? [];
     list.push(entry);
-    byModule.set(entry.module, list);
+    byModule.set(key, list);
   }
   return byModule;
 }
@@ -110,9 +115,13 @@ const PY_KEYWORDS = new Set([
   "yield",
 ]);
 
-/** `from` -> `from_` + alias; the wire name stays the JSON key on both sides. */
+/**
+ * `from` -> `from_` and `x-org-id` -> `x_org_id`, each with an alias: the wire
+ * name (JSON key or HTTP header name) stays the same on both sides.
+ */
 function pythonFieldName(field) {
-  return PY_KEYWORDS.has(field) ? `${field}_` : field;
+  const snake = field.replaceAll("-", "_");
+  return PY_KEYWORDS.has(snake) ? `${snake}_` : snake;
 }
 
 function isStdlibModule(module) {
@@ -189,7 +198,8 @@ class Emitter {
     const fieldLines = [];
     let aliased = false;
     for (const [field, propSchema] of Object.entries(schema.properties)) {
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(field)) {
+      // Dashes are allowed for header names (x-org-id); they become underscores.
+      if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(field)) {
         throw new Error(`${name}.${field}: not a valid Python identifier`);
       }
       const pyName = pythonFieldName(field);
@@ -321,7 +331,8 @@ function generateModuleFile(sourceModule, entries, schemas) {
 
 async function buildOutputs() {
   const outputs = new Map(); // abs path -> content
-  for (const [module, entries] of groupByModule(manifest)) {
+  for (const entries of groupByModule(manifest).values()) {
+    const module = entries[0].module;
     const schemas = new Map();
     for (const entry of entries) {
       const schema = await loadSchemaExport(entry);

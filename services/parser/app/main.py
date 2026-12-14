@@ -28,6 +28,7 @@ from fastapi.responses import JSONResponse
 
 from app.auth import require_service_token
 from app.extraction import extract_text
+from app.request_identity import RequestIdentityMiddleware, install_log_identity
 
 SERVICE_NAME = os.environ.get("SERVICE_NAME", "parser")
 PARSE_LIMIT_MS = int(os.environ.get("PARSE_LIMIT_MS", "30000"))
@@ -37,6 +38,9 @@ logger = logging.getLogger(f"ats.service.{SERVICE_NAME}")
 logging.basicConfig(level=logging.INFO)
 
 app = FastAPI(title="atsiq-parser-service", docs_url=None, redoc_url=None, openapi_url=None)
+# x-org-id / x-request-id on every call but /healthz, and in every log line (plan §9 rule 3).
+app.add_middleware(RequestIdentityMiddleware)
+install_log_identity()
 
 
 @app.get("/healthz")

@@ -34,6 +34,7 @@ from app.contracts_gen.analytics_shadow_contract import (
     AnalyticsPoolCoverageRequest,
     AnalyticsSelectionParityRequest,
 )
+from app.request_identity import RequestIdentityMiddleware, install_log_identity
 
 SERVICE_NAME = os.environ.get("SERVICE_NAME", "analytics-ml")
 
@@ -41,6 +42,9 @@ logger = logging.getLogger(f"ats.service.{SERVICE_NAME}")
 logging.basicConfig(level=logging.INFO)
 
 app = FastAPI(title="atsiq-analytics-ml-service", docs_url=None, redoc_url=None, openapi_url=None)
+# x-org-id / x-request-id on every call but /healthz, and in every log line (plan §9 rule 3).
+app.add_middleware(RequestIdentityMiddleware)
+install_log_identity()
 
 
 @app.get("/healthz")
