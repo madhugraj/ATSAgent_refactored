@@ -7,7 +7,7 @@ Update it in the same change as any control.
 
 Last checked: 2026-12-14. Prod runs code `dfe66c7`; its database is at migration **0139** (RLS
 policies present, not yet enforced). Live `dev/combined` is frozen at `6dfb806`; this repo
-(ATSAgent_refactored) carries that code and becomes prod at the cut-over (§8).
+(ATSAgent_refactored) carries that code and becomes prod at the cut-over (§9).
 
 SOC 2 is an audit by an independent CPA firm, not something software can
 claim on its own. This page tracks readiness for the Security, Confidentiality
@@ -31,8 +31,8 @@ and Privacy criteria. "Done" means built and tested; "In prod" means live.
 | Every tenant query filters on `org_id` in app code                                                          | In prod                                                                   | AGENTS.md invariant, `src/lib/auth.middleware.ts`                                     |
 | Postgres row-level security on 143 tenant tables + pool shares                                              | **Policies in prod DB** (0139, 2026-12-14), not enforced until the switch | migration 0139, `scripts/rls-enforce.test.ts`, live runs on 2026-12-12 and 2026-12-13 |
 | App connects as `atsiq_app` (filtered); migrations and cross-org jobs as owner                              | **Not in prod**: the cutover step in the deploy plan below                | `docs/security/rls-cutover.md`                                                        |
-| Public links, agent runs, outbox email scoped to one organisation                                           | Code ships at the cut-over (§8)                                           | `src/server/link-scope.ts`                                                            |
-| CI blocks new tenant tables without RLS, and new cross-org code                                             | Done; must run in this repo's CI with paths updated (§8)                  | `scripts/check-rls-coverage.ts`, `scripts/check-system-scope.ts`                      |
+| Public links, agent runs, outbox email scoped to one organisation                                           | Code ships at the cut-over (§9)                                           | `src/server/link-scope.ts`                                                            |
+| CI blocks new tenant tables without RLS, and new cross-org code                                             | Done; must run in this repo's CI with paths updated (§9)                  | `scripts/check-rls-coverage.ts`, `scripts/check-system-scope.ts`                      |
 | Remaining cron jobs (CV processing, syncs, distribution, screening prep, boards, inbox) narrowed to one org | Open: follow-up                                                           | rls-design.md §2b                                                                     |
 
 ## 3. Access, accounts and audit
@@ -71,14 +71,36 @@ and Privacy criteria. "Done" means built and tested; "In prod" means live.
 | More than 30 leftover test databases                                                              | Clean-up (no real data)                                             |
 | Test servers on cloned data must have email turned off                                            | Rule recorded after emails went out on 2026-12-13                   |
 
-## 7. Organisational (not code: your decisions)
+## 7. Privacy rights and retention (DPDP Act 2023, strictest worldwide standard)
+
+Decided 2026-12-14: the product follows the strictest of GDPR, UK GDPR,
+CCPA/CPRA and DPDP and its Rules. Design: `docs/security/dpdp-rights-retention.md`
+(branch `docs/dpdp-rights-retention` @ `b58ce53`, opened as a PR after the
+cut-over). Owner: the "Career email CV pooling readiness" session. About 11 days of
+work, migrations 0140–0142. **Legal counsel confirms before go-live.**
+
+| Control                                                                            | Policy                                                                                                                                                                                                                         | Status                                                                  |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| Erasure of a candidate (record, files, onboarding, CV-derived data, training data) | Within 30 days of a request; the answer says what was kept under a legal duty                                                                                                                                                  | **In prod** (erasure); request flow planned                             |
+| Candidate access, correction, grievance, nomination requests (s.11–14)             | Public privacy page per organisation, email-verified; acknowledged in 72 h, answered in 30 days (org may set 7–30, one 30-day extension with notice); one-time encrypted export, deleted after 7 days; every step audited      | **Open**: designed                                                      |
+| Retention and automatic deletion (s.8(7))                                          | Rejected/withdrawn and inactive: 180 days; onboarding documents of non-joiners: 30 days; call recordings and transcripts: 90 days; candidate mail: 180 days; exports: 7 days; ceiling 365 days; organisations may only shorten | **Open**: designed                                                      |
+| Talent pool                                                                        | Only with the candidate's explicit opt-in, 12 months, renewed only by the candidate (cap 24 months)                                                                                                                            | **Open**: opt-in does not exist yet (only contact and AI-call opt-outs) |
+| Purge                                                                              | On for every organisation, no opt-out; 30-day preview at first ship; pause at most 30 days with reason, resumes on its own; legal holds at most 12 months, renewable with audit                                                | **Open**: designed                                                      |
+| Privacy notice in every candidate email                                            | Footer names the organisation, links the privacy page and the right to withdraw consent                                                                                                                                        | **Open**: designed                                                      |
+| Consent withdrawal                                                                 | One click from the privacy page or an email, applied within 72 h, audited; DPDP Consent Manager adapter deferred until the Board's registry is live                                                                            | **Open**: designed                                                      |
+| Model training data                                                                | Off until an owner agrees; retention 30–3,650 days set by the owner                                                                                                                                                            | In prod                                                                 |
+
+Before deletion switches on, tell existing customers (for example Manning):
+their talent pools need candidates to opt in.
+
+## 8. Organisational (not code: your decisions)
 
 - A named security owner, and named owners for each control above.
 - Written policies: access control, incident response, vendor management, data retention and erasure, change management.
 - Choosing an auditor, a readiness assessment, then a Type I and later a Type II report.
 - Employee security training and background checks.
 
-## 8. Deployment plan (agreed with the PO, 2026-12-14)
+## 9. Deployment plan (agreed with the PO, 2026-12-14)
 
 The PO chose a single deploy: the SOC 2 code reaches prod through the refactor
 cut-over, not a separate Helm deploy of `6dfb806`.
