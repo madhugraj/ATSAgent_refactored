@@ -64,6 +64,72 @@ k() { kubectl --context $KCTX -n $NS "$@"; }
 - No live workflow re-enabled; `helm history` shows no revision after 107 that we didn't run.
 - Phase 9 (Python services) starts only after ~2 clean days.
 
+### Post-cut-over: RLS appRole switch (not on cut-over day)
+
+PO approved the single-deploy plan: prod stays on its current code and Helm revision until our cut-over, which delivers
+the RLS code. This switch runs afterwards from the refactored repo, as its own 🔒 PO-approved step, **at least 1 day
+after cut-over** (step 3b). Reviewed by the security session. Runbook:
+[`rls-cutover.md`](../../../apps/web/docs/security/rls-cutover.md) (arrives with #145).
+
+**Prerequisites**
+
+- The chart PR #147 is merged and deployed: the migrate Job takes `DATABASE_URL` from `DATABASE_URL_SYSTEM` (the
+  owner) when that key exists. Any script run against prod after the switch (including the encrypt-at-rest scripts)
+  also uses the owner URL.
+- Cluster-admin grants for the operator account, both already in `cluster-admin-grants.yaml`: the cert-manager
+  `certificates` Role in envoy-gateway-system, and `get` on `clusters.postgresql.cnpg.io` in ats-agent-prod (needed to
+  read `managedRolesStatus` in step 2).
+
+**Steps**
+
+1. Create the `ats-agent-db-app` secret (username `atsiq_app`, generated password), per the runbook step 1.
+2. `helm upgrade` with `postgres.appRole.enabled=true`, so CNPG creates the `atsiq_app` role (the owner role lacks
+   CREATEROLE, so migration 0138 only logged a notice). Check that `atsiq_app` is under `byStatus.reconciled` in the
+   Cluster's `managedRolesStatus`.
+3. Re-run the 0139 grant block by hand (0139 is already recorded in `pg_migrations`), **as the owner (`scouts`)**:
+
+   ```sql
+   grant usage on schema public to atsiq_app;
+   grant select, insert, update, delete on all tables in schema public to atsiq_app;
+   grant usage, select on all sequences in schema public to atsiq_app;
+   alter default privileges in schema public grant select, insert, update, delete on tables to atsiq_app;
+   alter default privileges in schema public grant usage, select on sequences to atsiq_app;
+   ```
+
+   Then check:
+   - `select has_table_privilege('atsiq_app', 'candidates', 'select');` returns `t`.
+   - In `public`, `count(*) where relrowsecurity` = **144** and `count(*) where relforcerowsecurity` = **0**.
+   - `scripts/check-rls-coverage.ts` passes against prod.
+
+   3b. **Before the restart:**
+   1. CI's RLS checks are green on the refactored repo (#145 re-keyed `check-system-scope` to the new paths).
+   2. Run the shadow detector (`RLS_SHADOW=file`) on the refactored code in prod, still as the owner, for **at least 1
+      day** of normal traffic and cron cycles. Fix every logged statement before the switch.
+   3. Confirm the parser and the voice worker read `ats-agent-env` and restart together with the app.
+
+4. In `ats-agent-env`, set `DATABASE_URL_SYSTEM` = the owner URL (`scouts`), and `DATABASE_URL` = the same host and
+   database with user `atsiq_app`. Restart the app, parser and voice-worker Deployments. From now on the migrate Job
+   uses the owner URL through `DATABASE_URL_SYSTEM` (#147).
+   Run the manual migrate Job only from the chart at or after #147 (`helm template … -s templates/migrate-job.yaml`),
+   and confirm its spec sets `DATABASE_URL` from `DATABASE_URL_SYSTEM`.
+   - `values-prod.yaml` must not set `migrate.ownerUrlKey` to `""` (it does not set it today, so the chart default
+     `DATABASE_URL_SYSTEM` applies). Check this before the apply.
+   - A completed Job `ats-agent-migrate` from the 0138/0139 run already exists in ats-agent-prod, and Job specs are
+     immutable. **🔒 PO:** delete that Job (a prod change) before the next manual migrate apply.
+5. Verify, using the runbook's step 5 ("Verify", in [Steps](../../../apps/web/docs/security/rls-cutover.md#steps)):
+   - Two organisations each see only their own data.
+   - The platform console lists every organisation.
+   - The public apply page loads, and one offer or upload link opens.
+   - The logs show no `row-level security` or `permission denied` errors.
+   - The agent-tick and email-outbox crons return 200.
+   - Watch the connection pool for 30 minutes.
+
+**Rollback:** point `DATABASE_URL` back at the owner URL and restart. The migrations stay. To remove the policies
+entirely, apply `drizzle/rls/off.sql` as the owner.
+
+**Later, separately:** `sslmode=require` on the DB URLs is its own change and restart, not part of this switch: one
+change at a time.
+
 ## §10 Rollback
 
 | Situation                                  | Action                                                                                                                                                                                           |
