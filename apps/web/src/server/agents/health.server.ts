@@ -2471,6 +2471,113 @@ export const RULES: Rule[] = [
       }));
     },
   },
+  /* ---- candidate privacy and retention (docs/security/dpdp-rights-retention.md) ---- */
+  {
+    id: "privacy.request_overdue",
+    element: "hitl",
+    severity: "critical",
+    description:
+      "A candidate's privacy request (see, correct or delete their data, a complaint, a nominee, or withdrawing consent) has passed its deadline without an answer. The law gives at most 30 days, or one recorded extension. Answer or refuse it with a reason under Organisation → Privacy.",
+    evaluate: async (orgId) => {
+      const r = await rows<{ n: number }>(sql`
+        select count(*)::int n from data_principal_requests
+        where org_id = ${orgId} and status in ('received','verifying','in_progress')
+          and coalesce(extended_until, due_at) < now()`);
+      const n = r[0]?.n ?? 0;
+      return n
+        ? [{ agentType: "*", title: `${n} privacy request(s) overdue`, detail: { overdue: n } }]
+        : [];
+    },
+  },
+  {
+    id: "privacy.request_due_soon",
+    element: "hitl",
+    severity: "warning",
+    description:
+      "A candidate's privacy request is due within 7 days. Answer it, or extend it once with a reason before the deadline, under Organisation → Privacy.",
+    evaluate: async (orgId) => {
+      const r = await rows<{ n: number }>(sql`
+        select count(*)::int n from data_principal_requests
+        where org_id = ${orgId} and status in ('received','verifying','in_progress')
+          and coalesce(extended_until, due_at) between now() and now() + interval '7 days'`);
+      const n = r[0]?.n ?? 0;
+      return n
+        ? [
+            {
+              agentType: "*",
+              title: `${n} privacy request(s) due this week`,
+              detail: { dueSoon: n },
+            },
+          ]
+        : [];
+    },
+  },
+  {
+    id: "privacy.request_unacknowledged",
+    element: "hitl",
+    severity: "serious",
+    description:
+      "A candidate's privacy request has not been acknowledged after 48 hours, usually because the email could not be sent. The law requires an acknowledgement within 72 hours. Send it from Organisation → Privacy.",
+    evaluate: async (orgId) => {
+      const r = await rows<{ n: number }>(sql`
+        select count(*)::int n from data_principal_requests
+        where org_id = ${orgId} and status in ('received','verifying','in_progress')
+          and acknowledged_at is null and received_at < now() - interval '48 hours'`);
+      const n = r[0]?.n ?? 0;
+      return n
+        ? [
+            {
+              agentType: "*",
+              title: `${n} privacy request(s) not acknowledged`,
+              detail: { unacknowledged: n },
+            },
+          ]
+        : [];
+    },
+  },
+  {
+    id: "retention.run_failed",
+    element: "audit",
+    severity: "serious",
+    description:
+      "The last automatic deletion of expired candidate data had errors, so some data past its retention period may still be held. It retries every night; if it keeps failing, the platform team should look at the run log.",
+    evaluate: async (orgId) => {
+      const r = await rows<{ errors: number; ran_at: string }>(sql`
+        select coalesce(jsonb_array_length(errors), 0)::int errors, ran_at from retention_runs
+        where org_id = ${orgId} order by ran_at desc limit 1`);
+      const last = r[0];
+      return last && last.errors > 0
+        ? [
+            {
+              agentType: "*",
+              title: "Automatic deletion had errors",
+              detail: { errors: last.errors, ranAt: last.ran_at },
+            },
+          ]
+        : [];
+    },
+  },
+  {
+    id: "retention.paused",
+    element: "audit",
+    severity: "warning",
+    description:
+      "Automatic deletion of expired candidate data is paused by an owner. It resumes on its own within 30 days; while paused, data past its retention period is still held.",
+    evaluate: async (orgId) => {
+      const r = await rows<{ until: string; reason: string | null }>(sql`
+        select retention_paused_until as until, retention_pause_reason as reason from organizations
+        where id = ${orgId} and retention_paused_until > now()`);
+      return r[0]
+        ? [
+            {
+              agentType: "*",
+              title: "Automatic deletion is paused",
+              detail: { until: r[0].until, reason: r[0].reason },
+            },
+          ]
+        : [];
+    },
+  },
 ];
 
 /* -------------------------------------------------------------- evaluation */

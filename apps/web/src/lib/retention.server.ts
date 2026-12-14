@@ -412,8 +412,8 @@ export async function selectDue(orgId: string, p: Record<RetentionClass, number>
   const aiInterviewTranscripts = (
     await rowsOf<{ id: string }>(sql`
       select i.id from ai_interviews i
-      where i.org_id = ${orgId} and coalesce(i.completed_at, i.scheduled_at, i.created_at) <= now() - ${days("call_media")}
-        and (i.transcription is not null or i.transcription_detail is not null)`)
+      where i.org_id = ${orgId} and i.created_at <= now() - ${days("call_media")}
+        and (i.transcript <> '[]'::jsonb or i.summary is not null)`)
   ).map((r) => r.id);
   const inbox = (
     await rowsOf<{ id: string }>(sql`
@@ -528,7 +528,7 @@ export async function runRetention(
       await db.execute(sql`delete from interview_transcripts
         where org_id = ${orgId} and id in ${sql.raw(`(${due.interviewTranscripts.map((i) => `'${uuid(i)}'`).join(",")})`)}`);
     if (due.aiInterviewTranscripts.length)
-      await db.execute(sql`update ai_interviews set transcription = null, transcription_detail = null
+      await db.execute(sql`update ai_interviews set transcript = '[]'::jsonb, summary = null
         where org_id = ${orgId} and id in ${sql.raw(`(${due.aiInterviewTranscripts.map((i) => `'${uuid(i)}'`).join(",")})`)}`);
     if (due.inbox.length)
       await db.execute(sql`delete from inbox_messages
