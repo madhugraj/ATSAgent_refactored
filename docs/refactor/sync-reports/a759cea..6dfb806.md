@@ -124,3 +124,32 @@ tables in schema: 161
 
 ok — every table owned
 ```
+
+## Resolutions (2026-12-14)
+
+The product owner approved deploying live's SOC 2 release (#259 encrypt-at-rest, #261 RLS M1–M4) before cut-over. The source is live `origin/dev/combined` at `6dfb806`, read through the shared no-checkout clone. The live working copy was never touched. **The final sha waits for the reviewer's confirmation of what prod runs.**
+
+**Migrations:** 0138 `rls_roles` and 0139 `rls_policies` land byte-identical. `parity.mjs --ref 6dfb806` finds 144 live migrations, 0 missing or different, and 1267 files with 0 missing.
+
+**Ruling 40 (row-level security scope → `@ats/db`):** `org-scope`, `org-scoped-client`, `rls-shadow`, `rls-tables` and `link-scope` move into `packages/db/src/server/`. They are exported from `@ats/db/server`, and the old app paths are named re-export shims. `db.ts` wraps the tenant pool in `orgScopedClient` exactly as live does, so every package statement inherits the scope.
+
+| Conflict                                  | Owner | Resolution                                                                                                                                                                                                                              |
+| ----------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/db/src/server/db.ts`            | Dev 1 | Our `@ats/config` env and `./schema`, plus live's `orgScopedClient` from the moved module.                                                                                                                                              |
+| `apps/web/src/lib/auth.middleware.ts`     | Dev 1 | Our `@ats/auth` core imports, plus `linkOrg`, `withOrg` and `withSystem` from `@ats/db/server`. Live's `activeOrgOf` `withSystem` wrap goes into `@ats/auth` core, where `activeOrgOf` lives here. Every middleware wrap is as live.    |
+| `apps/web/src/lib/apply.functions.ts`     | Dev 1 | Keep the thin wrappers. Live's `linkScope("job")` middleware is added to both server functions.                                                                                                                                         |
+| `apps/web/src/server.ts`                  | Dev 1 | Kept main's thin wrapper (the merge had spliced in live's whole old file). Live's two system-scope paths: `/api/public` and `/api/auth` → `@ats/platform-http` pipeline `isSystemScopePath`; the hosted agent API → `agent-api.server`. |
+| `apps/web/package.json`                   | Dev 1 | Our scripts. Live's `rls:gen` is reached through `bun scripts/gen-rls-policies.ts` from the root.                                                                                                                                       |
+| `.github/workflows/ci.yml`                | Dev 1 | Live's RLS step (generate --check, coverage, system-scope allow-list, separate `atsiq_rls` DB as `atsiq_app`, `rls-enforce.test`), with our `packages/db/scripts/migrate-pg.mjs`.                                                       |
+| `packages/candidates/.../erase.server.ts` | Dev 1 | Import-only hunk: live's `onboardingDocuments` and `deletePrefix` through `@ats/db/server` and `@ats/storage/server` (Dev 2, please confirm).                                                                                           |
+| `packages/storage/.../storage.ts`         | Dev 1 | Import-only hunk: live's crypto through `@ats/security/server`. `@ats/storage` declares `@ats/config` and `@ats/security` (Dev 2, please confirm).                                                                                      |
+
+**Live code that reached moved modules:** comms `email-outbox` `withOrg` now comes from `@ats/db/server`. `@ats/db` schema's #259 field encryption imports `@ats/security/server`, and `@ats/db` declares `@ats/security`. Live's new tests `org-scope`, `link-scope` and `rls-enforce` import the schema through `../apps/web/drizzle/schema`.
+
+**Tooling:** `gen-rls-policies.ts` reads `packages/db/src/server/schema.ts` and writes `packages/db/drizzle/rls/*.sql` plus `packages/db/src/server/rls-tables.ts`. `--check` is clean (143 tables), so the output is byte-identical to live's. `check-rls-coverage.ts` reports RLS on for all 144 tenant tables. `check-system-scope.ts` scans `apps/web/src` and `packages/*/src`, and the allow-list is re-keyed to the same 14 calls as live: platform-http pipeline 1, agent-api 1, `@ats/auth` core 1, auth.middleware 1, `@ats/db` link-scope 1, org.functions 3, pool-list 2, queries.functions 2, agents/runtime 1, voice/worker 1.
+
+**Screening-call test:** live's 72ee4f98 widens the assertion to a week instead of pinning the clock, which is not equivalent. Our #141 pin stays, per the test-only divergence note in 60c03b7..0d8455a.
+
+**Same exposure as live (noted, not fixed):** package background loops (distribution boards poll/ingest, knowledge thesaurus, observability slo) have no `withSystem` in live either. Under FORCE RLS they would read no tenant rows.
+
+**depcruise:** 51, WARN_MAX unchanged. **agents:lock:** unchanged.
