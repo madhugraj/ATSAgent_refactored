@@ -38,6 +38,12 @@ export const EXPLICIT = {
   "src/lib/round-email-budget.server.ts": "comms",
   "src/lib/document-checks.ts": "onboarding",
   "src/lib/document-upload.server.ts": "onboarding",
+  // ruling 40: row-level security org scope is owned by @ats/db.
+  "src/server/org-scope.ts": "db",
+  "src/server/org-scoped-client.ts": "db",
+  "src/server/rls-shadow.ts": "db",
+  "src/server/rls-tables.ts": "db",
+  "src/server/link-scope.ts": "db",
 };
 
 export const RULES = [

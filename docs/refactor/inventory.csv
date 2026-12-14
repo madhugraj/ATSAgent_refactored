@@ -631,12 +631,15 @@ src/server/insight-window.ts,analytics,server,planned,apps/web/src/server/insigh
 src/server/insights-runner.server.ts,analytics,server,planned,apps/web/src/server/insights-runner.server.ts
 src/server/insights.server.ts,analytics,server,planned,apps/web/src/server/insights.server.ts
 src/server/integration-seeds.server.ts,org,server,planned,apps/web/src/server/integration-seeds.server.ts
+src/server/link-scope.ts,db,server,planned,apps/web/src/server/link-scope.ts
 src/server/log.ts,observability,server,moved,packages/observability/src/server/log.ts
 src/server/ontology/concept-ontology.server.ts,analytics,server,planned,apps/web/src/server/ontology/concept-ontology.server.ts
 src/server/ontology/requirement-supply.server.ts,analytics,server,planned,apps/web/src/server/ontology/requirement-supply.server.ts
 src/server/org-agreements.server.ts,legal,server,moved,packages/legal/src/server/org-agreements.server.ts
 src/server/org-currency.ts,org,server,moved,@ats/org/server
 src/server/org-ontology.server.ts,org,server,planned,apps/web/src/server/org-ontology.server.ts
+src/server/org-scope.ts,db,server,planned,apps/web/src/server/org-scope.ts
+src/server/org-scoped-client.ts,db,server,planned,apps/web/src/server/org-scoped-client.ts
 src/server/org-setup.server.ts,org,server,planned,apps/web/src/server/org-setup.server.ts
 src/server/panel/assess.server.ts,interviews,server,planned,apps/web/src/server/panel/assess.server.ts
 src/server/panel/prompts.ts,interviews,server,planned,apps/web/src/server/panel/prompts.ts
@@ -650,6 +653,8 @@ src/server/rate-limit.ts,platform-http,server,moved,packages/platform-http/src/s
 src/server/redteam/check.server.ts,ai,server,moved,packages/ai/src/server/redteam/check.server.ts
 src/server/redteam/probes.ts,ai,server,moved,packages/ai/src/server/redteam/probes.ts
 src/server/request-context.ts,observability,server,moved,packages/observability/src/server/request-context.ts
+src/server/rls-shadow.ts,db,server,planned,apps/web/src/server/rls-shadow.ts
+src/server/rls-tables.ts,db,server,planned,apps/web/src/server/rls-tables.ts
 src/server/safe-fetch.ts,security,server,moved,packages/security/src/server/safe-fetch.ts
 src/server/slo.server.ts,observability,server,moved,packages/observability/src/server/slo.server.ts
 src/server/slo.ts,observability,server,moved,packages/observability/src/server/slo.ts
