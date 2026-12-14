@@ -2253,8 +2253,8 @@ export const inboxMessages = pgTable(
     candidateId: uuid("candidate_id"),
     requisitionId: uuid("requisition_id"),
     providerMessageId: text("provider_message_id"),
-    /** Attachment text kept while a "could not be checked" mail is retried (0140). */
-    heldText: text("held_text"),
+    /** Attachment (CV) text kept while a "could not be checked" mail is retried (0140); encrypted at rest. */
+    heldText: encryptedText("held_text"),
     retryAttempts: integer("retry_attempts").notNull().default(0),
     retryAfter: timestamp("retry_after", { withTimezone: true }),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),

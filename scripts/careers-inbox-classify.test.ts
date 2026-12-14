@@ -16,12 +16,14 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 // Fake OAuth app values for the Connect URL test (read when config loads).
 process.env["MICROSOFT_OAUTH_CLIENT_ID"] ??= "test-client-id";
 process.env["MICROSOFT_OAUTH_CLIENT_SECRET"] ??= "test-client-secret";
 process.env["OAUTH_STATE_SECRET"] ??= "test-oauth-state-secret-at-least-32-characters";
+// held_text is encrypted at rest (a test key; data-at-rest.test.ts does the same).
+process.env["SECRET_ENCRYPTION_KEY"] ??= Buffer.alloc(32, 7).toString("base64");
 
 const realGateway = await import("@ats/ai/server");
 const classified: string[] = [];
@@ -343,5 +345,58 @@ describe("AI outage: held, retried automatically, then left for HR", () => {
     expect(run.filed).toBe(1);
     expect((await rowOf(id)).status).toBe("imported");
     expect(await candidateByEmail("held.two@example.com")).toBeDefined();
+  });
+});
+
+describe("held text is personal data", () => {
+  test("stored encrypted, and cleared when the sender is erased", async () => {
+    const { eraseCandidatesCore } = await import("@ats/candidates/server");
+    const id = `cls-held3-${stamp}@mail.example`;
+    // Their CV was filed earlier; a later mail is held during an outage.
+    gatewayDown = false;
+    await inbox.receiveMail({
+      to,
+      from: "Held Three <held.three@example.com>",
+      subject: "Application",
+      text: "CV attached.",
+      messageId: `cls-held3a-${stamp}@mail.example`,
+      attachments: [
+        { filename: "cv.txt", contentType: "text/plain", content: b64(CV("Held Three")) },
+      ],
+    });
+    gatewayDown = true;
+    await inbox.receiveMail({
+      to,
+      from: "Held Three <held.three@example.com>",
+      subject: "Updated CV",
+      text: "New CV attached.",
+      messageId: id,
+      attachments: [
+        { filename: "cv2.txt", contentType: "text/plain", content: b64(CV("Held Three")) },
+      ],
+    });
+    gatewayDown = false;
+    const raw = await db.execute<{ held_text: string | null }>(
+      sql`select held_text from inbox_messages where provider_message_id = ${id}`,
+    );
+    const stored = (Array.isArray(raw) ? raw : (raw as { rows: unknown[] }).rows)[0] as {
+      held_text: string | null;
+    };
+    expect(stored.held_text).toStartWith("enc:");
+    expect(stored.held_text).not.toContain("payments platform");
+    const [row] = await db
+      .select({ heldText: inboxMessages.heldText })
+      .from(inboxMessages)
+      .where(eq(inboxMessages.providerMessageId, id));
+    expect(row!.heldText).toContain("payments platform");
+
+    const cand = await candidateByEmail("held.three@example.com");
+    await eraseCandidatesCore(orgId, [cand!.id]);
+    const [after] = await db
+      .select({ heldText: inboxMessages.heldText, retryAfter: inboxMessages.retryAfter })
+      .from(inboxMessages)
+      .where(eq(inboxMessages.providerMessageId, id));
+    expect(after!.heldText).toBeNull();
+    expect(after!.retryAfter).toBeNull();
   });
 });
