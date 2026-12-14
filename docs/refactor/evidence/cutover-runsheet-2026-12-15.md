@@ -139,6 +139,9 @@ after cut-over** (step 3b). Reviewed by the security session. Runbook:
    - The agent-tick and email-outbox crons return 200.
    - Watch the connection pool for 30 minutes.
 
+6. On switch day, change the database-isolation wording in `product-catalogue.ts` and user-manual §25 to present
+   tense (one copy PR).
+
 **Rollback:** point `DATABASE_URL` back at the owner URL and restart. The migrations stay. To remove the policies
 entirely, apply `drizzle/rls/off.sql` as the owner.
 
