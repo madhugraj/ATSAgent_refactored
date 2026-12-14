@@ -12,14 +12,17 @@ k() { kubectl --context $KCTX -n $NS "$@"; }
 
 ## Prerequisites (must be true by Mon 14 Dec, 21:00 IST)
 
-| #   | Prerequisite                                                                                                                                       | Check                                               |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| P1  | A cluster admin applied the operator RBAC grants (held privately with the reviewer and PO)                                                         | the permission checks at 10:03 say `yes` everywhere |
-| P2  | Monday backups done (#139 M0–M8): first base backup completed, WAL archiving on, one MinIO mirror run, test restore passed, chart-parity PR merged | names and times written in §3 below                 |
-| P3  | 🔒 PO Monday: the clean live-chart upgrade → **rev 106 "deployed"**, no ReplicaSet change. This is the rollback target                             | `helm history` shows 106 deployed                   |
-| P4  | Prod check 2 recomputed against rev 106: only the adoption-list objects added                                                                      | evidence report updated                             |
-| P5  | Local prod copy, dump and PG16 deleted and recorded                                                                                                | evidence report "Deletions"                         |
-| P6  | Refactor `main` green at the SHA to deploy; SHA announced                                                                                          | `gh run list -b main`                               |
+Day-1 = Mon 14 Dec (backups and baseline); Day 0 = Tue 15 Dec, 10:00–12:30 IST (cut-over), confirmed by the PO.
+**NO-GO:** if P1 is not applied by 21:00 IST on Day-1, Day 0 is NO-GO (the §7 Helm step cannot run without it).
+
+| #   | Prerequisite                                                                                                                                                                                                                                                                            | Check                                               |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| P1  | A cluster admin applied the operator RBAC grants (held privately with the reviewer and PO)                                                                                                                                                                                              | the permission checks at 10:03 say `yes` everywhere |
+| P2  | Monday backups done (#139 M0–M8): first base backup completed, WAL archiving on, one MinIO mirror run, test restore passed, chart-parity PR merged. Deviation (PO-approved 14 Dec): both backup GSAs live in `$BACKUP_PROJECT`, not `$GCP_PROJECT`; a GCP admin adds the 4 IAM bindings | names and times written in §3 below                 |
+| P3  | 🔒 PO Monday: the clean live-chart upgrade → **rev 108 "deployed"** (rev 107's values + `--set image.tag=<live image tag>`), no ReplicaSet change. Rollback target                                                                                                                      | `helm history` shows 108 deployed                   |
+| P4  | Prod check 2 recomputed against rev 108: only the adoption-list objects added                                                                                                                                                                                                           | evidence report updated                             |
+| P5  | Local prod copy, dump and PG16 deleted and recorded                                                                                                                                                                                                                                     | evidence report "Deletions"                         |
+| P6  | Refactor `main` green at the SHA to deploy; SHA announced                                                                                                                                                                                                                               | `gh run list -b main`                               |
 
 ## Minute by minute
 
@@ -27,12 +30,12 @@ k() { kubectl --context $KCTX -n $NS "$@"; }
 | ------ | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | 09:45  | §0 roll call                          | operator, reviewer, PO reachable                                                                                                                                                                                                                                                                                                                                                                                                                                                        | all present                                                                                    | PO unreachable                                                                  |
 | 10:00  | **🔒 PO §0 window**                   | PO approves the window 10:00–13:00                                                                                                                                                                                                                                                                                                                                                                                                                                                      | written approval                                                                               | no approval                                                                     |
-| 10:02  | §0 record                             | `helm --kube-context $KCTX -n $NS history ats-agent --max 1`                                                                                                                                                                                                                                                                                                                                                                                                                            | **106 deployed** (Monday)                                                                      | anything but 106 deployed                                                       |
+| 10:02  | §0 record                             | `helm --kube-context $KCTX -n $NS history ats-agent --max 1`                                                                                                                                                                                                                                                                                                                                                                                                                            | **108 deployed** (Day-1)                                                                       | anything but 108 deployed                                                       |
 | 10:03  | §0 permissions (deploying identity)   | `kubectl --context $KCTX auth can-i …` for each entry on the private pre-check list (the gateway TLS certificate; the CNPG cluster)                                                                                                                                                                                                                                                                                                                                                     | every line `yes`                                                                               | any `no`                                                                        |
 | 10:05  | §0 record                             | `gh -R $L workflow list --all --json path,state -q '.[] \| "\(.path) \(.state)"'`                                                                                                                                                                                                                                                                                                                                                                                                       | write all three states down (were `active` on 10 Dec)                                          | —                                                                               |
 | 10:07  | **🔒 PO §1b disable live deploys**    | `for w in deploy-gke.yml deploy.yml fix-drift.yml; do gh -R $L workflow disable "$w"; done`                                                                                                                                                                                                                                                                                                                                                                                             | all three `disabled_manually`                                                                  | any still active                                                                |
 | 10:09  | §1b in-flight runs                    | `gh -R $L run list --status in_progress --limit 20`                                                                                                                                                                                                                                                                                                                                                                                                                                     | none of the three                                                                              | one running: wait or cancel, then re-check                                      |
-| 10:10  | §1 sync confirmed                     | the last sync PR's `SOURCE_SHA` = the frozen live SHA (a759cea1 unless a later sync landed)                                                                                                                                                                                                                                                                                                                                                                                             | matches                                                                                        | live moved since: STOP, Dev 1 re-syncs                                          |
+| 10:10  | §1 sync confirmed                     | the last sync PR's `SOURCE_SHA` = the frozen live SHA **6dfb806d** (`6dfb806db9494c1d49317f0910ed435f312f34b3`, #261 SOC 2/RLS; synced by #145, merge 12ce419)                                                                                                                                                                                                                                                                                                                          | matches                                                                                        | live moved since: STOP, Dev 1 re-syncs                                          |
 | 10:15  | §2 parity gate                        | `node scripts/refactor/parity.mjs <live checkout at frozen SHA> --cutover`                                                                                                                                                                                                                                                                                                                                                                                                              | exit 0: 0 missing, 0 pending conversion, 0 pending prod-only                                   | non-zero                                                                        |
 | 10:20  | **🔒 PO §2 exclusions**               | PO fills `ackedBy` for each `EXCLUDED_PROD_OBJECTS` entry (`CronJob/backfill-role-closed`)                                                                                                                                                                                                                                                                                                                                                                                              | signed                                                                                         | unsigned                                                                        |
 | 10:25  | §3 backups fresh                      | `k get backups.postgresql.cnpg.io --sort-by=.metadata.creationTimestamp \| tail -2`; `k get cluster ats-agent-db -o jsonpath='{.status.conditions[?(@.type=="ContinuousArchiving")].status}'`                                                                                                                                                                                                                                                                                           | a Backup from **today** `completed`; `True`                                                    | older than today, or not `True`: take an on-demand Backup, wait for `completed` |
@@ -44,7 +47,7 @@ k() { kubectl --context $KCTX -n $NS "$@"; }
 | 11:05  | §5 server dry run                     | `deploy-helm.sh` dry run again (renders `helm upgrade --dry-run=server`)                                                                                                                                                                                                                                                                                                                                                                                                                | succeeds                                                                                       | "cannot be imported"                                                            |
 | 11:08  | §5 diff (no helm-diff plugin)         | `helm get manifest` (Secrets stripped, /tmp 600) vs the render, by kind/name                                                                                                                                                                                                                                                                                                                                                                                                            | no adoption-list object "added"                                                                | any "added"; **the PVC added is a hard STOP**: un-adopt and stop                |
 | 11:12  | §6 migrations                         | new files between live 0d8455a and `<SHA>` in `packages/db/drizzle/pg-migrations/`                                                                                                                                                                                                                                                                                                                                                                                                      | none (prod already at 148; guard says 0 pending) → `--migrations none`                         | any new file: 🔒 PO, backup < few hours, migrate Job                            |
-| 11:15  | **🔒 PO §7 upgrade**                  | `scripts/deploy-helm.sh --sha <SHA> --cutover-approved --migrations none`                                                                                                                                                                                                                                                                                                                                                                                                               | guards pass; boot-proof hook passes; `--atomic --wait` completes; smoke passes                 | hook or rollout fails: `--atomic` keeps 106 (see §10)                           |
+| 11:15  | **🔒 PO §7 upgrade**                  | `scripts/deploy-helm.sh --sha <SHA> --cutover-approved --migrations none`                                                                                                                                                                                                                                                                                                                                                                                                               | guards pass; boot-proof hook passes; `--atomic --wait` completes; smoke passes                 | hook or rollout fails: `--atomic` keeps 108 (see §10)                           |
 | ~11:50 | §7 record                             | `helm history ats-agent --max 2`                                                                                                                                                                                                                                                                                                                                                                                                                                                        | **107 deployed**                                                                               | —                                                                               |
 | 11:50  | §8.1 health                           | `curl -s -o /dev/null -w '%{http_code}' https://www.scouts.yavar.ai/healthz`; go-live check (sign in, open a candidate, view a CV, search)                                                                                                                                                                                                                                                                                                                                              | 200; all four work                                                                             | any failure → §10                                                               |
 | 11:55  | §8.2 Deployments                      | `k get deploy`                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | app, parser, voice-worker, minio Ready (voice-worker may take ~32 min)                         | not Ready after 40 min                                                          |
@@ -61,16 +64,94 @@ k() { kubectl --context $KCTX -n $NS "$@"; }
 - **Watch the first real candidate upload** through a document upload link: the automatic document checks were not
   exercised locally (the AI stub can't pass them). Check the document's checks and status in HR's view.
 - Nightly: the 03:00 ScheduledBackup completes; the MinIO mirror Job completes with matching counts.
-- No live workflow re-enabled; `helm history` shows no revision after 107 that we didn't run.
+- No live workflow re-enabled; `helm history` shows no revision after the §7 one (109) that we didn't run.
+- CI flake: `scripts/panel-simulation.test.ts` "L3 panel agent > disagree" hit its 5 s timeout 3 times (#147); give it an explicit timeout in a tests-only PR.
 - Phase 9 (Python services) starts only after ~2 clean days.
+
+### Post-cut-over: local alignment (🔒 PO step: :9000 is the PO's own server)
+
+1. Stop :9000 by its PID or port only (`lsof -ti :9000`), never by pattern.
+2. Start :9000 from an ATSAgent_refactored checkout at exactly the deployed SHA, with its own `bun install` (a shared
+   `node_modules` symlink loads the wrong `@ats/*` packages), against the PO's local DB. Leave `SMTP_URL` and
+   `MICROSOFT_OAUTH_*` blank unless real mail is intended.
+3. Record three SHAs side by side in the evidence report: `origin/main`; the prod image tag plus the newest
+   `pg_migrations` row; and the :9000 commit. All must match.
+4. :9001 (the Manning copy): open question for the PO: align it the same way, or record that it is deliberately
+   separate.
+
+### Post-cut-over: RLS appRole switch (not on cut-over day)
+
+PO approved the single-deploy plan: prod stays on its current code and Helm revision until our cut-over, which delivers
+the RLS code. This switch runs afterwards from the refactored repo, as its own 🔒 PO-approved step, **at least 1 day
+after cut-over** (step 3b). Reviewed by the security session. Runbook:
+[`rls-cutover.md`](../../../apps/web/docs/security/rls-cutover.md) (arrives with #145).
+
+**Prerequisites**
+
+- The chart PR #147 is merged and deployed: the migrate Job takes `DATABASE_URL` from `DATABASE_URL_SYSTEM` (the
+  owner) when that key exists. Any script run against prod after the switch (including the encrypt-at-rest scripts)
+  also uses the owner URL.
+- Cluster-admin grants for the operator account, both already in `cluster-admin-grants.yaml`: the cert-manager
+  `certificates` Role in envoy-gateway-system, and `get` on `clusters.postgresql.cnpg.io` in ats-agent-prod (needed to
+  read `managedRolesStatus` in step 2).
+
+**Steps**
+
+1. Create the `ats-agent-db-app` secret (username `atsiq_app`, generated password), per the runbook step 1.
+2. `helm upgrade` with `postgres.appRole.enabled=true`, so CNPG creates the `atsiq_app` role (the owner role lacks
+   CREATEROLE, so migration 0138 only logged a notice). Check that `atsiq_app` is under `byStatus.reconciled` in the
+   Cluster's `managedRolesStatus`.
+3. Re-run the 0139 grant block by hand (0139 is already recorded in `pg_migrations`), **as the owner (`scouts`)**:
+
+   ```sql
+   grant usage on schema public to atsiq_app;
+   grant select, insert, update, delete on all tables in schema public to atsiq_app;
+   grant usage, select on all sequences in schema public to atsiq_app;
+   alter default privileges in schema public grant select, insert, update, delete on tables to atsiq_app;
+   alter default privileges in schema public grant usage, select on sequences to atsiq_app;
+   ```
+
+   Then check:
+   - `select has_table_privilege('atsiq_app', 'candidates', 'select');` returns `t`.
+   - In `public`, `count(*) where relrowsecurity` = **144** and `count(*) where relforcerowsecurity` = **0**.
+   - `scripts/check-rls-coverage.ts` passes against prod.
+
+   3b. **Before the restart:**
+   1. CI's RLS checks are green on the refactored repo (#145 re-keyed `check-system-scope` to the new paths).
+   2. Run the shadow detector (`RLS_SHADOW=file`) on the refactored code in prod, still as the owner, for **at least 1
+      day** of normal traffic and cron cycles. Fix every logged statement before the switch.
+   3. Confirm the parser and the voice worker read `ats-agent-env` and restart together with the app.
+
+4. In `ats-agent-env`, set `DATABASE_URL_SYSTEM` = the owner URL (`scouts`), and `DATABASE_URL` = the same host and
+   database with user `atsiq_app`. Restart the app, parser and voice-worker Deployments. From now on the migrate Job
+   uses the owner URL through `DATABASE_URL_SYSTEM` (#147).
+   Run the manual migrate Job only from the chart at or after #147 (`helm template … -s templates/migrate-job.yaml`),
+   and confirm its spec sets `DATABASE_URL` from `DATABASE_URL_SYSTEM`.
+   - `values-prod.yaml` must not set `migrate.ownerUrlKey` to `""` (it does not set it today, so the chart default
+     `DATABASE_URL_SYSTEM` applies). Check this before the apply.
+   - A completed Job `ats-agent-migrate` from the 0138/0139 run already exists in ats-agent-prod, and Job specs are
+     immutable. **🔒 PO:** delete that Job (a prod change) before the next manual migrate apply.
+5. Verify, using the runbook's step 5 ("Verify", in [Steps](../../../apps/web/docs/security/rls-cutover.md#steps)):
+   - Two organisations each see only their own data.
+   - The platform console lists every organisation.
+   - The public apply page loads, and one offer or upload link opens.
+   - The logs show no `row-level security` or `permission denied` errors.
+   - The agent-tick and email-outbox crons return 200.
+   - Watch the connection pool for 30 minutes.
+
+**Rollback:** point `DATABASE_URL` back at the owner URL and restart. The migrations stay. To remove the policies
+entirely, apply `drizzle/rls/off.sql` as the owner.
+
+**Later, separately:** `sslmode=require` on the DB URLs is its own change and restart, not part of this switch: one
+change at a time.
 
 ## §10 Rollback
 
 | Situation                                  | Action                                                                                                                                                                                           |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Hook or rollout fails in §7                | Nothing: `--atomic` keeps rev 106. Un-adopt (remove label + annotations) if the window ends                                                                                                      |
-| Clean rollout, bad release                 | **🔒 PO:** `helm --kube-context $KCTX -n $NS rollback ats-agent 106`                                                                                                                             |
-| **Never**                                  | **Do NOT roll back to 98.** It would downgrade the images below what prod runs. The target is the recorded clean live revision, 106                                                              |
+| Hook or rollout fails in §7                | Nothing: `--atomic` keeps rev 108. Un-adopt (remove label + annotations) if the window ends                                                                                                      |
+| Clean rollout, bad release                 | **🔒 PO:** `helm --kube-context $KCTX -n $NS rollback ats-agent 108`                                                                                                                             |
+| **Never**                                  | **Do NOT roll back to 98.** It would downgrade the images below what prod runs. The target is the recorded clean live revision, 108 (106 and 107 are failed revisions)                           |
 | After any rollback                         | The live chart's manifest has no backup objects: **re-apply #139 M4–M6** (Cluster backup block, ScheduledBackup, mirror CronJob + its ServiceAccount) straight away, and check archiving resumes |
 | Live must own the objects again            | Un-adopt the adoption list; check the PVC still exists                                                                                                                                           |
 | A migration ran and old code can't read it | Point-in-time restore into a **new** cluster from the §3 backup; never in place                                                                                                                  |
