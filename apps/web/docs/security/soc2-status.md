@@ -5,7 +5,9 @@
 what is protected, what is proven, what is still open, and who owns it.
 Update it in the same change as any control.
 
-Last checked: 2026-12-13. Prod runs `dfe66c7` (dev/combined), migrations to 0137.
+Last checked: 2026-12-14. Prod runs code `dfe66c7`; its database is at migration **0139** (RLS
+policies present, not yet enforced). Live `dev/combined` is frozen at `6dfb806`; this repo
+(ATSAgent_refactored) carries that code and becomes prod at the cut-over (§8).
 
 SOC 2 is an audit by an independent CPA firm, not something software can
 claim on its own. This page tracks readiness for the Security, Confidentiality
@@ -24,42 +26,42 @@ and Privacy criteria. "Done" means built and tested; "In prod" means live.
 
 ## 2. Tenant isolation (who can see which organisation's data)
 
-| Control                                                                                                     | Status                                                     | Evidence                                                                              |
-| ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Every tenant query filters on `org_id` in app code                                                          | In prod                                                    | AGENTS.md invariant, `src/lib/auth.middleware.ts`                                     |
-| Postgres row-level security on 143 tenant tables + pool shares                                              | **Done, not in prod** (PRs #255–#258, #260)                | migration 0139, `scripts/rls-enforce.test.ts`, live runs on 2026-12-12 and 2026-12-13 |
-| App connects as `atsiq_app` (filtered); migrations and cross-org jobs as owner                              | **Not in prod**: the cutover step in the deploy plan below | `docs/security/rls-cutover.md`                                                        |
-| Public links, agent runs, outbox email scoped to one organisation                                           | **Done, not in prod** (#260)                               | `src/server/link-scope.ts`                                                            |
-| CI blocks new tenant tables without RLS, and new cross-org code                                             | **Done, not in prod**                                      | `scripts/check-rls-coverage.ts`, `scripts/check-system-scope.ts`                      |
-| Remaining cron jobs (CV processing, syncs, distribution, screening prep, boards, inbox) narrowed to one org | Open: follow-up                                            | rls-design.md §2b                                                                     |
+| Control                                                                                                     | Status                                                                    | Evidence                                                                              |
+| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Every tenant query filters on `org_id` in app code                                                          | In prod                                                                   | AGENTS.md invariant, `src/lib/auth.middleware.ts`                                     |
+| Postgres row-level security on 143 tenant tables + pool shares                                              | **Policies in prod DB** (0139, 2026-12-14), not enforced until the switch | migration 0139, `scripts/rls-enforce.test.ts`, live runs on 2026-12-12 and 2026-12-13 |
+| App connects as `atsiq_app` (filtered); migrations and cross-org jobs as owner                              | **Not in prod**: the cutover step in the deploy plan below                | `docs/security/rls-cutover.md`                                                        |
+| Public links, agent runs, outbox email scoped to one organisation                                           | Code ships at the cut-over (§8)                                           | `src/server/link-scope.ts`                                                            |
+| CI blocks new tenant tables without RLS, and new cross-org code                                             | Done; must run in this repo's CI with paths updated (§8)                  | `scripts/check-rls-coverage.ts`, `scripts/check-system-scope.ts`                      |
+| Remaining cron jobs (CV processing, syncs, distribution, screening prep, boards, inbox) narrowed to one org | Open: follow-up                                                           | rls-design.md §2b                                                                     |
 
 ## 3. Access, accounts and audit
 
-| Control                                                             | Status                                      | Evidence              |
-| ------------------------------------------------------------------- | ------------------------------------------- | --------------------- |
-| Sessions in the database, Secure/HttpOnly cookies, scrypt passwords | In prod                                     | SECURITY.md           |
-| Step-up re-authentication for offer release and bulk reject         | In prod                                     | SECURITY.md           |
-| Privileged actions written to `audit_log`                           | In prod                                     | `src/server/audit.ts` |
-| Rate limits on public routes and RPCs                               | In prod                                     | `src/server.ts`       |
-| Separate database roles (app / system / read-only)                  | Built (0138); roles not yet created in prod | rls-cutover.md        |
-| Database-level audit log (pgaudit)                                  | **Open**                                    | —                     |
-| Who has prod database / cluster access, reviewed quarterly          | **Open (organisational)**                   | —                     |
+| Control                                                             | Status                                                                                                               | Evidence              |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| Sessions in the database, Secure/HttpOnly cookies, scrypt passwords | In prod                                                                                                              | SECURITY.md           |
+| Step-up re-authentication for offer release and bulk reject         | In prod                                                                                                              | SECURITY.md           |
+| Privileged actions written to `audit_log`                           | In prod                                                                                                              | `src/server/audit.ts` |
+| Rate limits on public routes and RPCs                               | In prod                                                                                                              | `src/server.ts`       |
+| Separate database roles (app / system / read-only)                  | 0138 applied; roles not created (owner lacks CREATEROLE); `atsiq_app` comes from the CNPG managed role at the switch | rls-cutover.md        |
+| Database-level audit log (pgaudit)                                  | **Open**                                                                                                             | —                     |
+| Who has prod database / cluster access, reviewed quarterly          | **Open (organisational)**                                                                                            | —                     |
 
 ## 4. Data in transit
 
-| Control                                                                             | Status                                                          | Evidence                  |
-| ----------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------- |
-| HTTPS for every user-facing request                                                 | In prod                                                         | GKE gateway + certificate |
-| App to database inside the cluster                                                  | **Not encrypted**: 6 of 6 connections without TLS on 2026-12-13 | `pg_stat_ssl`             |
-| Fix: `sslmode=require` in `DATABASE_URL` (the database operator already serves TLS) | **Open**: next change after the cutover                         | —                         |
+| Control                                                                             | Status                                                                 | Evidence                  |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------- |
+| HTTPS for every user-facing request                                                 | In prod                                                                | GKE gateway + certificate |
+| App to database inside the cluster                                                  | **Not encrypted**: 6 of 6 connections without TLS on 2026-12-13        | `pg_stat_ssl`             |
+| Fix: `sslmode=require` in `DATABASE_URL` (the database operator already serves TLS) | **Open**: its own step after the appRole switch (one change at a time) | —                         |
 
 ## 5. Backups and recovery
 
-| Control                                              | Status                                                                                       | Evidence          |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------- |
-| Database backups (scheduled, encrypted, off-cluster) | **Unknown**: my account cannot read the backup resources; none are defined in our Helm chart | needs a GCP admin |
-| Restore tested                                       | **Open**                                                                                     | —                 |
-| Code backups                                         | `git bundle` to gs://atsiq/backups                                                           | —                 |
+| Control                                              | Status                                                                                                                | Evidence         |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| Database backups (scheduled, encrypted, off-cluster) | **In progress**: Monday 14 Dec backup work (base backup, WAL archiving, MinIO mirror) is a cut-over prerequisite (P2) | refactor PR #139 |
+| Restore tested                                       | **In progress**: test restore is part of P2                                                                           | refactor PR #139 |
+| Code backups                                         | `git bundle` to gs://atsiq/backups                                                                                    | —                |
 
 ## 6. Local and test data
 
@@ -76,24 +78,21 @@ and Privacy criteria. "Done" means built and tested; "In prod" means live.
 - Choosing an auditor, a readiness assessment, then a Type I and later a Type II report.
 - Employee security training and background checks.
 
-## 8. One-shot deployment plan
+## 8. Deployment plan (agreed with the PO, 2026-12-14)
 
-Everything code-side ships together from one tested branch.
+The PO chose a single deploy: the SOC 2 code reaches prod through the refactor
+cut-over, not a separate Helm deploy of `6dfb806`.
 
-1. **Review**: PRs #255–#258 and #260 get reviewer verdicts.
-2. **Merge** the stack into dev/combined (the branch `release/soc2` is that merge, tested).
-3. **Announce** the deploy to the other sessions with the sha, during working hours (the database is scaled down at night and on weekends).
-4. **Image** built from the exact dev/combined tip.
-5. **Migrate**: run the manual migrate Job. This applies 0138 and 0139. Prod behaviour does not change yet, because the app still connects as the owner.
-6. **Deploy** the image with Helm.
-7. **Cutover** (rls-cutover.md):
-   - Create the `ats-agent-db-app` secret.
-   - Deploy with `postgres.appRole.enabled=true`.
-   - Point `DATABASE_URL` at `atsiq_app` and `DATABASE_URL_SYSTEM` at the owner.
-   - Restart.
-8. **Verify**: sign-in, counts, platform console, a public link, cron returns, and no RLS errors in the logs.
-9. **Rollback** if needed: point `DATABASE_URL` back at the owner and restart. Nothing else needs undoing.
+| When                            | Step                                                                                                                                              | Status                                                      |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Sat 13 Dec                      | #259 encryption at rest deployed (`dfe66c7`)                                                                                                      | Done; file backfill owned by the onboarding session         |
+| Sun 13 Dec                      | RLS M1–M4 merged to live `dev/combined` as `6dfb806` (#261); full local CI green (183/183 test files)                                             | Done; `dev/combined` frozen                                 |
+| Mon 14 Dec 08:15 IST            | Migrations 0138/0139 on prod with image `6dfb806-migrate`; RLS on 144 tables, 0 forced; app untouched                                             | Done                                                        |
+| Mon 14 Dec                      | `6dfb806` synced into this repo (#145); migrate Job uses the owner URL (#147); appRole run sheet (#146)                                           | In review                                                   |
+| By Mon 14 Dec 21:00 IST         | Cut-over prerequisites: cluster-admin RBAC grant (cert-manager, CNPG cluster read), backups + test restore, Helm rev 106 baseline                 | **Blocked on a cluster admin** for the grant                |
+| **Tue 15 Dec, 10:00–13:00 IST** | **Refactor cut-over**: prod moves to this repo, carrying all SOC 2 code (run sheet `docs/refactor/evidence/cutover-runsheet-2026-12-15.md`)       | Planned; PO approves the window on the day                  |
+| ≥1 day after the cut-over       | **appRole switch**: secret, `postgres.appRole.enabled`, re-run 0139 grants as owner, shadow-detector day first, then `DATABASE_URL` → `atsiq_app` | Planned; PO-approved step; reviewed by the security session |
+| After the switch                | `sslmode=require` on both database URLs                                                                                                           | Planned, separate step                                      |
 
-Steps 5–6 and 7 can be one maintenance window or two. Doing 7 a day later
-keeps the code deploy and the database-role switch separate, which makes any
-problem easier to pin down.
+Rollback for the switch: point `DATABASE_URL` back at the owner and restart.
+The migrations stay; `drizzle/rls/off.sql` removes the policies if ever needed.
