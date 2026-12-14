@@ -16,6 +16,7 @@
  */
 import { timingSafeEqual } from "node:crypto";
 
+import { withSystem } from "@ats/db/server";
 import { env } from "@ats/config/server";
 import {
   consumeLastCapturedError,
@@ -126,6 +127,11 @@ export function isAgentApiPath(path: string): boolean {
 /** Workflow app API (src/server/agents/workflow-app.server.ts): an organisation's own workflow keys. */
 export function isWorkflowApiPath(path: string): boolean {
   return path.startsWith("/api/workflows/");
+}
+
+/** API paths that run as system work under row-level security. */
+export function isSystemScopePath(path: string): boolean {
+  return isPublicApiPath(path) || path === "/api/auth" || path.startsWith("/api/auth/");
 }
 
 export function isPublicApiPath(path: string): boolean {
@@ -475,7 +481,13 @@ export async function handleAppRequest(
     if (url.pathname === "/metrics") return metricsResponse(request);
 
     const handler = await app.loadServerEntry();
-    const response = await handler.fetch(request, env, ctx);
+    // Cron-driven workers, token-gated public endpoints and sign-in run before
+    // any organisation is known: system scope (docs/security/rls-design.md).
+    // Tenant middleware inside still narrows to the caller's organisation.
+    // Live 6dfb806 (RLS M2b), map §11 ruling 40.
+    const response = await (isSystemScopePath(url.pathname)
+      ? withSystem(() => handler.fetch(request, env, ctx))
+      : handler.fetch(request, env, ctx));
     return await applySecurityHeaders(
       await normalizeCatastrophicSsrResponse(response, request, app.renderErrorPage),
       request,

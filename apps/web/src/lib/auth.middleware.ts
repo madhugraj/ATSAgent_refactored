@@ -29,6 +29,7 @@ import {
   type OrgContext,
 } from "@ats/auth/server";
 import { db } from "../server/db";
+import { linkOrg, withOrg, withSystem, type LinkKind } from "@ats/db/server";
 import { platformAdmins, userRoles } from "@db/schema";
 
 export { activeOrgOf, assertNotPanelOnly, assertRole, isPanelOnly };
@@ -57,13 +58,38 @@ export const requireIdentity = createMiddleware({ type: "function" }).server(asy
   });
 });
 
+/**
+ * Public link functions: run inside the organisation the link's token (or the
+ * careers-page requisition id) belongs to. An unknown token runs with no
+ * scope, so the handler finds nothing and refuses as before.
+ */
+export const linkScope = (kind: LinkKind) =>
+  createMiddleware({ type: "function" }).server(async ({ next, data }) => {
+    const orgId = await linkOrg(kind, data);
+    return orgId ? withOrg(orgId, () => next()) : next();
+  });
+
+/**
+ * Authn, scoped to the caller's own organisation when they have one, without
+ * requiring it (onboarding, invitations, own-membership screens). Handlers
+ * still resolve and check membership themselves; steps that must reach
+ * another organisation's rows (claiming an invitation, creating an
+ * organisation) wrap just that step in `withSystem`.
+ */
+export const requireIdentityInOrg = createMiddleware({ type: "function" })
+  .middleware([requireIdentity])
+  .server(async ({ context, next }) => {
+    const org = await activeOrgOf(context.userId, { allowPanel: true });
+    return org ? withOrg(org.orgId, () => next()) : next();
+  });
+
 /** Authn + tenant resolution. Context gains a verified `orgId`; queries must scope on it. */
 export const requireOrg = createMiddleware({ type: "function" })
   .middleware([requireIdentity])
   .server(async ({ context, next }) => {
     const org = await activeOrgOf(context.userId);
     if (!org) throw new Error("You are not part of an organisation yet.");
-    return next({ context: { ...context, ...org } });
+    return withOrg(org.orgId, () => next({ context: { ...context, ...org } }));
   });
 
 /**
@@ -76,7 +102,7 @@ export const requirePanel = createMiddleware({ type: "function" })
   .server(async ({ context, next }) => {
     const org = await activeOrgOf(context.userId, { allowPanel: true });
     if (!org) throw new Error("You are not part of an organisation yet.");
-    return next({ context: { ...context, ...org } });
+    return withOrg(org.orgId, () => next({ context: { ...context, ...org } }));
   });
 
 /** Authn + tenant + role. An org owner passes every role; otherwise a matching user_roles row must exist. */
@@ -86,21 +112,23 @@ export function requireRole(role: AppRole) {
     .server(async ({ context, next }) => {
       const org = await activeOrgOf(context.userId);
       if (!org) throw new Error("You are not part of an organisation yet.");
-      if (!org.isOwner) {
-        const [row] = await db
-          .select({ role: userRoles.role })
-          .from(userRoles)
-          .where(
-            and(
-              eq(userRoles.userId, context.userId),
-              eq(userRoles.orgId, org.orgId),
-              eq(userRoles.role, role),
-            ),
-          )
-          .limit(1);
-        if (!row) throw new Error("You do not have permission to perform this action.");
-      }
-      return next({ context: { ...context, ...org } });
+      return withOrg(org.orgId, async () => {
+        if (!org.isOwner) {
+          const [row] = await db
+            .select({ role: userRoles.role })
+            .from(userRoles)
+            .where(
+              and(
+                eq(userRoles.userId, context.userId),
+                eq(userRoles.orgId, org.orgId),
+                eq(userRoles.role, role),
+              ),
+            )
+            .limit(1);
+          if (!row) throw new Error("You do not have permission to perform this action.");
+        }
+        return next({ context: { ...context, ...org } });
+      });
     });
 }
 
@@ -111,7 +139,7 @@ export const requireOrgOwner = createMiddleware({ type: "function" })
     const org = await activeOrgOf(context.userId);
     if (!org) throw new Error("You are not part of an organisation yet.");
     if (!org.isOwner) throw new Error("Only an organisation owner can do this.");
-    return next({ context: { ...context, ...org } });
+    return withOrg(org.orgId, () => next({ context: { ...context, ...org } }));
   });
 
 /** Whether these verified claims belong to a platform super user (same rule as requirePlatformAdmin). */
@@ -149,5 +177,6 @@ export const requirePlatformAdmin = createMiddleware({ type: "function" })
       .where(eq(platformAdmins.email, email))
       .limit(1);
     if (!row) throw new Error("Super-user access only.");
-    return next({ context: { ...context, email } });
+    // Platform administration works across organisations.
+    return withSystem(() => next({ context: { ...context, email } }));
   });

@@ -7,6 +7,7 @@
  * Hosted agent API and MCP (Agent studio): authenticated by platform-issued
  * keys, limited per caller per path and, tighter, per key.
  */
+import { withSystem } from "@ats/db/server";
 import { log } from "@ats/observability/server";
 import {
   AGENT_API_KEY_LIMIT,
@@ -41,7 +42,12 @@ async function workflowApiResponse(request: Request, url: URL): Promise<Response
   }
 }
 
-export async function agentApiResponse(request: Request, url: URL): Promise<Response> {
+/** Hosted agent / MCP / workflow API: the API key names the organisation (live 6dfb806, RLS M2b). */
+export function agentApiResponse(request: Request, url: URL): Promise<Response> {
+  return withSystem(() => agentApiResponseInner(request, url));
+}
+
+async function agentApiResponseInner(request: Request, url: URL): Promise<Response> {
   if (isWorkflowApiPath(url.pathname)) return workflowApiResponse(request, url);
   const api = await import("./agents/hosted-api.server");
   const key = api.bearerKey(request);

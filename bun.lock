@@ -188,6 +188,9 @@
     },
     "packages/db": {
       "name": "@ats/db",
+      "dependencies": {
+        "@ats/security": "workspace:*",
+      },
       "devDependencies": {
         "@types/bun": "^1.3.14",
       },
@@ -449,6 +452,10 @@
     },
     "packages/storage": {
       "name": "@ats/storage",
+      "dependencies": {
+        "@ats/config": "workspace:*",
+        "@ats/security": "workspace:*",
+      },
       "devDependencies": {
         "@types/bun": "^1.3.14",
       },

@@ -2192,8 +2192,9 @@
   "nodeImports": false
  },
  "src/lib/apply.functions.ts": {
-  "lines": 355,
+  "lines": 358,
   "deps": [
+   "src/lib/auth.middleware.ts",
    "src/lib/ai-timeouts.ts",
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -2240,7 +2241,7 @@
   "nodeImports": false
  },
  "src/lib/assessment.functions.ts": {
-  "lines": 273,
+  "lines": 275,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -2276,10 +2277,12 @@
   "nodeImports": false
  },
  "src/lib/auth.middleware.ts": {
-  "lines": 235,
+  "lines": 274,
   "deps": [
    "src/server/claims.ts",
    "src/server/db.ts",
+   "src/server/link-scope.ts",
+   "src/server/org-scope.ts",
    "drizzle/schema.ts",
    "src/server/identity.ts"
   ],
@@ -2647,7 +2650,7 @@
   "nodeImports": false
  },
  "src/lib/compensation.functions.ts": {
-  "lines": 146,
+  "lines": 148,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -2917,7 +2920,7 @@
   "nodeImports": false
  },
  "src/lib/document-upload.functions.ts": {
-  "lines": 223,
+  "lines": 228,
   "deps": [
    "src/lib/auth.middleware.ts",
    "src/lib/document-checks.ts",
@@ -2981,8 +2984,9 @@
   "nodeImports": false
  },
  "src/lib/email-outbox.server.ts": {
-  "lines": 520,
+  "lines": 523,
   "deps": [
+   "src/server/org-scope.ts",
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/email-templates/send-email.ts",
@@ -3699,7 +3703,7 @@
   "nodeImports": false
  },
  "src/lib/interview-confirmations.functions.ts": {
-  "lines": 148,
+  "lines": 154,
   "deps": [
    "src/lib/auth.middleware.ts",
    "src/lib/capabilities.server.ts",
@@ -4391,7 +4395,7 @@
   "nodeImports": false
  },
  "src/lib/negotiation.functions.ts": {
-  "lines": 197,
+  "lines": 199,
   "deps": [
    "src/lib/auth.middleware.ts",
    "src/lib/capabilities.server.ts",
@@ -4540,8 +4544,9 @@
   "nodeImports": false
  },
  "src/lib/offer-response.functions.ts": {
-  "lines": 40,
+  "lines": 43,
   "deps": [
+   "src/lib/auth.middleware.ts",
    "src/lib/offer-response.server.ts"
   ],
   "ext": [
@@ -4867,8 +4872,9 @@
   "nodeImports": false
  },
  "src/lib/org.functions.ts": {
-  "lines": 924,
+  "lines": 934,
   "deps": [
+   "src/server/org-scope.ts",
    "src/lib/auth.middleware.ts",
    "src/server/db.ts",
    "src/server/claims.ts",
@@ -4991,8 +4997,9 @@
   "nodeImports": false
  },
  "src/lib/panelist-links.functions.ts": {
-  "lines": 45,
+  "lines": 48,
   "deps": [
+   "src/lib/auth.middleware.ts",
    "src/lib/panelist-links.server.ts"
   ],
   "ext": [
@@ -5023,8 +5030,9 @@
   "nodeImports": true
  },
  "src/lib/panelist-mobile.functions.ts": {
-  "lines": 37,
+  "lines": 40,
   "deps": [
+   "src/lib/auth.middleware.ts",
    "src/lib/panelist-mobile.server.ts"
   ],
   "ext": [
@@ -5377,10 +5385,11 @@
   "nodeImports": false
  },
  "src/lib/pool-list.server.ts": {
-  "lines": 110,
+  "lines": 117,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
+   "src/server/org-scope.ts",
    "src/lib/pool-share.ts"
   ],
   "ext": [
@@ -5458,11 +5467,12 @@
   "nodeImports": false
  },
  "src/lib/queries.functions.ts": {
-  "lines": 859,
+  "lines": 866,
   "deps": [
    "src/lib/pool-share.ts",
    "src/lib/pool-list.server.ts",
    "src/server/db.ts",
+   "src/server/org-scope.ts",
    "drizzle/schema.ts",
    "src/lib/auth.middleware.ts"
   ],
@@ -5962,8 +5972,9 @@
   "nodeImports": false
  },
  "src/lib/slot-offers.functions.ts": {
-  "lines": 36,
+  "lines": 40,
   "deps": [
+   "src/lib/auth.middleware.ts",
    "src/lib/slot-offers.server.ts"
   ],
   "ext": [
@@ -8789,8 +8800,9 @@
   "nodeImports": false
  },
  "src/server/agents/runtime.server.ts": {
-  "lines": 3432,
+  "lines": 3437,
   "deps": [
+   "src/server/org-scope.ts",
    "src/lib/money.ts",
    "src/lib/org-profile.ts",
    "drizzle/schema.ts",
@@ -9765,7 +9777,7 @@
   "nodeImports": false
  },
  "src/server/crypto.ts": {
-  "lines": 78,
+  "lines": 191,
   "deps": [],
   "ext": [
    "node:crypto"
@@ -9774,10 +9786,11 @@
   "nodeImports": true
  },
  "src/server/db.ts": {
-  "lines": 38,
+  "lines": 54,
   "deps": [
    "drizzle/schema.ts",
-   "src/server/env.ts"
+   "src/server/env.ts",
+   "src/server/org-scoped-client.ts"
   ],
   "ext": [
    "drizzle-orm",
@@ -9930,7 +9943,7 @@
   "nodeImports": false
  },
  "src/server/env.ts": {
-  "lines": 145,
+  "lines": 148,
   "deps": [],
   "ext": [
    "zod"
@@ -9939,7 +9952,7 @@
   "nodeImports": false
  },
  "src/server/erase.server.ts": {
-  "lines": 72,
+  "lines": 83,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -10054,6 +10067,20 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/server/link-scope.ts": {
+  "lines": 88,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/server/db.ts",
+   "src/server/org-scope.ts"
+  ],
+  "ext": [
+   "node:crypto",
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": true
+ },
  "src/server/log.ts": {
   "lines": 92,
   "deps": [
@@ -10130,6 +10157,27 @@
   ],
   "ext": [
    "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/org-scope.ts": {
+  "lines": 63,
+  "deps": [],
+  "ext": [
+   "node:async_hooks"
+  ],
+  "serverFn": false,
+  "nodeImports": true
+ },
+ "src/server/org-scoped-client.ts": {
+  "lines": 107,
+  "deps": [
+   "src/server/org-scope.ts",
+   "src/server/rls-shadow.ts"
+  ],
+  "ext": [
+   "postgres"
   ],
   "serverFn": false,
   "nodeImports": false
@@ -10306,6 +10354,24 @@
   "serverFn": false,
   "nodeImports": true
  },
+ "src/server/rls-shadow.ts": {
+  "lines": 57,
+  "deps": [
+   "src/server/rls-tables.ts"
+  ],
+  "ext": [
+   "node:fs"
+  ],
+  "serverFn": false,
+  "nodeImports": true
+ },
+ "src/server/rls-tables.ts": {
+  "lines": 148,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/server/safe-fetch.ts": {
   "lines": 249,
   "deps": [],
@@ -10361,8 +10427,9 @@
   "nodeImports": false
  },
  "src/server/storage.ts": {
-  "lines": 184,
+  "lines": 242,
   "deps": [
+   "src/server/crypto.ts",
    "src/server/env.ts"
   ],
   "ext": [
@@ -11119,10 +11186,11 @@
   "nodeImports": false
  },
  "src/server/voice/worker.ts": {
-  "lines": 88,
+  "lines": 91,
   "deps": [
    "src/server/env.ts",
    "src/server/log.ts",
+   "src/server/org-scope.ts",
    "src/server/voice/call-session.server.ts",
    "src/server/voice/dispatcher.server.ts",
    "src/server/voice/settings.server.ts",
@@ -11133,7 +11201,7 @@
   "nodeImports": false
  },
  "src/server.ts": {
-  "lines": 521,
+  "lines": 537,
   "deps": [
    "src/lib/error-capture.ts",
    "src/server/compress.ts",
@@ -11143,6 +11211,7 @@
    "src/server/log.ts",
    "src/server/rate-limit.ts",
    "src/server/env.ts",
+   "src/server/org-scope.ts",
    "src/server/request-context.ts",
    "src/server/agents/workflow-app.server.ts",
    "src/server/agents/hosted-api.server.ts",
@@ -11182,8 +11251,9 @@
   "nodeImports": false
  },
  "drizzle/schema.ts": {
-  "lines": 6191,
+  "lines": 6223,
   "deps": [
+   "src/server/crypto.ts",
    "src/lib/interview-plan.ts",
    "src/lib/expert-brief.ts",
    "src/server/candidates/identity.server.ts",
