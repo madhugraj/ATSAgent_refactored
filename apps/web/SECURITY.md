@@ -521,7 +521,7 @@ an owner's request, and exported only pseudonymised and audited
 (`scripts/training-export.ts`). Model and vendor names in these tables never
 reach the client. See docs/agentic-plan.md §14.
 
-## Candidate privacy rights and retention (migrations 0140–0142)
+## Candidate privacy rights and retention (migrations 0142–0144)
 
 - The public privacy page never reveals whether an address belongs to a
   candidate: it always answers the same way, and links go only to the address

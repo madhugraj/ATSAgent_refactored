@@ -50,7 +50,7 @@ Candidate Identification platform work, rows 0 and 5 (`docs/candidate-identifica
 
 Built to the strictest of GDPR, UK GDPR, CCPA/CPRA and India's DPDP Act; legal counsel to confirm before go-live.
 
-- Migrations 0140–0142: `data_principal_requests`, `privacy_request_links`, `retention_policies`, `retention_runs`, `consent_events`; organisation response days, grievance contact, retention pause/preview; candidate nominee, legal hold, last activity.
+- Migrations 0142–0144: `data_principal_requests`, `privacy_request_links`, `retention_policies`, `retention_runs`, `consent_events`; organisation response days, grievance contact, retention pause/preview; candidate nominee, legal hold, last activity.
 - Privacy page `/privacy/<slug>` and `/privacy-request/<token>`; request queue and settings on Organisation → Privacy; Privacy card on the candidate page.
 - Footer on every candidate e-mail; signed withdrawal link; withdrawal stops contact and opens a request.
 - Daily purge (`/api/public/retention-purge`, Helm cron `retention-purge`); dry for the first 30 days.

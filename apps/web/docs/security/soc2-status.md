@@ -23,7 +23,7 @@ and Privacy criteria. "Done" means built and tested; "In prod" means live.
 | Keys derived per use (HKDF) from `SECRET_ENCRYPTION_KEY`, held in the Kubernetes secret          | In prod                                                                                            | `src/server/crypto.ts`                                     |
 | Database disks                                                                                   | Google persistent disks (encrypted by Google by default)                                           | —                                                          |
 | Laptop disk (local copies)                                                                       | FileVault on                                                                                       | `fdesetup status`                                          |
-| Candidate privacy requests, consent withdrawal and automatic retention                           | Built locally (migrations 0140–0142); ships with the refactor cut-over                             | `src/lib/privacy.server.ts`, `src/lib/retention.server.ts` |
+| Candidate privacy requests, consent withdrawal and automatic retention                           | Built locally (migrations 0142–0144); ships with the refactor cut-over                             | `src/lib/privacy.server.ts`, `src/lib/retention.server.ts` |
 
 ## 2. Tenant isolation (who can see which organisation's data)
 

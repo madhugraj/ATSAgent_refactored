@@ -1,6 +1,6 @@
 # DPDP: candidate rights and retention — design
 
-Status: **built locally** on branch `feat/dpdp-build` (migrations 0140–0142,
+Status: **built locally** on branch `feat/dpdp-build` (migrations 0142–0144,
 tests in `scripts/privacy-retention.test.ts`); it opens as a PR after the
 refactor cut-over and goes through the monorepo-split session.
 
@@ -8,7 +8,7 @@ Standard: **the strictest of GDPR, UK GDPR, CCPA/CPRA and the DPDP Act 2023
 with its Rules**, applied to every organisation. **Legal counsel must confirm
 these values before go-live** (§6).
 Owner: the document-upload / encryption session (PR #259 lineage).
-Target repo: `ATSAgent_refactored`. Next migrations: **0140**, **0141**, **0142**.
+Target repo: `ATSAgent_refactored`. Next migrations: **0142**, **0143**, **0144**.
 
 ## 1. Why
 
@@ -120,7 +120,7 @@ clock.
   relation, email). A nominee's later request is handled as `hr_logged` with
   proof.
 
-### 2.5 Data model (migration 0140)
+### 2.5 Data model (migration 0142)
 
 ```sql
 create table data_principal_requests (
@@ -283,7 +283,7 @@ candidate.
 - Health rules `retention.run_failed` (serious) and `retention.paused`
   (warning while paused).
 
-### 3.4 Data model (migration 0141)
+### 3.4 Data model (migration 0143)
 
 ```sql
 create table retention_policies (
@@ -317,7 +317,7 @@ application/contact/upload timestamp in the migration.
 are notified at the start and 7 days before the end. After that, real
 deletion starts automatically for everyone.
 
-### 3.5 Consent events (migration 0142)
+### 3.5 Consent events (migration 0144)
 
 ```sql
 create table consent_events (
@@ -351,10 +351,10 @@ The migration backfills `withdrawn` events from `contact_opt_out_at` and
 
 | PR  | Scope                                                                                                                                             | Estimate |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| R1  | 0140, privacy page, one-time link, request form, HR-logged requests, queue, 72 h acknowledgement, 30-day deadline and one extension, health rules | 3 days   |
-| C1  | 0142, consent events, one-click withdrawal (footer and page), candidate email footer in the shared renderer, talent-pool opt-in and re-consent    | 2 days   |
+| R1  | 0142, privacy page, one-time link, request form, HR-logged requests, queue, 72 h acknowledgement, 30-day deadline and one extension, health rules | 3 days   |
+| C1  | 0144, consent events, one-click withdrawal (footer and page), candidate email footer in the shared renderer, talent-pool opt-in and re-consent    | 2 days   |
 | R2  | Access export, correction flow, erasure/nomination/withdraw answers, emails                                                                       | 2 days   |
-| T1  | 0141, retention settings (shorten only), preview, 30-day first-ship preview, legal hold with 12-month expiry, `last_activity_at` backfill         | 2 days   |
+| T1  | 0143, retention settings (shorten only), preview, 30-day first-ship preview, legal hold with 12-month expiry, `last_activity_at` backfill         | 2 days   |
 | T2  | Purge job (on for all), partial-class deletes, run log, 30-day self-resuming pause, health rules                                                  | 1.5 days |
 | D   | Manual, catalogue, SOC 2 status, red-team row (enumeration, link reuse, export of another candidate)                                              | 0.5 day  |
 

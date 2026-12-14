@@ -271,18 +271,18 @@ export const organizations = pgTable(
     brandLogoContentType: text("brand_logo_content_type"),
     /** E-mail brand colour, "#rrggbb"; null = the ATSIQ default. */
     brandColor: text("brand_color"),
-    /** Days to answer a candidate's privacy request (0140): 7–30, never longer. */
+    /** Days to answer a candidate's privacy request (0142): 7–30, never longer. */
     privacyResponseDays: integer("privacy_response_days").notNull().default(30),
-    /** Grievance contact shown on the privacy page and in candidate email footers (0140). */
+    /** Grievance contact shown on the privacy page and in candidate email footers (0142). */
     grievanceContact: jsonb("grievance_contact").$type<{
       name?: string | undefined;
       email?: string | undefined;
       phone?: string | undefined;
     } | null>(),
-    /** Automatic deletion paused until (0141); at most 30 days ahead, resumes on its own. */
+    /** Automatic deletion paused until (0143); at most 30 days ahead, resumes on its own. */
     retentionPausedUntil: timestamp("retention_paused_until", { withTimezone: true }),
     retentionPauseReason: text("retention_pause_reason"),
-    /** When automatic deletion went live for this organisation, after the 30-day first preview (0141). */
+    /** When automatic deletion went live for this organisation, after the 30-day first preview (0143). */
     retentionPreviewEndsAt: timestamp("retention_preview_ends_at", { withTimezone: true }),
   },
   (t) => [
@@ -790,12 +790,12 @@ export const candidates = pgTable(
     contactOptOutAt: timestamp("contact_opt_out_at", { withTimezone: true }),
     /** The candidate asked not to be phoned by the AI assistant: no AI call dials them again. */
     aiCallOptOutAt: timestamp("ai_call_opt_out_at", { withTimezone: true }),
-    /** Person named to exercise the candidate's rights on death or incapacity (0140, encrypted). */
+    /** Person named to exercise the candidate's rights on death or incapacity (0142, encrypted). */
     nominee: encryptedJson("nominee"),
-    /** Legal hold (0141): never purged until this date (at most 12 months ahead, renewable). */
+    /** Legal hold (0143): never purged until this date (at most 12 months ahead, renewable). */
     legalHoldUntil: timestamp("legal_hold_until", { withTimezone: true }),
     legalHoldReason: text("legal_hold_reason"),
-    /** Last contact, upload or application change (0141); drives the inactive retention clock. */
+    /** Last contact, upload or application change (0143); drives the inactive retention clock. */
     lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     /** When this person was last checked against the open roles (new CV → open roles). */
@@ -6289,7 +6289,7 @@ export const termConceptLinks = pgTable(
   ],
 );
 
-/* ------------------------------------------- candidate privacy rights (0140) */
+/* ------------------------------------------- candidate privacy rights (0142) */
 
 export const PRIVACY_REQUEST_KINDS = [
   "access",
@@ -6342,7 +6342,7 @@ export const dataPrincipalRequests = pgTable(
   ],
 );
 
-/** One-time links a candidate gets by email to make or follow a request (0140). */
+/** One-time links a candidate gets by email to make or follow a request (0142). */
 export const privacyRequestLinks = pgTable(
   "privacy_request_links",
   {
@@ -6367,7 +6367,7 @@ export const privacyRequestLinks = pgTable(
   (t) => [uniqueIndex("privacy_request_links_token_key").on(t.tokenHash)],
 );
 
-/* ------------------------------------------------------ retention (0141) */
+/* ------------------------------------------------------ retention (0143) */
 
 export const RETENTION_CLASSES = [
   "rejected",
@@ -6414,7 +6414,7 @@ export const retentionRuns = pgTable(
   (t) => [index("retention_runs_org_ran_idx").on(t.orgId, t.ranAt)],
 );
 
-/* ------------------------------------------------- consent events (0142) */
+/* ------------------------------------------------- consent events (0144) */
 
 export const CONSENT_PURPOSES = [
   "talent_pool",
