@@ -76,14 +76,18 @@ boot voice-worker apps/web/.output/voice-worker "voice_worker.started" \
   DATABASE_URL=postgres://127.0.0.1:1/none SESSION_SECRET="$(rand)" \
   SIP_SERVER=127.0.0.1 SIP_PORT=5060 SIP_USER=smoke SIP_PASSWORD="$(rand)" SIP_DOMAIN=smoke.invalid
 expect_wired voice-worker $WIRED_COMMON
+# @ats/db load-once guard (ruling 40: the RLS org scope is one AsyncLocalStorage).
+expect_count 1 "__atsPackageInstances?.\\[\"db\"\\]" apps/web/.output/voice-worker
 boot parser-worker apps/web/.output/parser-worker "parser worker listening" PARSER_TOKEN="$(rand)" PORT=0
+# The sandboxed parser never touches the database: no @ats/db copy at all.
+expect_count 0 "__atsPackageInstances?.\\[\"db\"\\]" apps/web/.output/parser-worker
 
 # Web: boot.ts compiled in + one load-once guard per platform package, then boot.
 if [ ! -f apps/web/.output/server/index.mjs ]; then
   echo "::error::apps/web/.output/server missing — run bun run build first"; fail=1
 else
   expect_count 1 "slo-alert:" apps/web/.output/server/_ssr
-  for pkg in kernel ai observability; do
+  for pkg in kernel ai observability db; do
     expect_count 1 "__atsPackageInstances?.\\[\"$pkg\"\\]" apps/web/.output/server/_ssr apps/web/.output/server/_chunks apps/web/.output/server/_libs apps/web/.output/server/*.mjs
   done
   boot web-server apps/web/.output/server "Listening on" \
