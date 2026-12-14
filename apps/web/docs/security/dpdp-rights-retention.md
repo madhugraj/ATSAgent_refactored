@@ -1,6 +1,6 @@
 # DPDP: candidate rights and retention — design
 
-Status: **design, for PO review** (2026-12-14). No code until the refactor
+Status: **design, PO decisions recorded** (2026-12-14, §6). No code until the refactor
 cut-over; PRs then go through the monorepo-split session.
 Owner: the document-upload / encryption session (PR #259 lineage).
 Target repo: `ATSAgent_refactored`. Next migrations: **0140**, **0141**.
@@ -230,9 +230,9 @@ alter table organizations add column retention_paused_at timestamptz;
 RLS for both new tables; `last_activity_at` backfilled from the latest
 application/contact/upload timestamp in the migration.
 
-**Rollout**: ships with purge **off** (dry run only) for two weeks; owners see
-the preview and a banner; then switches on per organisation when the owner
-confirms, or on a platform date announced in advance.
+**Rollout**: ships with purge **off** (dry run only) everywhere. Owners see
+the preview and a banner, and each organisation switches it on only when its
+owner confirms (audited). There is no platform-wide switch-on date.
 
 ## 4. Shared work
 
@@ -271,15 +271,14 @@ each PR.
   batch cap.
 - RLS coverage and erasure cascade for the new tables.
 
-## 6. Open questions for the PO / legal
+## 6. Decisions (PO, 2026-12-14)
 
-1. Response deadline: 30-day default and 90-day ceiling — confirm against the
-   notified DPDP Rules and the customer contracts.
-2. Default retention values in §3.1 — especially `candidate_inactive` (365)
-   and `onboarding_joiner` (90 after hand-off). Some customers may need
-   longer for labour-law reasons; is per-org override enough?
-3. Should the privacy page be linked from every candidate email footer (we
-   recommend yes) and from the careers page?
-4. Consent managers (DPDP s.6(7)–(9)): out of scope until the registry is
-   live; confirm.
-5. Purge switch-on: per-organisation confirmation, or a platform date?
+1. Response deadline: **30-day default, 90-day ceiling** — confirmed.
+2. Default retention values in §3.1 — **confirmed as written**.
+3. Privacy page link in every candidate email footer — **no**. The page is
+   linked from the organisation's privacy notice and given in replies to
+   requests that arrive by other routes.
+4. Consent managers (DPDP s.6(7)–(9)) — **out of scope** until the registry
+   is live.
+5. Purge switch-on — **per organisation**: each stays in dry run until its
+   owner confirms in Settings → Privacy → Retention (audited).
