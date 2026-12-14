@@ -137,7 +137,7 @@ export async function rotateServiceToken(input: {
   const token = `svc_${randomBytes(32).toString("base64url")}`;
   const encrypted = encryptSecret(token);
   const allowed = input.allowedFeatures ?? [];
-  await db
+  const [row] = await db
     .insert(serviceTokens)
     .values({
       service: input.service,
@@ -153,13 +153,17 @@ export async function rotateServiceToken(input: {
         rotatedAt: new Date(),
         rotatedBy: input.actorUserId ?? null,
       },
-    });
+    })
+    .returning({ id: serviceTokens.id });
+  // audit_log.entity_id is a uuid: the row's id, not the service name (a
+  // name there fails the insert, which writeAudit only logs — the rotation
+  // would go unaudited). The service is in the detail.
   await writeAudit({
     actor: input.actorEmail,
     actorUserId: input.actorUserId ?? null,
     action: "internal.service_token.rotated",
     entityType: "service_token",
-    entityId: input.service,
+    entityId: row?.id ?? null,
     detail: { service: input.service, allowedFeatures: allowed },
   });
   return token;

@@ -65,6 +65,7 @@ import { Route as NegotiateTokenRouteImport } from './routes/negotiate.$token'
 import { Route as OfferTokenRouteImport } from './routes/offer.$token'
 import { Route as PanelMobileTokenRouteImport } from './routes/panel-mobile.$token'
 import { Route as PayTokenRouteImport } from './routes/pay.$token'
+import { Route as PlatformServiceTokensRouteImport } from './routes/platform_.service-tokens'
 import { Route as RequisitionsIndexRouteImport } from './routes/requisitions.index'
 import { Route as RequisitionsIdRouteImport } from './routes/requisitions.$id'
 import { Route as ScheduleTokenRouteImport } from './routes/schedule.$token'
@@ -380,6 +381,11 @@ const PayTokenRoute = PayTokenRouteImport.update({
   path: '/pay/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PlatformServiceTokensRoute = PlatformServiceTokensRouteImport.update({
+  id: '/platform_/service-tokens',
+  path: '/platform/service-tokens',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RequisitionsIndexRoute = RequisitionsIndexRouteImport.update({
   id: '/requisitions/',
   path: '/requisitions/',
@@ -613,6 +619,7 @@ export interface FileRoutesByFullPath {
   '/offer/$token': typeof OfferTokenRoute
   '/panel-mobile/$token': typeof PanelMobileTokenRoute
   '/pay/$token': typeof PayTokenRoute
+  '/platform/service-tokens': typeof PlatformServiceTokensRoute
   '/requisitions/$id': typeof RequisitionsIdRoute
   '/schedule/$token': typeof ScheduleTokenRoute
   '/scorecard/$token': typeof ScorecardTokenRoute
@@ -705,6 +712,7 @@ export interface FileRoutesByTo {
   '/offer/$token': typeof OfferTokenRoute
   '/panel-mobile/$token': typeof PanelMobileTokenRoute
   '/pay/$token': typeof PayTokenRoute
+  '/platform/service-tokens': typeof PlatformServiceTokensRoute
   '/requisitions/$id': typeof RequisitionsIdRoute
   '/schedule/$token': typeof ScheduleTokenRoute
   '/scorecard/$token': typeof ScorecardTokenRoute
@@ -798,6 +806,7 @@ export interface FileRoutesById {
   '/offer/$token': typeof OfferTokenRoute
   '/panel-mobile/$token': typeof PanelMobileTokenRoute
   '/pay/$token': typeof PayTokenRoute
+  '/platform_/service-tokens': typeof PlatformServiceTokensRoute
   '/requisitions/$id': typeof RequisitionsIdRoute
   '/schedule/$token': typeof ScheduleTokenRoute
   '/scorecard/$token': typeof ScorecardTokenRoute
@@ -892,6 +901,7 @@ export interface FileRouteTypes {
     | '/offer/$token'
     | '/panel-mobile/$token'
     | '/pay/$token'
+    | '/platform/service-tokens'
     | '/requisitions/$id'
     | '/schedule/$token'
     | '/scorecard/$token'
@@ -984,6 +994,7 @@ export interface FileRouteTypes {
     | '/offer/$token'
     | '/panel-mobile/$token'
     | '/pay/$token'
+    | '/platform/service-tokens'
     | '/requisitions/$id'
     | '/schedule/$token'
     | '/scorecard/$token'
@@ -1076,6 +1087,7 @@ export interface FileRouteTypes {
     | '/offer/$token'
     | '/panel-mobile/$token'
     | '/pay/$token'
+    | '/platform_/service-tokens'
     | '/requisitions/$id'
     | '/schedule/$token'
     | '/scorecard/$token'
@@ -1169,6 +1181,7 @@ export interface RootRouteChildren {
   OfferTokenRoute: typeof OfferTokenRoute
   PanelMobileTokenRoute: typeof PanelMobileTokenRoute
   PayTokenRoute: typeof PayTokenRoute
+  PlatformServiceTokensRoute: typeof PlatformServiceTokensRoute
   RequisitionsIdRoute: typeof RequisitionsIdRoute
   ScheduleTokenRoute: typeof ScheduleTokenRoute
   ScorecardTokenRoute: typeof ScorecardTokenRoute
@@ -1602,6 +1615,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PayTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/platform_/service-tokens': {
+      id: '/platform_/service-tokens'
+      path: '/platform/service-tokens'
+      fullPath: '/platform/service-tokens'
+      preLoaderRoute: typeof PlatformServiceTokensRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/requisitions/': {
       id: '/requisitions/'
       path: '/requisitions'
@@ -1897,6 +1917,7 @@ const rootRouteChildren: RootRouteChildren = {
   OfferTokenRoute: OfferTokenRoute,
   PanelMobileTokenRoute: PanelMobileTokenRoute,
   PayTokenRoute: PayTokenRoute,
+  PlatformServiceTokensRoute: PlatformServiceTokensRoute,
   RequisitionsIdRoute: RequisitionsIdRoute,
   ScheduleTokenRoute: ScheduleTokenRoute,
   ScorecardTokenRoute: ScorecardTokenRoute,
