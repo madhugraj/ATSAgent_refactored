@@ -9,3 +9,4 @@ export * from "./email-outbox.server";
 export * from "./email-templates/send-email";
 export * from "./email-brand.server";
 export * from "./round-email-budget.server";
+export * from "./privacy-footer.server";

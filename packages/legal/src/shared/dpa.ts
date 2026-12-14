@@ -54,14 +54,15 @@ export const DPA_SECTIONS: LegalSection[] = [
   {
     title: "Helping with data-subject requests",
     body: [
-      "The organisation can answer most requests itself in the product: correct a record, merge duplicates, or permanently erase a candidate, which removes their applications, scores, interviews, evaluations, offers, assessments, verifications, profiles and stored CV files. Yavar AI routes any request it receives to the relevant organisation and assists as processor.",
+      "The organisation answers requests in the product. Candidates reach its privacy page through a one-time link sent to the email on record, or the organisation logs a request received another way, so every request has one queue and one clock: acknowledged within 72 hours, answered within 30 days, one recorded extension of up to 30 days. The product provides the access export (the candidate's data and files, without other people's data), corrections with a before-and-after audit, erasure across records and stored files, nominee records, consent withdrawal and grievance replies.",
+      "Every email to a candidate carries the organisation's name as data fiduciary or controller, a link to its privacy page and one-click consent withdrawal, which takes effect within 72 hours. Yavar AI routes any request it receives to the relevant organisation and assists as processor.",
     ],
   },
   {
     title: "Retention and deletion",
     body: [
-      "Records are kept while the organisation's workspace is active. CVs that a job portal's terms limit to one role are, with the organisation's HR head's approval, erased 30 days after their roles are over. Deleted hiring-desk chats can be restored for 30 days and are then purged. Training-data records follow the retention period the owner sets.",
-      "An archived organisation's data is kept in a restorable state. When a platform administrator permanently deletes an organisation, its records, stored files and the accounts that belong only to it are removed.",
+      "Personal data is deleted automatically when its retention period ends: by default 180 days for rejected or inactive candidates, 12 months for opted-in talent-pool members (renewable only by the candidate), 30 days for onboarding documents of people who did not join, 90 days for call recordings and transcripts and 180 days for candidate mail. The organisation may shorten these, never lengthen them beyond the platform maximum (365 days; 24 months for the talent pool). Deletion is paused only for open applications, open requests, legal holds of at most 12 months, or an owner pause of at most 30 days, each recorded.",
+      "CVs that a job portal's terms limit to one role are, with the organisation's HR head's approval, erased 30 days after their roles are over. Deleted hiring-desk chats can be restored for 30 days and are then purged. Training-data records follow the retention period the owner sets.",
       "[For legal review: export or return of data at the end of the service, and deletion of backups.]",
     ],
   },

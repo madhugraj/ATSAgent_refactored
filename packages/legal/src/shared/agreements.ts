@@ -35,7 +35,7 @@ export const AGREEMENTS: Record<AgreementKind, AgreementDoc> = {
     title: "Terms of Service",
     shortTitle: "Terms",
     path: "/terms",
-    version: "2026-10-27",
+    version: "2026-12-15",
     draft: true,
     intro:
       "The terms on which an organisation and its users use ATSIQ, the talent-acquisition platform by Yavar AI.",
@@ -46,7 +46,7 @@ export const AGREEMENTS: Record<AgreementKind, AgreementDoc> = {
     title: "Privacy Policy",
     shortTitle: "Privacy Policy",
     path: "/privacy",
-    version: "2026-10-27",
+    version: "2026-12-15",
     draft: false,
     intro:
       "How ATSIQ, the talent-acquisition platform by Yavar AI, handles organisation, recruiter and candidate data.",
@@ -57,7 +57,7 @@ export const AGREEMENTS: Record<AgreementKind, AgreementDoc> = {
     title: "Data Processing Agreement",
     shortTitle: "DPA",
     path: "/dpa",
-    version: "2026-10-27",
+    version: "2026-12-15",
     draft: true,
     intro:
       "How Yavar AI processes personal data on behalf of an organisation using ATSIQ, as its processor (India's Digital Personal Data Protection Act 2023 'data processor'; GDPR Article 28 'processor').",

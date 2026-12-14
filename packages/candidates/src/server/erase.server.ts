@@ -2,7 +2,9 @@
  * Permanently erasing candidates: applications, match scores, interviews,
  * evaluations, offers, assessments, verifications and social profiles (all
  * cascade), plus the stored CV files and every pre-onboarding document file
- * (ID, photo, payslips, letters, certificates) in the candidate's folder. capture_events has a restrictive FK, so
+ * (ID, photo, payslips, letters, certificates) in the candidate's folder,
+ * privacy-request exports, and the personal content of their privacy requests
+ * (the request rows stay, without it, as proof they were handled). capture_events has a restrictive FK, so
  * its candidate link is cleared first. Storage deletions must actually happen
  * — a failed delete aborts instead of silently orphaning a CV. Callers check
  * who may erase; every id is org-scoped here.
@@ -13,6 +15,7 @@ import {
   candidateCvVersions,
   candidates,
   captureEvents,
+  dataPrincipalRequests,
   onboardingDocuments,
 } from "@ats/db/server";
 import { db } from "@ats/db/server";
@@ -72,7 +75,21 @@ export async function eraseCandidatesCore(
     );
   for (const d of docFiles) if (d.filePath) paths.add(d.filePath);
   for (const p of paths) await deleteObject(p);
-  for (const id of ids) await deletePrefix(`${orgId}/onboarding/${id}/`);
+  for (const id of ids) {
+    await deletePrefix(`${orgId}/onboarding/${id}/`);
+    // Privacy-request exports and proof uploads, and anything else in the
+    // candidate's own folder (screening-call audio sits beside the CV).
+    await deletePrefix(`${orgId}/privacy/${id}/`);
+    await deletePrefix(`${orgId}/${id}/`);
+  }
+  // Privacy requests outlive the person as proof they were handled (3 years),
+  // but keep no personal content: the details and answer go now.
+  await db
+    .update(dataPrincipalRequests)
+    .set({ details: null, answer: null, exportPath: null })
+    .where(
+      and(eq(dataPrincipalRequests.orgId, orgId), inArray(dataPrincipalRequests.candidateId, ids)),
+    );
   await db
     .update(captureEvents)
     .set({ candidateId: null })

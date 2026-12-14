@@ -2,7 +2,7 @@ import * as React from "react";
 import { render } from "@react-email/render";
 import nodemailer from "nodemailer";
 import { TEMPLATES, type TemplateData } from "./registry";
-import { BRAND, EmailBrandCtx } from "./email-layout";
+import { BRAND, EmailBrandCtx, type PrivacyFooter } from "./email-layout";
 
 // Server-only: sends over SMTP_URL or Microsoft Graph. Never import from client components.
 
@@ -45,6 +45,8 @@ export interface SendTemplateEmailOptions {
   attachments?: EmailAttachment[];
   /** The organisation the e-mail is sent for: themes it with its logo and colour. */
   orgId?: string | null;
+  /** Candidate e-mail privacy footer (set by the outbox for every candidate kind). */
+  privacy?: PrivacyFooter | null;
 }
 
 /** Relative luminance (WCAG) of "#rrggbb". */
@@ -86,6 +88,7 @@ export async function renderTemplateEmail(
   templateData: TemplateData = {},
   /** An org id (branding loaded from the database) or a brand given directly (previews). */
   org?: string | import("../email-brand.server").EmailBrand | null,
+  privacy?: PrivacyFooter | null,
 ): Promise<RenderedEmail> {
   const template = TEMPLATES[templateName];
   if (!template) {
@@ -113,7 +116,7 @@ export async function renderTemplateEmail(
   }
   const element = React.createElement(
     EmailBrandCtx.Provider,
-    { value: { logoSrc } },
+    { value: { logoSrc, privacy: privacy ?? null } },
     React.createElement(template.component, templateData),
   );
   const swap = (h: string) =>
@@ -209,6 +212,7 @@ export async function sendTemplateEmail(
     templateName,
     options.templateData ?? {},
     options.orgId,
+    options.privacy,
   );
   const from = process.env["EMAIL_FROM"] || `${SITE_NAME} <noreply@${FROM_DOMAIN}>`;
 

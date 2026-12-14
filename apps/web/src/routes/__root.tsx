@@ -146,6 +146,8 @@ function RootComponent() {
     pathname.startsWith("/offer/") ||
     pathname.startsWith("/scorecard/") ||
     pathname.startsWith("/apply/") ||
+    pathname.startsWith("/privacy/") ||
+    pathname.startsWith("/privacy-request/") ||
     LEGAL_PATHS.has(pathname);
   const isLegal = LEGAL_PATHS.has(pathname);
 

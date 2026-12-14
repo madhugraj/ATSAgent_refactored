@@ -211,7 +211,7 @@ function Matching() {
       }
     )?.custom_weights ?? [];
   // Edits belong to one requisition; switching requisitions falls back to its own weights.
-  const edited = weightsState?.reqId === activeId ? weightsState.w : null;
+  const edited = weightsState && weightsState.reqId === activeId ? weightsState.w : null;
   /** Built-in and custom weights share one 100-point budget; custom ones are keyed `custom:<key>`. */
   const allWeights: Record<string, number> = edited ?? {
     skills: requisition?.weight_skills ?? 40,

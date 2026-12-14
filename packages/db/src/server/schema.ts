@@ -275,9 +275,9 @@ export const organizations = pgTable(
     privacyResponseDays: integer("privacy_response_days").notNull().default(30),
     /** Grievance contact shown on the privacy page and in candidate email footers (0140). */
     grievanceContact: jsonb("grievance_contact").$type<{
-      name?: string;
-      email?: string;
-      phone?: string;
+      name?: string | undefined;
+      email?: string | undefined;
+      phone?: string | undefined;
     } | null>(),
     /** Automatic deletion paused until (0141); at most 30 days ahead, resumes on its own. */
     retentionPausedUntil: timestamp("retention_paused_until", { withTimezone: true }),

@@ -26,7 +26,9 @@ export const TERMS_SECTIONS: LegalSection[] = [
     body: [
       "Your organisation decides which candidates' data is brought into ATSIQ and why, and is responsible for having a lawful basis for it and for giving candidates the notices the law requires (for example under India's Digital Personal Data Protection Act 2023 or the GDPR where it applies).",
       "Where a job portal's terms limit a CV to the role it was submitted for, ATSIQ marks it as limited to that role and keeps it out of other roles, searches and shared pools; you remain responsible for following the portal's terms.",
-      "Candidates ask your organisation to see, correct or delete their data; your users can correct, merge or permanently erase a candidate record in the product.",
+      "Candidates ask your organisation to see, correct or delete their data, raise a grievance, name a nominee or withdraw consent, through your organisation's privacy page or any other route. Your organisation must acknowledge each request within 72 hours and answer it within 30 days of receipt (one extension of up to 30 more days for a complex request, with the reason recorded and the candidate told before the first deadline). ATSIQ gives you the request queue, the deadlines, the data export and the audit trail; you decide and answer.",
+      "Every email ATSIQ sends a candidate on your behalf names your organisation as responsible for their data, links to your privacy page and offers one-click withdrawal of consent. You may not remove this footer. A withdrawal takes effect within 72 hours.",
+      "Personal data is deleted automatically when its retention period ends (see the Privacy Policy). Your organisation may shorten a period but not lengthen it beyond the platform maximum, may pause deletion for at most 30 days with a recorded reason, and may place a candidate on legal hold for at most 12 months at a time, with a reason, renewable. You are responsible for telling us of any law that requires you to keep particular records longer.",
     ],
   },
   {

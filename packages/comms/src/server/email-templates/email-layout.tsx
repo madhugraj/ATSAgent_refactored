@@ -32,8 +32,20 @@ interface EmailLayoutProps {
  */
 export const BRAND = "#4f46e5";
 
+/**
+ * The privacy footer every candidate e-mail carries (DPDP s.5/s.6(4), GDPR
+ * Art. 7(3), 13): the organisation responsible for their data, its privacy
+ * page and one-click withdrawal of consent. Set by the outbox, never by a
+ * template, so no template can leave it out.
+ */
+export type PrivacyFooter = {
+  orgName: string;
+  privacyUrl: string;
+  withdrawUrl: string | null;
+};
+
 /** Set by sendTemplateEmail for the organisation the e-mail is sent for. */
-export type EmailBrandContext = { logoSrc: string | null };
+export type EmailBrandContext = { logoSrc: string | null; privacy?: PrivacyFooter | null };
 export const EmailBrandCtx = React.createContext<EmailBrandContext>({ logoSrc: null });
 
 const ink = "#111827";
@@ -135,7 +147,7 @@ export function EmailLayout({
   platform = false,
   children,
 }: EmailLayoutProps) {
-  const { logoSrc } = React.useContext(EmailBrandCtx);
+  const { logoSrc, privacy } = React.useContext(EmailBrandCtx);
   return (
     <Html lang="en" dir="ltr">
       <Head />
@@ -191,6 +203,27 @@ export function EmailLayout({
               . If you were not expecting this e-mail, you can ignore it.
             </Text>
           )}
+          {privacy ? (
+            <Text style={foot}>
+              {privacy.orgName} is responsible for your personal data in this hiring process.{" "}
+              <Link href={privacy.privacyUrl} style={{ color: muted, textDecoration: "underline" }}>
+                See, correct or delete your data
+              </Link>
+              {privacy.withdrawUrl ? (
+                <>
+                  {" "}
+                  ·{" "}
+                  <Link
+                    href={privacy.withdrawUrl}
+                    style={{ color: muted, textDecoration: "underline" }}
+                  >
+                    Withdraw your consent
+                  </Link>
+                </>
+              ) : null}
+              . You may withdraw consent at any time; it takes effect within 72 hours.
+            </Text>
+          ) : null}
         </Container>
       </Body>
     </Html>

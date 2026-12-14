@@ -46,16 +46,17 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
   {
     title: "Retention",
     body: [
-      "Recruiting records are retained while your organisation's workspace is active, so that audit trails and hiring history remain intact.",
-      "When an organisation is archived, data is retained in a restorable state. When an organisation is permanently deleted by a platform administrator, its records and the accounts that belong only to it are removed.",
-      "Candidate records are classified by freshness and can be merged or deleted by your organisation at any time.",
+      "Candidate personal data is deleted automatically once its purpose is served. Platform defaults, which an organisation may shorten but never lengthen beyond the maximum shown in brackets: rejected or withdrawn candidates 180 days after the decision (365); candidates with no open application 180 days after their last activity (365); talent pool, only with the candidate's own opt-in, 12 months, renewable only by the candidate (24 months); onboarding documents of people who did not join 30 days after the offer closed (365); call recordings and transcripts 90 days after the round's outcome (365); candidate mail 180 days (365); data exports 7 days or after one download.",
+      "Nothing is deleted while a candidate has an open application or an open privacy request, or is on a legal hold, which an organisation may set for at most 12 months at a time with a recorded reason. A person who joins is handed to the employer's own HR system; ATSIQ does not keep employee records.",
+      "Records of privacy requests are kept for 3 years as proof that they were handled, without the person's name once they are erased. When an organisation is archived, data is retained in a restorable state; when it is permanently deleted, its records and the accounts that belong only to it are removed.",
     ],
   },
   {
     title: "Your rights",
     body: [
-      "Depending on where you live, you may request access, correction, deletion, restriction or portability of your personal data, and object to certain processing.",
-      "Candidates should contact the organisation that holds their record; that organisation can correct, merge or delete it directly in the product. If you contact Yavar AI, we will route the request to the relevant organisation and assist as processor.",
+      "Candidates may ask the organisation that holds their data to see it (with a downloadable copy), correct or complete it, delete it, raise a grievance, name a nominee to act for them, or withdraw consent. Each organisation using ATSIQ has a privacy page at /privacy/<organisation> where a candidate confirms their email and makes a request; every email sent to a candidate links to it.",
+      "Requests are acknowledged within 72 hours and answered within 30 days of receipt; a complex request may be extended once by up to 30 days, and the candidate is told why before the first deadline. An erasure answer says what, if anything, was kept because a law requires it, and why.",
+      "Consent can be withdrawn as easily as it was given, in one click from any email or from the privacy page; it takes effect within 72 hours. If you contact Yavar AI, we route the request to the relevant organisation and assist as processor.",
     ],
   },
   {

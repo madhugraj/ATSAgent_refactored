@@ -65,6 +65,8 @@ import { Route as NegotiateTokenRouteImport } from './routes/negotiate.$token'
 import { Route as OfferTokenRouteImport } from './routes/offer.$token'
 import { Route as PanelMobileTokenRouteImport } from './routes/panel-mobile.$token'
 import { Route as PayTokenRouteImport } from './routes/pay.$token'
+import { Route as PrivacyRequestTokenRouteImport } from './routes/privacy-request.$token'
+import { Route as PrivacySlugRouteImport } from './routes/privacy_.$slug'
 import { Route as RequisitionsIndexRouteImport } from './routes/requisitions.index'
 import { Route as RequisitionsIdRouteImport } from './routes/requisitions.$id'
 import { Route as ScheduleTokenRouteImport } from './routes/schedule.$token'
@@ -84,11 +86,15 @@ import { Route as ApiInternalAiRouteImport } from './routes/api/internal/ai'
 import { Route as ApiPublicAgentTickRouteImport } from './routes/api/public/agent-tick'
 import { Route as ApiPublicBoardSyncRouteImport } from './routes/api/public/board-sync'
 import { Route as ApiPublicCaptureRouteImport } from './routes/api/public/capture'
+import { Route as ApiPublicConsentWithdrawRouteImport } from './routes/api/public/consent-withdraw'
 import { Route as ApiPublicContactPreferencesRouteImport } from './routes/api/public/contact-preferences'
 import { Route as ApiPublicCvProcessingRouteImport } from './routes/api/public/cv-processing'
 import { Route as ApiPublicDistributionRouteImport } from './routes/api/public/distribution'
 import { Route as ApiPublicInboundEmailRouteImport } from './routes/api/public/inbound-email'
 import { Route as ApiPublicInboxSyncRouteImport } from './routes/api/public/inbox-sync'
+import { Route as ApiPublicPrivacyExportRouteImport } from './routes/api/public/privacy-export'
+import { Route as ApiPublicPrivacyLinkRouteImport } from './routes/api/public/privacy-link'
+import { Route as ApiPublicPrivacyRequestRouteImport } from './routes/api/public/privacy-request'
 import { Route as ApiPublicProcessEmailOutboxRouteImport } from './routes/api/public/process-email-outbox'
 import { Route as ApiPublicScreeningPrepRouteImport } from './routes/api/public/screening-prep'
 import { Route as ApiPublicSyncCandidatesRouteImport } from './routes/api/public/sync-candidates'
@@ -380,6 +386,16 @@ const PayTokenRoute = PayTokenRouteImport.update({
   path: '/pay/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PrivacyRequestTokenRoute = PrivacyRequestTokenRouteImport.update({
+  id: '/privacy-request/$token',
+  path: '/privacy-request/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacySlugRoute = PrivacySlugRouteImport.update({
+  id: '/privacy_/$slug',
+  path: '/privacy/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RequisitionsIndexRoute = RequisitionsIndexRouteImport.update({
   id: '/requisitions/',
   path: '/requisitions/',
@@ -475,6 +491,12 @@ const ApiPublicCaptureRoute = ApiPublicCaptureRouteImport.update({
   path: '/api/public/capture',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicConsentWithdrawRoute =
+  ApiPublicConsentWithdrawRouteImport.update({
+    id: '/api/public/consent-withdraw',
+    path: '/api/public/consent-withdraw',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicContactPreferencesRoute =
   ApiPublicContactPreferencesRouteImport.update({
     id: '/api/public/contact-preferences',
@@ -499,6 +521,21 @@ const ApiPublicInboundEmailRoute = ApiPublicInboundEmailRouteImport.update({
 const ApiPublicInboxSyncRoute = ApiPublicInboxSyncRouteImport.update({
   id: '/api/public/inbox-sync',
   path: '/api/public/inbox-sync',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicPrivacyExportRoute = ApiPublicPrivacyExportRouteImport.update({
+  id: '/api/public/privacy-export',
+  path: '/api/public/privacy-export',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicPrivacyLinkRoute = ApiPublicPrivacyLinkRouteImport.update({
+  id: '/api/public/privacy-link',
+  path: '/api/public/privacy-link',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicPrivacyRequestRoute = ApiPublicPrivacyRequestRouteImport.update({
+  id: '/api/public/privacy-request',
+  path: '/api/public/privacy-request',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicProcessEmailOutboxRoute =
@@ -613,6 +650,8 @@ export interface FileRoutesByFullPath {
   '/offer/$token': typeof OfferTokenRoute
   '/panel-mobile/$token': typeof PanelMobileTokenRoute
   '/pay/$token': typeof PayTokenRoute
+  '/privacy-request/$token': typeof PrivacyRequestTokenRoute
+  '/privacy/$slug': typeof PrivacySlugRoute
   '/requisitions/$id': typeof RequisitionsIdRoute
   '/schedule/$token': typeof ScheduleTokenRoute
   '/scorecard/$token': typeof ScorecardTokenRoute
@@ -635,11 +674,15 @@ export interface FileRoutesByFullPath {
   '/api/public/agent-tick': typeof ApiPublicAgentTickRoute
   '/api/public/board-sync': typeof ApiPublicBoardSyncRoute
   '/api/public/capture': typeof ApiPublicCaptureRoute
+  '/api/public/consent-withdraw': typeof ApiPublicConsentWithdrawRoute
   '/api/public/contact-preferences': typeof ApiPublicContactPreferencesRoute
   '/api/public/cv-processing': typeof ApiPublicCvProcessingRoute
   '/api/public/distribution': typeof ApiPublicDistributionRoute
   '/api/public/inbound-email': typeof ApiPublicInboundEmailRoute
   '/api/public/inbox-sync': typeof ApiPublicInboxSyncRoute
+  '/api/public/privacy-export': typeof ApiPublicPrivacyExportRoute
+  '/api/public/privacy-link': typeof ApiPublicPrivacyLinkRoute
+  '/api/public/privacy-request': typeof ApiPublicPrivacyRequestRoute
   '/api/public/process-email-outbox': typeof ApiPublicProcessEmailOutboxRoute
   '/api/public/screening-prep': typeof ApiPublicScreeningPrepRoute
   '/api/public/sync-candidates': typeof ApiPublicSyncCandidatesRoute
@@ -705,6 +748,8 @@ export interface FileRoutesByTo {
   '/offer/$token': typeof OfferTokenRoute
   '/panel-mobile/$token': typeof PanelMobileTokenRoute
   '/pay/$token': typeof PayTokenRoute
+  '/privacy-request/$token': typeof PrivacyRequestTokenRoute
+  '/privacy/$slug': typeof PrivacySlugRoute
   '/requisitions/$id': typeof RequisitionsIdRoute
   '/schedule/$token': typeof ScheduleTokenRoute
   '/scorecard/$token': typeof ScorecardTokenRoute
@@ -727,11 +772,15 @@ export interface FileRoutesByTo {
   '/api/public/agent-tick': typeof ApiPublicAgentTickRoute
   '/api/public/board-sync': typeof ApiPublicBoardSyncRoute
   '/api/public/capture': typeof ApiPublicCaptureRoute
+  '/api/public/consent-withdraw': typeof ApiPublicConsentWithdrawRoute
   '/api/public/contact-preferences': typeof ApiPublicContactPreferencesRoute
   '/api/public/cv-processing': typeof ApiPublicCvProcessingRoute
   '/api/public/distribution': typeof ApiPublicDistributionRoute
   '/api/public/inbound-email': typeof ApiPublicInboundEmailRoute
   '/api/public/inbox-sync': typeof ApiPublicInboxSyncRoute
+  '/api/public/privacy-export': typeof ApiPublicPrivacyExportRoute
+  '/api/public/privacy-link': typeof ApiPublicPrivacyLinkRoute
+  '/api/public/privacy-request': typeof ApiPublicPrivacyRequestRoute
   '/api/public/process-email-outbox': typeof ApiPublicProcessEmailOutboxRoute
   '/api/public/screening-prep': typeof ApiPublicScreeningPrepRoute
   '/api/public/sync-candidates': typeof ApiPublicSyncCandidatesRoute
@@ -798,6 +847,8 @@ export interface FileRoutesById {
   '/offer/$token': typeof OfferTokenRoute
   '/panel-mobile/$token': typeof PanelMobileTokenRoute
   '/pay/$token': typeof PayTokenRoute
+  '/privacy-request/$token': typeof PrivacyRequestTokenRoute
+  '/privacy_/$slug': typeof PrivacySlugRoute
   '/requisitions/$id': typeof RequisitionsIdRoute
   '/schedule/$token': typeof ScheduleTokenRoute
   '/scorecard/$token': typeof ScorecardTokenRoute
@@ -820,11 +871,15 @@ export interface FileRoutesById {
   '/api/public/agent-tick': typeof ApiPublicAgentTickRoute
   '/api/public/board-sync': typeof ApiPublicBoardSyncRoute
   '/api/public/capture': typeof ApiPublicCaptureRoute
+  '/api/public/consent-withdraw': typeof ApiPublicConsentWithdrawRoute
   '/api/public/contact-preferences': typeof ApiPublicContactPreferencesRoute
   '/api/public/cv-processing': typeof ApiPublicCvProcessingRoute
   '/api/public/distribution': typeof ApiPublicDistributionRoute
   '/api/public/inbound-email': typeof ApiPublicInboundEmailRoute
   '/api/public/inbox-sync': typeof ApiPublicInboxSyncRoute
+  '/api/public/privacy-export': typeof ApiPublicPrivacyExportRoute
+  '/api/public/privacy-link': typeof ApiPublicPrivacyLinkRoute
+  '/api/public/privacy-request': typeof ApiPublicPrivacyRequestRoute
   '/api/public/process-email-outbox': typeof ApiPublicProcessEmailOutboxRoute
   '/api/public/screening-prep': typeof ApiPublicScreeningPrepRoute
   '/api/public/sync-candidates': typeof ApiPublicSyncCandidatesRoute
@@ -892,6 +947,8 @@ export interface FileRouteTypes {
     | '/offer/$token'
     | '/panel-mobile/$token'
     | '/pay/$token'
+    | '/privacy-request/$token'
+    | '/privacy/$slug'
     | '/requisitions/$id'
     | '/schedule/$token'
     | '/scorecard/$token'
@@ -914,11 +971,15 @@ export interface FileRouteTypes {
     | '/api/public/agent-tick'
     | '/api/public/board-sync'
     | '/api/public/capture'
+    | '/api/public/consent-withdraw'
     | '/api/public/contact-preferences'
     | '/api/public/cv-processing'
     | '/api/public/distribution'
     | '/api/public/inbound-email'
     | '/api/public/inbox-sync'
+    | '/api/public/privacy-export'
+    | '/api/public/privacy-link'
+    | '/api/public/privacy-request'
     | '/api/public/process-email-outbox'
     | '/api/public/screening-prep'
     | '/api/public/sync-candidates'
@@ -984,6 +1045,8 @@ export interface FileRouteTypes {
     | '/offer/$token'
     | '/panel-mobile/$token'
     | '/pay/$token'
+    | '/privacy-request/$token'
+    | '/privacy/$slug'
     | '/requisitions/$id'
     | '/schedule/$token'
     | '/scorecard/$token'
@@ -1006,11 +1069,15 @@ export interface FileRouteTypes {
     | '/api/public/agent-tick'
     | '/api/public/board-sync'
     | '/api/public/capture'
+    | '/api/public/consent-withdraw'
     | '/api/public/contact-preferences'
     | '/api/public/cv-processing'
     | '/api/public/distribution'
     | '/api/public/inbound-email'
     | '/api/public/inbox-sync'
+    | '/api/public/privacy-export'
+    | '/api/public/privacy-link'
+    | '/api/public/privacy-request'
     | '/api/public/process-email-outbox'
     | '/api/public/screening-prep'
     | '/api/public/sync-candidates'
@@ -1076,6 +1143,8 @@ export interface FileRouteTypes {
     | '/offer/$token'
     | '/panel-mobile/$token'
     | '/pay/$token'
+    | '/privacy-request/$token'
+    | '/privacy_/$slug'
     | '/requisitions/$id'
     | '/schedule/$token'
     | '/scorecard/$token'
@@ -1098,11 +1167,15 @@ export interface FileRouteTypes {
     | '/api/public/agent-tick'
     | '/api/public/board-sync'
     | '/api/public/capture'
+    | '/api/public/consent-withdraw'
     | '/api/public/contact-preferences'
     | '/api/public/cv-processing'
     | '/api/public/distribution'
     | '/api/public/inbound-email'
     | '/api/public/inbox-sync'
+    | '/api/public/privacy-export'
+    | '/api/public/privacy-link'
+    | '/api/public/privacy-request'
     | '/api/public/process-email-outbox'
     | '/api/public/screening-prep'
     | '/api/public/sync-candidates'
@@ -1169,6 +1242,8 @@ export interface RootRouteChildren {
   OfferTokenRoute: typeof OfferTokenRoute
   PanelMobileTokenRoute: typeof PanelMobileTokenRoute
   PayTokenRoute: typeof PayTokenRoute
+  PrivacyRequestTokenRoute: typeof PrivacyRequestTokenRoute
+  PrivacySlugRoute: typeof PrivacySlugRoute
   RequisitionsIdRoute: typeof RequisitionsIdRoute
   ScheduleTokenRoute: typeof ScheduleTokenRoute
   ScorecardTokenRoute: typeof ScorecardTokenRoute
@@ -1191,11 +1266,15 @@ export interface RootRouteChildren {
   ApiPublicAgentTickRoute: typeof ApiPublicAgentTickRoute
   ApiPublicBoardSyncRoute: typeof ApiPublicBoardSyncRoute
   ApiPublicCaptureRoute: typeof ApiPublicCaptureRoute
+  ApiPublicConsentWithdrawRoute: typeof ApiPublicConsentWithdrawRoute
   ApiPublicContactPreferencesRoute: typeof ApiPublicContactPreferencesRoute
   ApiPublicCvProcessingRoute: typeof ApiPublicCvProcessingRoute
   ApiPublicDistributionRoute: typeof ApiPublicDistributionRoute
   ApiPublicInboundEmailRoute: typeof ApiPublicInboundEmailRoute
   ApiPublicInboxSyncRoute: typeof ApiPublicInboxSyncRoute
+  ApiPublicPrivacyExportRoute: typeof ApiPublicPrivacyExportRoute
+  ApiPublicPrivacyLinkRoute: typeof ApiPublicPrivacyLinkRoute
+  ApiPublicPrivacyRequestRoute: typeof ApiPublicPrivacyRequestRoute
   ApiPublicProcessEmailOutboxRoute: typeof ApiPublicProcessEmailOutboxRoute
   ApiPublicScreeningPrepRoute: typeof ApiPublicScreeningPrepRoute
   ApiPublicSyncCandidatesRoute: typeof ApiPublicSyncCandidatesRoute
@@ -1602,6 +1681,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PayTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/privacy-request/$token': {
+      id: '/privacy-request/$token'
+      path: '/privacy-request/$token'
+      fullPath: '/privacy-request/$token'
+      preLoaderRoute: typeof PrivacyRequestTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy_/$slug': {
+      id: '/privacy_/$slug'
+      path: '/privacy/$slug'
+      fullPath: '/privacy/$slug'
+      preLoaderRoute: typeof PrivacySlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/requisitions/': {
       id: '/requisitions/'
       path: '/requisitions'
@@ -1735,6 +1828,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicCaptureRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/consent-withdraw': {
+      id: '/api/public/consent-withdraw'
+      path: '/api/public/consent-withdraw'
+      fullPath: '/api/public/consent-withdraw'
+      preLoaderRoute: typeof ApiPublicConsentWithdrawRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/contact-preferences': {
       id: '/api/public/contact-preferences'
       path: '/api/public/contact-preferences'
@@ -1768,6 +1868,27 @@ declare module '@tanstack/react-router' {
       path: '/api/public/inbox-sync'
       fullPath: '/api/public/inbox-sync'
       preLoaderRoute: typeof ApiPublicInboxSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/privacy-export': {
+      id: '/api/public/privacy-export'
+      path: '/api/public/privacy-export'
+      fullPath: '/api/public/privacy-export'
+      preLoaderRoute: typeof ApiPublicPrivacyExportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/privacy-link': {
+      id: '/api/public/privacy-link'
+      path: '/api/public/privacy-link'
+      fullPath: '/api/public/privacy-link'
+      preLoaderRoute: typeof ApiPublicPrivacyLinkRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/privacy-request': {
+      id: '/api/public/privacy-request'
+      path: '/api/public/privacy-request'
+      fullPath: '/api/public/privacy-request'
+      preLoaderRoute: typeof ApiPublicPrivacyRequestRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/process-email-outbox': {
@@ -1897,6 +2018,8 @@ const rootRouteChildren: RootRouteChildren = {
   OfferTokenRoute: OfferTokenRoute,
   PanelMobileTokenRoute: PanelMobileTokenRoute,
   PayTokenRoute: PayTokenRoute,
+  PrivacyRequestTokenRoute: PrivacyRequestTokenRoute,
+  PrivacySlugRoute: PrivacySlugRoute,
   RequisitionsIdRoute: RequisitionsIdRoute,
   ScheduleTokenRoute: ScheduleTokenRoute,
   ScorecardTokenRoute: ScorecardTokenRoute,
@@ -1919,11 +2042,15 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicAgentTickRoute: ApiPublicAgentTickRoute,
   ApiPublicBoardSyncRoute: ApiPublicBoardSyncRoute,
   ApiPublicCaptureRoute: ApiPublicCaptureRoute,
+  ApiPublicConsentWithdrawRoute: ApiPublicConsentWithdrawRoute,
   ApiPublicContactPreferencesRoute: ApiPublicContactPreferencesRoute,
   ApiPublicCvProcessingRoute: ApiPublicCvProcessingRoute,
   ApiPublicDistributionRoute: ApiPublicDistributionRoute,
   ApiPublicInboundEmailRoute: ApiPublicInboundEmailRoute,
   ApiPublicInboxSyncRoute: ApiPublicInboxSyncRoute,
+  ApiPublicPrivacyExportRoute: ApiPublicPrivacyExportRoute,
+  ApiPublicPrivacyLinkRoute: ApiPublicPrivacyLinkRoute,
+  ApiPublicPrivacyRequestRoute: ApiPublicPrivacyRequestRoute,
   ApiPublicProcessEmailOutboxRoute: ApiPublicProcessEmailOutboxRoute,
   ApiPublicScreeningPrepRoute: ApiPublicScreeningPrepRoute,
   ApiPublicSyncCandidatesRoute: ApiPublicSyncCandidatesRoute,
@@ -1941,13 +2068,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

@@ -26,6 +26,7 @@ import { template as panelTimeCheckTemplate } from "./panel-time-check";
 import { template as panelReminderTemplate } from "./panel-reminder";
 import { template as panelMobileAskTemplate } from "./panel-mobile-ask";
 import { template as interviewReminderTemplate } from "./interview-reminder";
+import { template as privacyNoticeTemplate } from "./privacy-notice";
 
 /**
  * Dynamic template-data bag passed to every template renderer and subject
@@ -77,6 +78,7 @@ export const TEMPLATES: Record<string, TemplateEntry> = {
   member_reminder: memberReminderTemplate,
   agent_digest: agentDigestTemplate,
   document_request: documentRequestTemplate,
+  privacy_notice: privacyNoticeTemplate,
   role_invite: roleInviteTemplate,
   pool_match_intro: poolMatchIntroTemplate,
   interviewer_brief: interviewerBriefTemplate,

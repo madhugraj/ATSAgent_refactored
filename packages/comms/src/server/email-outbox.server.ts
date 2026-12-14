@@ -18,6 +18,7 @@ import {
   type EmailOutboxKind,
   type EmailOutboxStatus,
 } from "@ats/db/server";
+import { privacyFooterFor } from "./privacy-footer.server";
 import { sendTemplateEmail } from "./email-templates/send-email";
 import { DEFAULT_EMAIL_SETTINGS, type EmailSettingsEffective } from "@ats/comms/shared";
 
@@ -488,7 +489,16 @@ export async function processEmailOutbox(opts: { max?: number } = {}): Promise<O
   for (const row of claimed)
     await withOrg(row.orgId, async () => {
       try {
+        // Every candidate e-mail carries the privacy footer (DPDP / GDPR notice + withdrawal).
+        const privacy = isCandidateMail(row.kind)
+          ? await privacyFooterFor({
+              orgId: row.orgId,
+              applicationId: row.applicationId,
+              toEmail: row.toEmail,
+            })
+          : null;
         await sendTemplateEmail(row.templateName, row.toEmail, {
+          privacy,
           templateData: row.templateData,
           idempotencyKey: `outbox:${row.id}`,
           orgId: row.orgId,
