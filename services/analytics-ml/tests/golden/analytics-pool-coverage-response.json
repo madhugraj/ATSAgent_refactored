@@ -1,0 +1,74 @@
+{
+  "rows": [
+    {
+      "key": "Data Analyst",
+      "kind": "role",
+      "label": "Data Analyst",
+      "demand": 3,
+      "strong": 1,
+      "partial": 0,
+      "internal": 1,
+      "freshShare": 1,
+      "ratio": 0.3,
+      "status": "red",
+      "missingSkills": ["Python", "Tableau"]
+    },
+    {
+      "key": "req-1",
+      "kind": "requisition",
+      "label": "R-1 Backend Engineer",
+      "demand": 2,
+      "strong": 1,
+      "partial": 1,
+      "internal": 1,
+      "freshShare": 0.5,
+      "ratio": 0.5,
+      "status": "red",
+      "missingSkills": ["Go", "Kafka"]
+    },
+    {
+      "key": "req-2",
+      "kind": "requisition",
+      "label": "R-2 Frontend Engineer",
+      "demand": 1,
+      "strong": 1,
+      "partial": 1,
+      "internal": 0,
+      "freshShare": 1,
+      "ratio": 1,
+      "status": "amber",
+      "missingSkills": ["TypeScript", "CSS"]
+    }
+  ],
+  "summary": {
+    "green": 0,
+    "amber": 1,
+    "red": 2,
+    "topSkillGaps": [
+      {
+        "skill": "Python",
+        "roles": 1
+      },
+      {
+        "skill": "Tableau",
+        "roles": 1
+      },
+      {
+        "skill": "Go",
+        "roles": 1
+      },
+      {
+        "skill": "Kafka",
+        "roles": 1
+      },
+      {
+        "skill": "TypeScript",
+        "roles": 1
+      },
+      {
+        "skill": "CSS",
+        "roles": 1
+      }
+    ]
+  }
+}

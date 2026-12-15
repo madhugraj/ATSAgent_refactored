@@ -6,13 +6,40 @@
  * worker). Unregistered means no shadow comparison, as an unset
  * PARSER_SHADOW_URL does; the served text never depends on it.
  */
-export type ParseShadowHook = (filename: string, bytes: Uint8Array, text: string) => Promise<void>;
+export type ParseShadowHook = (
+  filename: string,
+  bytes: Uint8Array,
+  text: string,
+  orgId?: string,
+) => Promise<void>;
 let parseShadowImpl: ParseShadowHook | null = null;
 export function registerParseShadowHook(hook: ParseShadowHook | null): void {
   parseShadowImpl = hook;
 }
 export function parseShadowHook(): ParseShadowHook | null {
   return parseShadowImpl;
+}
+
+/**
+ * Phase 9c "on" mode, the same ruling 31 pattern: the app registers a serve
+ * hook that returns null (synchronously, no call made) unless the parser
+ * service is switched on, and otherwise a promise of the text to serve — the
+ * service's, or the TypeScript text on any failure (the hook falls back
+ * itself and never rejects; a rejection is still caught here). Unregistered
+ * or null means the 9b behaviour above, unchanged.
+ */
+export type ParseServeHook = (
+  filename: string,
+  bytes: Uint8Array,
+  text: string,
+  orgId?: string,
+) => Promise<string> | null;
+let parseServeImpl: ParseServeHook | null = null;
+export function registerParseServeHook(hook: ParseServeHook | null): void {
+  parseServeImpl = hook;
+}
+export function parseServeHook(): ParseServeHook | null {
+  return parseServeImpl;
 }
 
 const CV_EXT = /\.(pdf|docx|txt|rtf)$/i;
@@ -32,18 +59,26 @@ export function looksLikeCv(filename: string): boolean {
  * reach the app by crashing the sandbox. Without PARSER_URL (local
  * development) the same code runs in-process.
  */
-export async function attachmentText(filename: string, bytes: Uint8Array): Promise<string> {
+export async function attachmentText(
+  filename: string,
+  bytes: Uint8Array,
+  orgId?: string,
+): Promise<string> {
   if (bytes.byteLength > 15_000_000) return "";
   const url = process.env["PARSER_URL"];
   if (!url) return storableText(await extractTextLocal(filename, bytes));
   const { parseRemote } = await import("./parser/client");
   const text = await parseRemote(url, filename, bytes);
+  // Phase 9c "on": the service's text is served, the TS text above is the
+  // fallback. Null when the service is not on — then the shadow below runs.
+  const serve = parseServeImpl?.(filename, bytes, text, orgId) ?? null;
+  if (serve) return storableText(await serve.catch(() => text));
   // Phase 9b shadow (refactor plan): the Python parser service sees the same
   // payload; the TS result stays the served one and the diff is only logged.
   // Fire-and-forget — it must never delay or fail the live path. The
   // comparator is app-side 9b scaffolding, registered as a hook (ruling 31).
   const shadow = parseShadowImpl;
-  if (shadow) void shadow(filename, bytes, text).catch(() => {});
+  if (shadow) void shadow(filename, bytes, text, orgId).catch(() => {});
   return storableText(text);
 }
 

@@ -1,0 +1,99 @@
+{
+  "orgId": "00000000-0000-4000-8000-000000000001",
+  "now": "2026-11-25T12:00:00Z",
+  "requisitions": [
+    {
+      "role": "Backend Engineer",
+      "createdAt": "2026-11-01T00:00:00Z",
+      "openings": 2
+    },
+    {
+      "role": "Backend Engineer",
+      "createdAt": "2026-08-10T00:00:00Z",
+      "openings": 1
+    },
+    {
+      "role": "Backend Engineer",
+      "createdAt": "2026-04-05T00:00:00Z",
+      "openings": 1
+    },
+    {
+      "role": "Backend Engineer",
+      "createdAt": "2025-12-20T00:00:00Z",
+      "openings": 0
+    },
+    {
+      "role": "Data Analyst",
+      "createdAt": "2026-10-01T00:00:00Z",
+      "openings": 1
+    },
+    {
+      "role": "Data Analyst",
+      "createdAt": "2026-02-01T00:00:00Z",
+      "openings": 3
+    },
+    {
+      "role": "Data Analyst",
+      "createdAt": "2025-11-01T00:00:00Z",
+      "openings": 2
+    },
+    {
+      "role": "QA Engineer",
+      "createdAt": "2025-03-01T00:00:00Z",
+      "openings": 1
+    },
+    {
+      "role": "ML Engineer",
+      "createdAt": "2026-09-15T00:00:00Z",
+      "openings": 1
+    },
+    {
+      "role": "Old Role",
+      "createdAt": "2024-01-01T00:00:00Z",
+      "openings": 4
+    }
+  ],
+  "market": [
+    {
+      "role": "Backend Engineer",
+      "outlook": "rising",
+      "reason": "Synthetic fixture signal."
+    },
+    {
+      "role": "Data Analyst",
+      "outlook": "falling",
+      "reason": "Synthetic fixture signal."
+    },
+    {
+      "role": "Prompt Engineer",
+      "outlook": "rising",
+      "reason": "Synthetic fixture signal."
+    }
+  ],
+  "emerging": [
+    {
+      "name": "ML Engineer",
+      "status": "emerging"
+    },
+    {
+      "name": "Prompt Engineer",
+      "status": "signal"
+    },
+    {
+      "name": "Backend Engineer",
+      "status": "established"
+    }
+  ],
+  "coverage": [
+    {
+      "label": "Data Analyst",
+      "status": "red"
+    },
+    {
+      "label": "ML Engineer",
+      "status": "amber"
+    }
+  ],
+  "marketGrounded": true,
+  "limit": 10
+}

@@ -49,19 +49,52 @@ function isBlockedAddress(address: string): boolean {
 }
 
 /**
+ * Private-network ranges (RFC 1918, shared/CGNAT, IPv6 unique-local) — the
+ * only ranges an allow-listed internal service may resolve to that
+ * isBlockedAddress refuses. Loopback, link-local (cloud metadata),
+ * this-network, multicast, reserved and TEST-NET stay refused for every host.
+ */
+function isPrivateNetworkAddress(address: string): boolean {
+  if (net.isIPv4(address)) {
+    const [a, b] = address.split(".").map((n) => Number(n)) as [number, number];
+    if (a === 10) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+  }
+  if (net.isIPv6(address)) {
+    const low = address.toLowerCase();
+    if (low.startsWith("fc") || low.startsWith("fd")) return true;
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(low);
+    if (mapped) return isPrivateNetworkAddress(mapped[1]!);
+    return false;
+  }
+  return false;
+}
+
+/** The address rule for an allow-listed internal service host (see serviceFetch). */
+export function isBlockedServiceAddress(address: string): boolean {
+  return isBlockedAddress(address) && !isPrivateNetworkAddress(address);
+}
+
+/**
  * Every address the host resolves to, all vetted (one private address refuses
  * the host). Returned in resolver order so the caller can fall back to the
  * next address when one is unreachable — hosts often publish a dead record.
  */
-async function assertPublicHost(hostname: string): Promise<string[]> {
+async function assertPublicHost(
+  hostname: string,
+  blocked: (address: string) => boolean = isBlockedAddress,
+): Promise<string[]> {
   if (net.isIP(hostname)) {
-    if (isBlockedAddress(hostname)) throw new Error(`Blocked address: ${hostname}`);
+    if (blocked(hostname)) throw new Error(`Blocked address: ${hostname}`);
     return [hostname];
   }
   const looked = await dns.lookup(hostname, { all: true, verbatim: true });
   if (!looked.length) throw new Error(`Could not resolve ${hostname}`);
   for (const { address } of looked) {
-    if (isBlockedAddress(address)) throw new Error(`Blocked address for ${hostname}`);
+    if (blocked(address)) throw new Error(`Blocked address for ${hostname}`);
   }
   return [...new Set(looked.map((l) => l.address))].slice(0, MAX_ADDRESSES);
 }
@@ -128,18 +161,15 @@ function pinnedAgentFor(ip: string): Agent {
   return agent;
 }
 
-export async function safeFetch(
-  rawUrl: string,
-  opts?: {
-    timeoutMs?: number;
-    maxBytes?: number;
-    /** Defaults to GET. Redirects are never followed, so POSTs are never replayed. */
-    method?: string;
-    headers?: Record<string, string>;
-    body?: string;
-  },
-): Promise<SafeFetchResponse> {
-  const timeoutMs = opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+type FetchOpts = {
+  timeoutMs?: number;
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string | Uint8Array;
+};
+
+/** The URL checks every fetch here shares: http/https, no credentials, allowed method. */
+function checkedUrl(rawUrl: string, method: string): URL {
   let url: URL;
   try {
     url = new URL(rawUrl);
@@ -150,11 +180,18 @@ export async function safeFetch(
     throw new Error("Only http/https URLs can be fetched.");
   }
   if (url.username || url.password) throw new Error("Credentials in URLs are not allowed.");
-  const method = (opts?.method ?? "GET").toUpperCase();
   if (!ALLOWED_METHODS.has(method)) throw new Error(`Method not allowed: ${method}`);
+  return url;
+}
 
-  const addresses = await assertPublicHost(url.hostname);
-
+/** Dial the vetted addresses in turn (see safeFetch), never following a redirect. */
+async function fetchVetted(
+  url: URL,
+  addresses: string[],
+  method: string,
+  opts: FetchOpts | undefined,
+): Promise<SafeFetchResponse> {
+  const timeoutMs = opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -189,6 +226,75 @@ export async function safeFetch(
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function safeFetch(
+  rawUrl: string,
+  opts?: {
+    timeoutMs?: number;
+    maxBytes?: number;
+    /** Defaults to GET. Redirects are never followed, so POSTs are never replayed. */
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+  },
+): Promise<SafeFetchResponse> {
+  const method = (opts?.method ?? "GET").toUpperCase();
+  const url = checkedUrl(rawUrl, method);
+  const addresses = await assertPublicHost(url.hostname);
+  return fetchVetted(url, addresses, method, opts);
+}
+
+/**
+ * The deployment-config env vars that name the app's internal Python
+ * services (Phase 9). The allow-list of serviceFetch is built from these
+ * alone, at call time — never from request data, never from a caller's
+ * argument — so no user-supplied URL can reach the private network.
+ */
+export const SERVICE_URL_ENV_VARS = [
+  "PARSER_SHADOW_URL",
+  "MATCHING_SHADOW_URL",
+  "ANALYTICS_SHADOW_URL",
+] as const;
+
+/** The origins (scheme, host, port) the service env vars configure; malformed values are skipped. */
+export function configuredServiceOrigins(env: NodeJS.ProcessEnv = process.env): Set<string> {
+  const origins = new Set<string>();
+  for (const name of SERVICE_URL_ENV_VARS) {
+    const raw = env[name];
+    if (!raw) continue;
+    try {
+      origins.add(new URL(raw).origin);
+    } catch {
+      // A malformed deployment value allows nothing.
+    }
+  }
+  return origins;
+}
+
+/**
+ * safeFetch for the app's own internal services on the private cluster
+ * network (Phase 9 plan rule 2). Every safeFetch guard holds — http/https
+ * only, no credentials in the URL, the method allow-list, every resolved
+ * address vetted and the connection pinned to a vetted address, redirects
+ * never followed, the timeout — with one difference: the URL's origin must be
+ * exactly one configured by SERVICE_URL_ENV_VARS, and for that origin
+ * private-network addresses (RFC 1918, shared/CGNAT, IPv6 unique-local) are
+ * allowed. Any other origin is refused before DNS. Loopback, link-local
+ * (cloud metadata), this-network, multicast and reserved addresses stay
+ * refused even for an allow-listed name, so a DNS answer for a service name
+ * that points there is refused like any other blocked address; a public
+ * answer is allowed (the name is still deployment config). The body may be
+ * bytes (the parser's document wire).
+ */
+export async function serviceFetch(rawUrl: string, opts?: FetchOpts): Promise<SafeFetchResponse> {
+  const method = (opts?.method ?? "GET").toUpperCase();
+  const url = checkedUrl(rawUrl, method);
+  if (!configuredServiceOrigins().has(url.origin)) {
+    throw new Error("Not a configured service origin.");
+  }
+  const addresses = await assertPublicHost(url.hostname, isBlockedServiceAddress);
+  return fetchVetted(url, addresses, method, opts);
 }
 
 /**

@@ -1024,7 +1024,7 @@ export async function readDocumentCore(
     }
     const { attachmentText } = await import("@ats/std/server");
     const name = u.pathname.split("/").pop() || "document.pdf";
-    text = (await attachmentText(name, bytes)).trim();
+    text = (await attachmentText(name, bytes, orgId)).trim();
     // A scanned document (no text layer): OCR through the gateway — the passages on
     // the searched terms, word for word (a whole long Rules book does not fit one
     // reply), added to what was read from it before.

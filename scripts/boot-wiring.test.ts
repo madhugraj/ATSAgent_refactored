@@ -324,8 +324,10 @@ test("boot registers @ats/matching's port, event handler and shadow hook (V5/V6,
   expect(typeof k.claimVerificationPort()).toBe("function");
   // V5: capture's background match runs on candidate.captured.
   expect(k.domainEventHandlers("candidate.captured").length).toBeGreaterThan(0);
-  const { matchShadowHook } = await import("../packages/matching/src/server/match-shadow-hook");
+  const { matchShadowHook, matchServeHook } =
+    await import("../packages/matching/src/server/match-shadow-hook");
   expect(typeof matchShadowHook()).toBe("function");
+  expect(typeof matchServeHook()).toBe("function");
   // The voice worker captures too, so it wires the same file.
   const worker = await Bun.file(
     joinPath(import.meta.dir, "../apps/web/src/server/voice/worker.ts"),
@@ -344,8 +346,11 @@ test("boot registers @ats/matching's port, event handler and shadow hook (V5/V6,
 
 test("boot registers the 9b parser shadow as @ats/std's parse-shadow hook (offers prerequisite)", async () => {
   await import(BOOT_MODULE);
-  const { parseShadowHook } = await import("../packages/std/src/server/cv-text.server");
+  const { parseShadowHook, parseServeHook } =
+    await import("../packages/std/src/server/cv-text.server");
   expect(typeof parseShadowHook()).toBe("function");
+  // 9c "on" path: registered too, and null (no call) while the service is not on.
+  expect(typeof parseServeHook()).toBe("function");
   const worker = await Bun.file(
     joinPath(import.meta.dir, "../apps/web/src/server/voice/worker.ts"),
   ).text();

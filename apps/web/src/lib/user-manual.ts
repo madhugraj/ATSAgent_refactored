@@ -495,6 +495,7 @@ const SECTIONS: ManualSection[] = [
       "AI usage (/platform-ai-usage): every AI request across the platform — tokens per organisation, module and model — with a request log you can search and filter by status, model, latency and retries, error-rate and p50/p95 latency stats, a succeeded-vs-failed timeline and a latency histogram.",
       "Agents (/platform-agents): hiring agents across every organisation — throughput, failures, latency and spend. Aggregates only: no goals, prompts or candidate content leave an organisation.",
       "Service health (/platform-health): availability and latency against their objectives, error budget left and burn rates; fast burns alert platform admins by e-mail.",
+      "Service tokens (/platform/service-tokens): issue or rotate the token the app sends to each internal Python service (parser, matching, analytics). A new token is shown once, to copy into that service's Kubernetes secret; the app keeps only an encrypted copy and audits every rotation. Rotating breaks the service's calls until its secret holds the new token.",
       "Open Product catalogue (/catalogue) to govern platform-level product and commercial definitions. Organisation members cannot access this page.",
     ],
   },

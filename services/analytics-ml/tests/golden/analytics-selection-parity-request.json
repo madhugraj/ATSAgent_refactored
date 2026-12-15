@@ -1,0 +1,233 @@
+{
+  "orgId": "00000000-0000-4000-8000-000000000001",
+  "pairs": [
+    {
+      "source": "referral",
+      "stage": "hired"
+    },
+    {
+      "source": "referral",
+      "stage": "hired"
+    },
+    {
+      "source": "referral",
+      "stage": "hired"
+    },
+    {
+      "source": "referral",
+      "stage": "hired"
+    },
+    {
+      "source": "referral",
+      "stage": "hired"
+    },
+    {
+      "source": "referral",
+      "stage": "hired"
+    },
+    {
+      "source": "referral",
+      "stage": "hired"
+    },
+    {
+      "source": "referral",
+      "stage": "hired"
+    },
+    {
+      "source": "referral",
+      "stage": "hired"
+    },
+    {
+      "source": "referral",
+      "stage": "hired"
+    },
+    {
+      "source": "referral",
+      "stage": "applied"
+    },
+    {
+      "source": "referral",
+      "stage": "applied"
+    },
+    {
+      "source": "referral",
+      "stage": "applied"
+    },
+    {
+      "source": "referral",
+      "stage": "applied"
+    },
+    {
+      "source": "referral",
+      "stage": "applied"
+    },
+    {
+      "source": "referral",
+      "stage": "applied"
+    },
+    {
+      "source": "referral",
+      "stage": "applied"
+    },
+    {
+      "source": "referral",
+      "stage": "applied"
+    },
+    {
+      "source": "referral",
+      "stage": "applied"
+    },
+    {
+      "source": "referral",
+      "stage": "applied"
+    },
+    {
+      "source": "board",
+      "stage": "shortlisted"
+    },
+    {
+      "source": "board",
+      "stage": "shortlisted"
+    },
+    {
+      "source": "board",
+      "stage": "shortlisted"
+    },
+    {
+      "source": "board",
+      "stage": "shortlisted"
+    },
+    {
+      "source": "board",
+      "stage": "shortlisted"
+    },
+    {
+      "source": "board",
+      "stage": "shortlisted"
+    },
+    {
+      "source": "board",
+      "stage": "ai_screened"
+    },
+    {
+      "source": "board",
+      "stage": "ai_screened"
+    },
+    {
+      "source": "board",
+      "stage": "ai_screened"
+    },
+    {
+      "source": "board",
+      "stage": "ai_screened"
+    },
+    {
+      "source": "board",
+      "stage": "ai_screened"
+    },
+    {
+      "source": "board",
+      "stage": "ai_screened"
+    },
+    {
+      "source": "board",
+      "stage": "ai_screened"
+    },
+    {
+      "source": "board",
+      "stage": "ai_screened"
+    },
+    {
+      "source": "board",
+      "stage": "ai_screened"
+    },
+    {
+      "source": "board",
+      "stage": "ai_screened"
+    },
+    {
+      "source": "board",
+      "stage": "ai_screened"
+    },
+    {
+      "source": "board",
+      "stage": "ai_screened"
+    },
+    {
+      "source": "board",
+      "stage": "ai_screened"
+    },
+    {
+      "source": "board",
+      "stage": "ai_screened"
+    },
+    {
+      "source": "careers",
+      "stage": "l2"
+    },
+    {
+      "source": "careers",
+      "stage": "l2"
+    },
+    {
+      "source": "careers",
+      "stage": "l2"
+    },
+    {
+      "source": "careers",
+      "stage": "l2"
+    },
+    {
+      "source": "careers",
+      "stage": "l2"
+    },
+    {
+      "source": "careers",
+      "stage": "l2"
+    },
+    {
+      "source": "careers",
+      "stage": "l2"
+    },
+    {
+      "source": "careers",
+      "stage": "sourced"
+    },
+    {
+      "source": "careers",
+      "stage": "sourced"
+    },
+    {
+      "source": "careers",
+      "stage": "sourced"
+    },
+    {
+      "source": "careers",
+      "stage": "sourced"
+    },
+    {
+      "source": "careers",
+      "stage": "sourced"
+    },
+    {
+      "source": "tiny",
+      "stage": "applied"
+    },
+    {
+      "source": "tiny",
+      "stage": "applied"
+    },
+    {
+      "source": "tiny",
+      "stage": "applied"
+    },
+    {
+      "source": "tiny",
+      "stage": "applied"
+    },
+    {
+      "source": "tiny",
+      "stage": "applied"
+    }
+  ]
+}

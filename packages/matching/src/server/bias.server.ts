@@ -3,6 +3,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@ats/db/server";
 import { applications } from "@ats/db/server";
 
+import { selectionParityHook } from "./match-shadow-hook";
+
 /**
  * Bias monitoring (EU AI Act Art. 10 / four-fifths rule).
  *
@@ -75,5 +77,15 @@ export async function selectionParity(orgId: string): Promise<{
   const best = rates[0]?.rate ?? 0;
   for (const r of rates) r.parity = best > 0 ? r.rate / best : 1;
 
-  return { rows: rates, breaches: rates.filter((r) => r.parity < 0.8) };
+  const ts = { rows: rates, breaches: rates.filter((r) => r.parity < 0.8) };
+  // Phase 9c (refactor plan): the analytics-ml service sees the same pairs.
+  // Off or shadow: the TS result above is returned (shadow logs the diff in
+  // the background). On: the service's result, or this one on any failure.
+  const service = selectionParityHook();
+  if (!service) return ts;
+  return service(
+    orgId,
+    rows.map((r) => ({ source: r.source, stage: r.stage })),
+    ts,
+  ).catch(() => ts);
 }
