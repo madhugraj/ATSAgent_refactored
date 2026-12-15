@@ -63,6 +63,11 @@ spec:
             - { name: SERVICE_NAME, value: {{ $def.service | quote }} }
             # Bytecode is compiled at build time; the root filesystem is read-only.
             - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
+            {{- if eq $key "parser" }}
+            # Parses running at once in one pod (each in its own child process);
+            # more get 503 busy and the app falls back. Sized to the pod's limits.
+            - { name: PARSE_MAX_CONCURRENT, value: {{ $cfg.maxConcurrentParses | default 1 | int | quote }} }
+            {{- end }}
             # This service's own token list (its row of service_tokens), never
             # shared with another service or with the parser worker's PARSER_TOKEN.
             - name: SERVICE_TOKENS
