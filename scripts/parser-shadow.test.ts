@@ -218,7 +218,7 @@ const flush = () => new Promise((r) => setTimeout(r, 10));
 
 describe("served text per mode (std attachmentText with the app's hooks)", () => {
   const bytes = new TextEncoder().encode("%PDF-1.4");
-  const forOrg = { orgId: ORG };
+  const forOrg = ORG;
 
   test("off: TS text served, no service call", async () => {
     process.env["PARSER_URL"] = "http://parser-worker.test";
@@ -292,7 +292,7 @@ describe("served text per mode (std attachmentText with the app's hooks)", () =>
   });
 });
 
-describe("the caller's org id (attachmentText's orgId option)", () => {
+describe("the caller's org id (attachmentText's orgId argument)", () => {
   const bytes = new TextEncoder().encode("%PDF-1.4");
   const EXPLICIT = crypto.randomUUID();
   const SCOPED = crypto.randomUUID();
@@ -311,8 +311,8 @@ describe("the caller's org id (attachmentText's orgId option)", () => {
   test("shadow: the explicit org is sent, and wins over the org in scope", async () => {
     process.env["PARSER_URL"] = "http://parser-worker.test";
     process.env["PARSER_SHADOW_URL"] = SERVICE;
-    await withSystem(() => attachmentText("cv.pdf", bytes, { orgId: EXPLICIT }));
-    await withOrg(SCOPED, () => attachmentText("cv.pdf", bytes, { orgId: EXPLICIT }));
+    await withSystem(() => attachmentText("cv.pdf", bytes, EXPLICIT));
+    await withOrg(SCOPED, () => attachmentText("cv.pdf", bytes, EXPLICIT));
     await withOrg(SCOPED, () => attachmentText("cv.pdf", bytes));
     await flush();
     expect(sentOrgs()).toEqual([EXPLICIT, EXPLICIT, SCOPED]);
@@ -322,9 +322,7 @@ describe("the caller's org id (attachmentText's orgId option)", () => {
     process.env["PARSER_URL"] = "http://parser-worker.test";
     process.env["PARSER_SHADOW_URL"] = SERVICE;
     process.env["PARSER_SERVICE_MODE"] = "on";
-    const served = await withOrg(SCOPED, () =>
-      attachmentText("cv.pdf", bytes, { orgId: EXPLICIT }),
-    );
+    const served = await withOrg(SCOPED, () => attachmentText("cv.pdf", bytes, EXPLICIT));
     expect(served).toBe("hello");
     expect(sentOrgs()).toEqual([EXPLICIT]);
   });
@@ -344,7 +342,7 @@ describe("the caller's org id (attachmentText's orgId option)", () => {
     process.env["PARSER_URL"] = "http://parser-worker.test";
     process.env["PARSER_SHADOW_URL"] = SERVICE;
     const logs = await captureLogs(async () => {
-      await attachmentText("cv.pdf", bytes, { orgId: EXPLICIT });
+      await attachmentText("cv.pdf", bytes, EXPLICIT);
       await flush();
     });
     expect(serviceCalls.length).toBe(1);

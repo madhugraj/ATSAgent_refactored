@@ -16,7 +16,7 @@ import { serviceConfig } from "./server/service-mode";
 
 /**
  * The two hooks std calls. The caller's org id (attachmentText's `orgId`
- * option) wins over the org in scope (parseOrgId). `deps` is the token and
+ * argument) wins over the org in scope (parseOrgId). `deps` is the token and
  * fetch, injectable for tests; production uses the defaults.
  */
 export function parseHooks(deps: Omit<ShadowDeps, "orgId"> = {}): {
@@ -24,18 +24,18 @@ export function parseHooks(deps: Omit<ShadowDeps, "orgId"> = {}): {
   serve: ParseServeHook;
 } {
   return {
-    shadow: async (filename, bytes, text, options) => {
+    shadow: async (filename, bytes, text, orgId) => {
       const { shadowParseCompare, parseOrgId } = await import("./server/parser/shadow");
       await shadowParseCompare(filename, bytes, text, {
         ...deps,
-        orgId: parseOrgId(options?.orgId),
+        orgId: parseOrgId(orgId),
       });
     },
     // Null (no call, the shadow runs) unless PARSER_SERVICE_MODE=on.
-    serve: (filename, bytes, text, options) => {
+    serve: (filename, bytes, text, orgId) => {
       if (serviceConfig("parser").mode !== "on") return null;
       return import("./server/parser/shadow").then(({ parseServe, parseOrgId }) =>
-        parseServe(filename, bytes, text, { ...deps, orgId: parseOrgId(options?.orgId) }),
+        parseServe(filename, bytes, text, { ...deps, orgId: parseOrgId(orgId) }),
       );
     },
   };

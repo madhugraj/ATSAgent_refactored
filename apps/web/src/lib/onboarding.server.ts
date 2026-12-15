@@ -438,7 +438,7 @@ export async function extractDocument(input: {
       }
     } else {
       const { attachmentText } = await import("./cv-text.server");
-      const read = await attachmentText(input.fileName, input.bytes, { orgId: input.orgId });
+      const read = await attachmentText(input.fileName, input.bytes, input.orgId);
       text = read.trim() ? read.slice(0, 120_000) : null;
     }
   } catch (e) {

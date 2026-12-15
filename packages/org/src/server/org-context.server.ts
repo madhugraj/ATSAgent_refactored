@@ -893,7 +893,7 @@ export async function uploadOrgDocumentCore(
     // cv-text is an L0 shared util (map §4 L0, §11 ruling 9) — downward, no
     // upward mark needed.
     const { attachmentText } = await import("@ats/std/server");
-    text = await attachmentText(input.fileName, input.bytes, { orgId: actor.orgId });
+    text = await attachmentText(input.fileName, input.bytes, actor.orgId);
     if (!text) throw new Error("No text could be read from this document.");
   }
 

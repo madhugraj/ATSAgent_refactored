@@ -227,7 +227,7 @@ async function processItem(it: Claimed): Promise<ArchiveItemStatus | "retry"> {
   }
 
   const { attachmentText } = await import("@/lib/cv-text.server");
-  const text = (await attachmentText(it.file_name, staged.bytes, { orgId: it.org_id })).trim();
+  const text = (await attachmentText(it.file_name, staged.bytes, it.org_id)).trim();
   if (text.length < MIN_TEXT) {
     // An empty result can also mean the parser was unavailable: retry first.
     if (it.attempts < ARCHIVE_MAX_ATTEMPTS) {

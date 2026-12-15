@@ -21,7 +21,7 @@
  * No stored token → shadow stays off; "on" falls back to TS.
  *
  * Request identity (9c B.6): `x-org-id` and `x-request-id` (../service-identity).
- * The org is the one std attachmentText's caller passed (its `orgId` option,
+ * The org is the one std attachmentText's caller passed (its `orgId` argument,
  * through the std-ports hooks — parseOrgId below), else the one in scope for
  * the work: the request's tenant scope (withOrg), else the agent run's. With
  * none, shadow makes no call (`parser.shadow_skipped`) and "on" falls back to
