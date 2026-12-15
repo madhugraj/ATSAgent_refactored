@@ -41,3 +41,5 @@ asyncio_mode = "auto"
 # Verbatim TS parity strings and long formula assertions must not be altered.
 "app/analytics.py" = ["E501"]
 "tests/test_analytics_parity.py" = ["E501"]
+# Generated from zod (tools/contracts/generate.mjs): its header lists every schema on one line.
+"app/contracts_gen/*.py" = ["E501"]

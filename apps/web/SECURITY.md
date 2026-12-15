@@ -161,6 +161,15 @@ We credit reporters in release notes on request.
   private address refuses the host); when one is unreachable, the next vetted address is dialled,
   only after a connect-phase failure (nothing sent, so nothing is replayed), with a 4 s connect
   timeout per address inside the request's overall timeout.
+- Internal Python services (Phase 9): the app calls them through `serviceFetch`
+  (`@ats/security/server`), which keeps every `safeFetch` guard (http/https, no credentials in the
+  URL, method allow-list, every address vetted and the connection pinned, no redirects followed,
+  the timeout) and differs in one way: the URL's origin must be exactly one that
+  `PARSER_SHADOW_URL`, `MATCHING_SHADOW_URL` or `ANALYTICS_SHADOW_URL` configures, and for that
+  origin private-network addresses (RFC 1918, shared/CGNAT, IPv6 unique-local) are allowed.
+  The allow-list is read from deployment configuration on every call, never from request data
+  or an argument. Loopback, link-local (cloud metadata) and reserved addresses stay refused even
+  for a configured name. `safeFetch` itself is unchanged for user-supplied URLs.
 - Step-up re-authentication: releasing an offer and rejecting candidates in bulk (directly, or by
   approving an agent's offer release or rejection batch) need the password re-entered in that
   session within 10 minutes; audited `auth.step_up` / `auth.step_up_failed`, locked after five

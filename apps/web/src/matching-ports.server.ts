@@ -5,11 +5,20 @@
  *  - V6: the kernel claim-verification port (capture verifies a new CV's claims).
  *  - V5: candidate.captured -> score the new application (capture's background
  *    match), best-effort as before.
- *  - Ruling 31: the app-side 9b matching shadow as matching's shadow hook.
+ *  - Ruling 31: the app-side 9b matching shadow as matching's shadow hook, and
+ *    the 9c "on" path as its serve hook.
+ *  - 9c: the analytics-ml caller for selection parity (bias.server).
  */
 import { onDomainEvent, registerClaimVerificationPort } from "@ats/kernel/server";
-import { registerMatchShadowHook, scoreUnscored, verifyClaims } from "@ats/matching/server";
+import {
+  registerMatchServeHook,
+  registerMatchShadowHook,
+  registerSelectionParityHook,
+  scoreUnscored,
+  verifyClaims,
+} from "@ats/matching/server";
 import { markWired } from "./boot-wired";
+import { serviceConfig } from "./server/service-mode";
 
 let wired = false;
 /**
@@ -32,6 +41,20 @@ export function wireMatchingPorts(): void {
   registerMatchShadowHook(async (features, tsScores) => {
     const { shadowMatchCompare } = await import("./server/matching/shadow");
     return shadowMatchCompare(features, tsScores as Parameters<typeof shadowMatchCompare>[1]);
+  });
+  // Null (no call, the shadow above runs) unless MATCHING_SERVICE_MODE=on.
+  registerMatchServeHook((features, tsScores) => {
+    if (serviceConfig("matching-ml").mode !== "on") return null;
+    return import("./server/matching/shadow").then(({ matchServe }) =>
+      matchServe(features, tsScores),
+    );
+  });
+  // Returns the TS result without a call while analytics-ml is off.
+  registerSelectionParityHook((orgId, pairs, ts) => {
+    if (serviceConfig("analytics-ml").mode === "off") return Promise.resolve(ts);
+    return import("./server/analytics/shadow").then(({ selectionParityService }) =>
+      selectionParityService(orgId, pairs, ts),
+    );
   });
 }
 

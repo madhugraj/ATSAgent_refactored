@@ -8,16 +8,17 @@
  * Platform-admin gated like every other platform.* function, and audited.
  */
 import { createServerFn } from "@tanstack/react-start";
-import { desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "../server/db";
-import { serviceTokens } from "@db/schema";
+import { serviceTokens, users } from "@db/schema";
 import { requirePlatformAdmin } from "./auth.middleware";
 import { rotateServiceToken } from "../server/internal-ai.server";
+import { ROTATABLE_SERVICES, type ServiceTokenMeta } from "./service-tokens";
 
 /** Service names allowed to hold a token — the Phase 9 services. */
-const KNOWN_SERVICES = z.enum(["parser", "matching-ml", "analytics-ml", "voice", "_template"]);
+const KNOWN_SERVICES = z.enum(ROTATABLE_SERVICES);
 
 export const rotateServiceTokenFn = createServerFn({ method: "POST" })
   .middleware([requirePlatformAdmin])
@@ -44,21 +45,24 @@ export const rotateServiceTokenFn = createServerFn({ method: "POST" })
 
 export const listServiceTokens = createServerFn({ method: "GET" })
   .middleware([requirePlatformAdmin])
-  .handler(async () => {
+  .handler(async (): Promise<ServiceTokenMeta[]> => {
+    // Selected column by column: never the token or its ciphertext.
     const rows = await db
       .select({
         service: serviceTokens.service,
         allowedFeatures: serviceTokens.allowedFeatures,
+        createdAt: serviceTokens.createdAt,
         rotatedAt: serviceTokens.rotatedAt,
-        rotatedBy: serviceTokens.rotatedBy,
+        rotatedByEmail: users.email,
       })
       .from(serviceTokens)
+      .leftJoin(users, eq(users.id, serviceTokens.rotatedBy))
       .orderBy(desc(serviceTokens.rotatedAt));
-    // Never the token itself — metadata only.
     return rows.map((r) => ({
       service: r.service,
-      allowedFeatures: r.allowedFeatures,
+      allowedFeatures: Array.isArray(r.allowedFeatures) ? r.allowedFeatures : [],
+      createdAt: r.createdAt.toISOString(),
       rotatedAt: r.rotatedAt.toISOString(),
-      rotatedBy: r.rotatedBy,
+      rotatedByEmail: r.rotatedByEmail ?? null,
     }));
   });
