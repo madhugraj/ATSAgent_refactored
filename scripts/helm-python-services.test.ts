@@ -78,7 +78,16 @@ function render(args: string[], ns = NS): Obj[] {
     .filter((o): o is Obj => !!o && typeof o === "object" && "kind" in o);
 }
 
-const prod = ["-f", join(CHART, "values-prod.yaml")];
+// values-prod.yaml turns all three on (plan decision 11). The tests below start
+// from all three off and set what each needs; one test checks the file as is.
+const prodAsIs = ["-f", join(CHART, "values-prod.yaml")];
+const prod = [
+  ...prodAsIs,
+  ...["parser", "matchingMl", "analyticsMl"].flatMap((k) => [
+    "--set",
+    `pythonServices.${k}.mode=off`,
+  ]),
+];
 const dflt = ["-f", join(CHART, "values.yaml")];
 
 const SERVICES = [
@@ -106,7 +115,7 @@ const allOnArgs = () => SERVICES.flatMap((s) => ["--set", `pythonServices.${s.ke
 describe.skipIf(!HELM)("chart: Python services (phase 9c §D)", () => {
   for (const [label, values] of [
     ["values.yaml", dflt],
-    ["values-prod.yaml", prod],
+    ["values-prod.yaml, services set off", prod],
   ] as const) {
     test(`${label}: all three off — no objects, no app env`, () => {
       const objs = render([...values]);
@@ -209,6 +218,14 @@ describe.skipIf(!HELM)("chart: Python services (phase 9c §D)", () => {
       (e) => e.name === "PARSE_MAX_CONCURRENT",
     );
     expect(cap?.value).toBe("3");
+  });
+
+  test("values-prod.yaml as is: all three on, each with its URL and mode", () => {
+    const objs = render([...prodAsIs]);
+    for (const s of SERVICES) expect(pyObjects(objs, s.name).length).toBeGreaterThan(0);
+    expect(envValue(objs, "PARSER_SERVICE_MODE")).toBe("on");
+    expect(envValue(objs, "MATCHING_SERVICE_MODE")).toBe("on");
+    expect(envValue(objs, "ANALYTICS_SERVICE_MODE")).toBe("on");
   });
 
   test("URL follows the release namespace (none hard-coded)", () => {

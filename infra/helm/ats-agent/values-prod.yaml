@@ -52,3 +52,13 @@ minio:
   enabled: true
   backup:
     enabled: false # #66: a product-owner step turns it on (bucket, HMAC secret, mc digest)
+# Phase 9c (plan decision 11, product owner 2026-12-15): all three Python
+# services go straight to "on" in production, without the shadow week. The
+# app serves each service's result and falls back to the TypeScript path on
+# any error. Rollback: set a service to "off" here and upgrade again
+# (docs/refactor/phase9c-go-live-runbook.md §7). Each needs its secret with
+# key SERVICE_TOKENS first (values.yaml header, deploy order step 2).
+pythonServices:
+  parser: { mode: "on" }
+  matchingMl: { mode: "on" }
+  analyticsMl: { mode: "on" }
