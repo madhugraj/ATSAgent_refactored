@@ -186,13 +186,16 @@ function fallback(reason: FallbackReason, extra: { status?: number; error?: stri
   });
 }
 
-/** A servable score: a finite number in the 0–100 range every TS score is clamped to. */
-const servable = (n: number): boolean => Number.isFinite(n) && n >= 0 && n <= 100;
+/**
+ * A servable score: a whole number in the 0–100 range every TS score is
+ * rounded and clamped to (the score columns are integers; plan 9c §5a).
+ */
+const servable = (n: number): boolean => Number.isInteger(n) && n >= 0 && n <= 100;
 
 /**
  * "On" mode: the score set to serve. The service's scores when the call
- * succeeds and the response passes the contract (and every score is in
- * 0–100); otherwise the TS scores, with the fallback logged. Never throws.
+ * succeeds and the response passes the contract (and every score is a whole
+ * number in 0–100); otherwise the TS scores, with the fallback logged. Never throws.
  * Outside "on" it returns the TS scores without a call.
  */
 export async function matchServe(
