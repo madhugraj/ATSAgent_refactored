@@ -96,6 +96,11 @@ export const startMailboxConnect = createServerFn({ method: "POST" })
       ...(expectedDomain ? { emailDomain: expectedDomain } : {}),
     });
     return {
-      url: buildAuthorizeUrl("microsoft", state, safeOrigin, { scope: M365_DELEGATED_SCOPE }),
+      url: buildAuthorizeUrl("microsoft", state, safeOrigin, {
+        scope: M365_DELEGATED_SCOPE,
+        // Always ask which Microsoft account: a browser already signed in to a
+        // personal or other work account must not silently connect that one.
+        prompt: "select_account",
+      }),
     };
   });

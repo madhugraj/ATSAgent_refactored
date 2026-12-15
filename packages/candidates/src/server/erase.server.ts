@@ -7,12 +7,13 @@
  * — a failed delete aborts instead of silently orphaning a CV. Callers check
  * who may erase; every id is org-scoped here.
  */
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 
 import {
   candidateCvVersions,
   candidates,
   captureEvents,
+  inboxMessages,
   onboardingDocuments,
 } from "@ats/db/server";
 import { db } from "@ats/db/server";
@@ -28,6 +29,7 @@ export async function eraseCandidatesCore(
     .select({
       id: candidates.id,
       fullName: candidates.fullName,
+      email: candidates.email,
       resumeFilePath: candidates.resumeFilePath,
     })
     .from(candidates)
@@ -39,6 +41,7 @@ export async function eraseCandidatesCore(
     .select({
       id: candidates.id,
       fullName: candidates.fullName,
+      email: candidates.email,
       resumeFilePath: candidates.resumeFilePath,
     })
     .from(candidates)
@@ -80,6 +83,25 @@ export async function eraseCandidatesCore(
   for (const file of found) {
     if (file.resumeFilePath) await deleteObject(file.resumeFilePath);
   }
+  // Careers-inbox mail held for a retry keeps the attachment (CV) text: clear it
+  // for the erased person — mail linked to them, or sent from their address.
+  const emails = [
+    ...new Set(found.map((f) => (f.email ?? "").trim().toLowerCase()).filter(Boolean)),
+  ];
+  await db
+    .update(inboxMessages)
+    .set({ heldText: null, retryAfter: null })
+    .where(
+      and(
+        eq(inboxMessages.orgId, orgId),
+        emails.length
+          ? or(
+              inArray(inboxMessages.candidateId, ids),
+              inArray(sql`lower(${inboxMessages.fromEmail})`, emails),
+            )
+          : inArray(inboxMessages.candidateId, ids),
+      ),
+    );
   await db.delete(candidates).where(and(inArray(candidates.id, ids), eq(candidates.orgId, orgId)));
   // The delete has committed; announce the erasure (map §5 subjects.deleted) to
   // the subscribers registered in the composition root — the agents runtime's

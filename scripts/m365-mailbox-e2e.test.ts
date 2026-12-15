@@ -6,7 +6,7 @@
  *
  * Run: DATABASE_URL=postgres://…/atsagent_test bun --env-file=.env.local test scripts/m365-mailbox-e2e.test.ts
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
 // The sign-in mode refreshes with ATSIQ's Microsoft app; CI has no real one.
@@ -14,6 +14,24 @@ process.env["MICROSOFT_OAUTH_CLIENT_ID"] ??= "test-client";
 process.env["MICROSOFT_OAUTH_CLIENT_SECRET"] ??= "test-secret";
 process.env["OAUTH_STATE_SECRET"] ??= "test-oauth-state-secret-0123456789abcdef";
 
+// The careers inbox classifies each attachment first (inbound_doc_classify);
+// this test has no AI, so the classifier answers "resume" and every other
+// gateway call falls through to the real one (which fails here, as before).
+const realGateway = await import("@ats/ai/server");
+const realAiJson = realGateway.aiJson;
+mock.module("@ats/ai/server", () => ({
+  ...realGateway,
+  aiJson: async (opts: Parameters<typeof realGateway.aiJson>[0]) =>
+    opts.feature === "inbound_doc_classify"
+      ? {
+          ok: true,
+          data: { kind: "resume", suspected_prompt_injection: false },
+          model: "m",
+          provider: "openai",
+          usage: null,
+        }
+      : realAiJson(opts),
+}));
 const { db } = await import("@ats/db/server");
 // No boot.ts here: wire the intake identity effects the CV filing needs, as
 // boot.ts does (the unstaffed-round test does the same with pipeline-ports).
@@ -243,6 +261,39 @@ describe("Microsoft 365 careers mailbox sync", () => {
     );
     expect(failure).toContain("read the mailbox");
     expect((await readSecrets(integrationId))["refresh_token"]).toBe("rt-1");
+  });
+
+  test("reconnecting a paused sync keeps it paused", async () => {
+    await db
+      .update(sourceIntegrations)
+      .set({ enabled: false })
+      .where(eq(sourceIntegrations.id, integrationId));
+    const failure = await finishMailboxConnect(
+      {
+        orgId,
+        userId,
+        provider: "microsoft",
+        purpose: "mailbox",
+        origin: "http://localhost",
+        ts: Date.now(),
+      },
+      {
+        refresh_token: "rt-1",
+        access_token: "at",
+        connected_email: mailbox,
+        scope: "openid offline_access https://graph.microsoft.com/Mail.Read",
+      },
+    );
+    expect(failure).toBeNull();
+    const [row] = await db
+      .select({ enabled: sourceIntegrations.enabled })
+      .from(sourceIntegrations)
+      .where(eq(sourceIntegrations.id, integrationId));
+    expect(row!.enabled).toBe(false);
+    await db
+      .update(sourceIntegrations)
+      .set({ enabled: true })
+      .where(eq(sourceIntegrations.id, integrationId));
   });
 
   test("a signed-in mailbox is read as /me and keeps the rotated refresh token", async () => {

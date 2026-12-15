@@ -105,7 +105,12 @@ export function buildAuthorizeUrl(
   provider: MeetingOAuthProvider,
   state: string,
   origin: string,
-  opts: { transcripts?: boolean; scope?: string } = {},
+  opts: {
+    transcripts?: boolean;
+    scope?: string;
+    /** OAuth `prompt`, e.g. "select_account" so the careers-mailbox connect always asks which account. */
+    prompt?: string;
+  } = {},
 ): string {
   const { clientId } = oauthCredentials(provider);
   const cfg = OAUTH[provider];
@@ -119,6 +124,7 @@ export function buildAuthorizeUrl(
     state,
     scope,
     ...cfg.extraAuthorize,
+    ...(opts.prompt ? { prompt: opts.prompt } : {}),
   });
   return `${cfg.authorize}?${params.toString()}`;
 }
