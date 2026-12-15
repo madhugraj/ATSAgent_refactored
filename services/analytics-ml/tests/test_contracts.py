@@ -34,6 +34,9 @@ from app.main import app
 REPO_ROOT = Path(__file__).resolve().parents[3]
 GOLDEN = Path(__file__).resolve().parent / "golden"
 TOKEN = "test-token-not-a-secret"
+# Every call but /healthz names its org and request (plan §9 rule 3); the
+# refusals are in test_request_identity.py.
+IDENTITY = json.loads((GOLDEN / "service-request-headers.json").read_text())
 
 CASES: list[tuple[str, str, type[BaseModel], type[BaseModel]]] = [
     (
@@ -93,7 +96,7 @@ def test_service_returns_the_golden_numbers(
     out = client.post(
         f"/{path}",
         json=_golden(f"{stem}-request"),
-        headers={"authorization": f"Bearer {TOKEN}"},
+        headers={"authorization": f"Bearer {TOKEN}", **IDENTITY},
     )
     assert out.status_code == 200
     body = out.json()
@@ -109,7 +112,7 @@ def test_requests_outside_the_contract_are_refused_without_echo(
     out = client.post(
         "/pool-coverage",
         json={"orgId": "not-a-uuid", "pool": [{"skills": ["secret-skill"]}]},
-        headers={"authorization": f"Bearer {TOKEN}"},
+        headers={"authorization": f"Bearer {TOKEN}", **IDENTITY},
     )
     assert out.status_code == 422
     assert "secret-skill" not in out.text

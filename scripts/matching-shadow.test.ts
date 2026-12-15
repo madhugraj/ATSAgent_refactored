@@ -7,7 +7,8 @@
  *  - on with the service down, timing out or answering off-contract = TS
  *    scores served and a fallback line logged;
  *  - the call goes through serviceFetch, never raw fetch;
- *  - the diff log holds field names and numbers only.
+ *  - the diff log holds field names and numbers only;
+ *  - every call carries x-org-id (the features' orgId) and x-request-id (9c B.6).
  */
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 
@@ -49,6 +50,13 @@ mock.module("@ats/ai/server", () => ({
   }),
 }));
 
+// scoreCandidate reads the org's approved profile when it has an org: none here.
+const realOrg = await import("@ats/org/server");
+mock.module("@ats/org/server", () => ({
+  ...realOrg,
+  orgContextFor: async () => ({ blocks: null }),
+}));
+
 const { shadowMatchCompare, matchServe } = await import("../apps/web/src/server/matching/shadow");
 const { registerMatchServeHook, registerMatchShadowHook } =
   await import("../packages/matching/src/server/match-shadow-hook");
@@ -58,6 +66,7 @@ const { serviceConfig } = await import("../apps/web/src/server/service-mode");
 // Generated per run — no credential-shaped literal in the repo.
 const TOKEN = crypto.randomUUID();
 const SERVICE = "http://matching-ml.internal:8080";
+const ORG = crypto.randomUUID();
 
 const pyBody = (overall: number, scores: Partial<Record<string, number>> = {}) => ({
   overall,
@@ -137,35 +146,56 @@ const TS = {
 describe("matching shadow hook", () => {
   test("posts the features with the service-token bearer; equal scores log a match", async () => {
     process.env["MATCHING_SHADOW_URL"] = SERVICE;
-    await shadowMatchCompare({ jd: { experienceMin: 3 }, candidate: {} }, TS, deps);
+    await shadowMatchCompare({ orgId: ORG, jd: { experienceMin: 3 }, candidate: {} }, TS, deps);
     expect(serviceCalls.length).toBe(1);
     expect(serviceCalls[0]!.url).toBe(`${SERVICE}/score`);
     expect(serviceCalls[0]!.init.headers.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(serviceCalls[0]!.init.headers["x-org-id"]).toBe(ORG);
+    expect(serviceCalls[0]!.init.headers["x-request-id"]).toMatch(/^[A-Za-z0-9._:-]{1,128}$/);
+  });
+
+  test("without a valid orgId in the features: no call in shadow, no_org fallback in on", async () => {
+    process.env["MATCHING_SHADOW_URL"] = SERVICE;
+    await shadowMatchCompare({ orgId: null, jd: {} }, TS, deps);
+    await shadowMatchCompare({ orgId: "acme", jd: {} }, TS, deps);
+    expect(serviceCalls.length).toBe(0);
+    process.env["MATCHING_SERVICE_MODE"] = "on";
+    let served: typeof TS | null = null;
+    const logs = await captureLogs(async () => {
+      served = await matchServe({ jd: {} }, TS, deps);
+    });
+    expect(served!).toEqual(TS);
+    expect(serviceCalls.length).toBe(0);
+    expect(logs).toContain('"reason":"no_org"');
   });
 
   test("no-op without MATCHING_SHADOW_URL", async () => {
-    await shadowMatchCompare({ jd: {} }, TS, deps);
+    await shadowMatchCompare({ orgId: ORG, jd: {} }, TS, deps);
     expect(serviceCalls.length).toBe(0);
   });
 
   test("deltas are computed per score; a mismatch is not equal", async () => {
     process.env["MATCHING_SHADOW_URL"] = SERVICE;
     serviceAnswer = async () => new Response(JSON.stringify(pyBody(80, { skills: 98 })));
-    const logs = await captureLogs(() => shadowMatchCompare({ jd: {} }, TS, deps));
+    const logs = await captureLogs(() => shadowMatchCompare({ orgId: ORG, jd: {} }, TS, deps));
     expect(logs).toContain("matching.shadow_diff");
     expect(serviceCalls.length).toBe(1);
   });
 
   test("stays off when no matching-ml service token is stored", async () => {
     process.env["MATCHING_SHADOW_URL"] = SERVICE;
-    await shadowMatchCompare({ jd: {} }, TS, { ...deps, token: async () => null });
+    await shadowMatchCompare({ orgId: ORG, jd: {} }, TS, { ...deps, token: async () => null });
     expect(serviceCalls.length).toBe(0);
   });
 
   test("the diff log holds only field names and numbers — no payload, no hash", async () => {
     process.env["MATCHING_SHADOW_URL"] = SERVICE;
     const raw = await captureLogs(() =>
-      shadowMatchCompare({ candidate: { skills: ["Kubernetes"], name: "Anita" } }, TS, deps),
+      shadowMatchCompare(
+        { orgId: ORG, candidate: { skills: ["Kubernetes"], name: "Anita" } },
+        TS,
+        deps,
+      ),
     );
     // Structured logger lines (one JSON object each); keep only the diff fields.
     const lines = raw
@@ -188,7 +218,7 @@ describe("matching shadow hook", () => {
     serviceAnswer = async () => {
       throw new Error("connection refused");
     };
-    await expect(shadowMatchCompare({ jd: {} }, TS, deps)).resolves.toBeUndefined();
+    await expect(shadowMatchCompare({ orgId: ORG, jd: {} }, TS, deps)).resolves.toBeUndefined();
   });
 });
 
@@ -198,7 +228,7 @@ describe("the call goes through serviceFetch, never raw fetch", () => {
     process.env["MATCHING_SERVICE_MODE"] = "on";
     let served: typeof TS | null = null;
     const logs = await captureLogs(async () => {
-      served = await matchServe({}, TS, { token: async () => TOKEN });
+      served = await matchServe({ orgId: ORG }, TS, { token: async () => TOKEN });
     });
     expect(served!).toEqual(TS);
     expect(rawFetchCalls).toBe(0);
@@ -235,6 +265,7 @@ describe("served scores per mode (scoreCandidate with the app's hooks)", () => {
       },
       weights: DEFAULT_WEIGHTS,
       includeSocial: false,
+      orgId: ORG,
     });
   const flush = () => new Promise((r) => setTimeout(r, 10));
 
@@ -251,6 +282,8 @@ describe("served scores per mode (scoreCandidate with the app's hooks)", () => {
     const r = await score();
     await flush();
     expect(serviceCalls.length).toBe(1);
+    // The scorer's own org id rides in the header (and, as before, the body).
+    expect(serviceCalls[0]!.init.headers["x-org-id"]).toBe(ORG);
     expect(r.overall_score).toBe(off.overall_score);
     expect(r.experience_score).toBe(off.experience_score);
     expect(r.recommendation).toBe(off.recommendation);

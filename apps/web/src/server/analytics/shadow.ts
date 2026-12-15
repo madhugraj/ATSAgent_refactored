@@ -18,6 +18,8 @@
  * ANALYTICS_SHADOW_URL configures. Auth: `Authorization: Bearer <token>`, the
  * `analytics-ml` row of `service_tokens` (serviceTokenFor) — this service's
  * own credential. No stored token → shadow stays off; "on" falls back.
+ * Request identity (9c B.6): `x-org-id` (the request's own `orgId`) and
+ * `x-request-id` (../service-identity); an invalid org id is a `no_org` outcome.
  *
  * Logs carry the computation name, counts, numeric deltas, booleans, a
  * reason code and timings only: never a source label, requisition or role
@@ -37,6 +39,7 @@ import {
 } from "../../lib/analytics-shadow.contract";
 import type { CoverageRow } from "../../lib/pool-coverage";
 import type { OutlookRow } from "../../lib/demand-outlook";
+import { serviceIdentityHeaders } from "../service-identity";
 import { countFallback, serviceConfig } from "../service-mode";
 
 const TIMEOUT_MS = 20_000;
@@ -75,26 +78,35 @@ type Outcome<Res> =
   | { ok: true; py: Res; ms: number }
   | {
       ok: false;
-      reason: "no_token" | "status" | "contract" | "timeout" | "error";
+      reason: "no_token" | "no_org" | "status" | "contract" | "timeout" | "error";
       status?: number;
       error?: string;
     };
+
+/** Every analytics request names its org; it also goes in the x-org-id header. */
+type OrgRequest = { orgId: string };
 
 async function call<Res>(
   url: string,
   path: string,
   response: z.ZodType<Res>,
-  request: unknown,
+  request: OrgRequest,
   deps: AnalyticsDeps,
 ): Promise<Outcome<Res>> {
   const started = Date.now();
   try {
     const token = await (deps.token ?? defaultToken)();
     if (!token) return { ok: false, reason: "no_token" };
+    const identity = serviceIdentityHeaders(request.orgId);
+    if (!identity) return { ok: false, reason: "no_org" };
     const fetcher: ServiceFetch = deps.fetch ?? (serviceFetch as unknown as ServiceFetch);
     const res = await fetcher(`${url}${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+        ...identity,
+      },
       body: JSON.stringify(request),
       timeoutMs: TIMEOUT_MS,
     });
@@ -125,9 +137,9 @@ function logDiff(computation: Computation, diff: AnalyticsDiff, ms: number): voi
   else log.warn("analytics.shadow_diff", line);
 }
 
-async function run<Res, Out>(
+async function run<Res, Out, Req extends OrgRequest>(
   spec: Spec<Res, Out>,
-  request: unknown,
+  request: Req,
   ts: Out,
   deps: AnalyticsDeps,
 ): Promise<Out> {

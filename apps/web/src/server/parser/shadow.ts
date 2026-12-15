@@ -20,6 +20,11 @@
  * real worker's PARSER_TOKEN — the service has its own credential.
  * No stored token → shadow stays off; "on" falls back to TS.
  *
+ * Request identity (9c B.6): `x-org-id` and `x-request-id` (../service-identity).
+ * The std hook passes no org, so the org is the one in scope for the work: the
+ * request's tenant scope (withOrg), else the agent run's. With neither, shadow
+ * makes no call (`parser.shadow_skipped`) and "on" falls back to TS (`no_org`).
+ *
  * Logging: field names, lengths, a boolean, a reason code and timings ONLY.
  * Never document content, extracted text, the filename, or a hash of any of
  * them (erasure, plan rule 7 — the diff log must not become a copy or
@@ -29,6 +34,7 @@ import { log } from "@ats/observability/server";
 import { serviceFetch } from "@ats/security/server";
 
 import { ParserShadowResponse } from "../../lib/parser-shadow.contract";
+import { serviceIdentityHeaders } from "../service-identity";
 import { countFallback, serviceConfig } from "../service-mode";
 
 const TIMEOUT_MS = 45_000;
@@ -57,12 +63,20 @@ export type ServiceFetch = (
 
 export type ShadowDeps = {
   token?: () => Promise<string | null>;
+  /** The org the parse is for (default: the org in scope, see the header note). */
+  orgId?: () => Promise<string | null | undefined>;
   fetch?: ServiceFetch;
 };
 
 async function defaultToken(): Promise<string | null> {
   const { serviceTokenFor } = await import("../internal-ai.server");
   return serviceTokenFor("parser");
+}
+
+async function defaultOrgId(): Promise<string | null | undefined> {
+  const { currentOrgId } = await import("../org-scope");
+  const { currentAgentRun } = await import("@ats/ai/server");
+  return currentOrgId() ?? currentAgentRun()?.orgId;
 }
 
 function firstDiff(a: string, b: string): number {
@@ -101,6 +115,7 @@ function logDiff(diff: ShadowDiff): void {
 function postParse(
   url: string,
   token: string,
+  identity: Record<string, string>,
   filename: string,
   bytes: Uint8Array,
   deps: ShadowDeps,
@@ -110,6 +125,7 @@ function postParse(
     method: "POST",
     headers: {
       authorization: `Bearer ${token}`,
+      ...identity,
       "content-type": "application/octet-stream",
       "x-file-name": encodeURIComponent(filename.slice(0, 300)),
     },
@@ -130,7 +146,12 @@ export async function shadowParseCompare(
   try {
     const token = await (deps.token ?? defaultToken)();
     if (!token) return;
-    const res = await postParse(url, token, filename, bytes, deps);
+    const identity = serviceIdentityHeaders(await (deps.orgId ?? defaultOrgId)());
+    if (!identity) {
+      log.info("parser.shadow_skipped", { reason: "no_org", filenameLen: filename.length });
+      return;
+    }
+    const res = await postParse(url, token, identity, filename, bytes, deps);
     if (!res.ok) {
       log.warn("parser.shadow_unavailable", {
         status: res.status,
@@ -150,7 +171,7 @@ export async function shadowParseCompare(
   }
 }
 
-export type FallbackReason = "no_token" | "status" | "contract" | "timeout" | "error";
+export type FallbackReason = "no_token" | "no_org" | "status" | "contract" | "timeout" | "error";
 
 function fallback(
   reason: FallbackReason,
@@ -186,7 +207,12 @@ export async function parseServe(
       fallback("no_token", filename);
       return tsResult;
     }
-    const res = await postParse(url, token, filename, bytes, deps);
+    const identity = serviceIdentityHeaders(await (deps.orgId ?? defaultOrgId)());
+    if (!identity) {
+      fallback("no_org", filename);
+      return tsResult;
+    }
+    const res = await postParse(url, token, identity, filename, bytes, deps);
     if (!res.ok) {
       fallback("status", filename, { status: res.status });
       return tsResult;
