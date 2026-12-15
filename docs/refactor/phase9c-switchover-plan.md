@@ -221,6 +221,7 @@ the 9b review would have.
    operator confirmation, `helm upgrade --atomic`. No database migration is expected; if one is, the migrate Job
    stays manual (Phase 8 decision 4).
 3. Every service approved in H goes to **`shadow`**; the rest stay `off`. No service goes straight to `on`.
+   (Superseded 2026-12-15 by decision 11: all three go straight to `on`.)
 4. **Rollback:** set the service back to `shadow` or `off` and upgrade again; the TypeScript path is still there.
    `--atomic` covers a failed rollout, and `helm rollback` covers a bad one.
 5. After the deploy: watch each service's diff logs (numbers only) for the shadow period.
@@ -322,5 +323,16 @@ points or more fails the service, whatever the rate.
 
 10. **The new developer is Dev 4.** The team brief lists Dev 4 with `services/parser`, `services/matching-ml`,
     `services/analytics-ml` and `scripts/parity/` for Phase 9c (A, B, C).
+
+**Decided by the product owner, 2026-12-15:**
+
+11. **Every service goes straight to `on` in the one deploy.** The week in `shadow` (decision 4, J.1) and the
+    production-copy parity run (G) are skipped by the product owner's choice. This supersedes decision 1, I.3 and
+    J.1 to J.3. The pass marks in §5 were met only on the local and CI fixtures, not on production data.
+    Rollback stays as I.4: set a service to `off` (or `shadow`) and upgrade again; the TypeScript path is still
+    there and every `on` call falls back to it on any error.
+12. **Dev 1, Dev 2 and the reviewer were out of usage**, so at the product owner's request Claude took their
+    review role for #161 to #171 and merged them (`reviews/phase-9c-review.md`). The same agent built most of
+    these PRs, so that review is not independent.
 
 Nothing is still open.
