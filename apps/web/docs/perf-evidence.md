@@ -17,9 +17,9 @@ This is the proof for each performance claim in `docs/perf-fix-plan.md`, with th
 - Local data is 44 candidates; production has 1,523. Bytes grow with pool size, so production gains on the list pages are larger than shown here.
 - Production itself can't be measured until GCP is back. Re-run the same script against `www.scouts.yavar.ai` after the Monday deploy.
 
-## Production-size results: Manning Global (1,523 candidates)
+## Production-size results: pilot customer (1,523 candidates)
 
-These are the headline numbers. The run uses a copy of the local `atsagent_manning` database: 1,523 candidates and 9.3 MB of CV text, the same size as production. It compares three production builds: **before** (`3ad7223a`), **after** (all perf PRs) and **+ compression** (#196). Each figure is the median of warm rounds 2–3, signed in as a platform super-admin. Raw data: `docs/perf-evidence/manning/`.
+These are the headline numbers. The run uses a local copy of the pilot customer's database: 1,523 candidates and 9.3 MB of CV text, the same size as production. It compares three production builds: **before** (`3ad7223a`), **after** (all perf PRs) and **+ compression** (#196). Each figure is the median of warm rounds 2–3, signed in as a platform super-admin. Raw data: `docs/perf-evidence/pilot/`.
 
 ### Data ready on a 9 Mbit/s / 60 ms network
 
@@ -48,7 +48,7 @@ These are the headline numbers. The run uses a copy of the local `atsagent_manni
 
 Compression adds about 30 ms of CPU per page on localhost and saves seconds over a real network.
 
-**Interviews, Offers and Reports** redirect to Home for this Manning user (their workflow does not include those pages). Their rows in the raw files therefore measure Home and are not reported.
+**Interviews, Offers and Reports** redirect to Home for this pilot user (their workflow does not include those pages). Their rows in the raw files therefore measure Home and are not reported.
 
 **Compression is lossless:** `compress.test.ts` decompresses gzip output and compares it to the original. A JS bundle fetched as br, gzip and identity decompresses to byte-identical files (`cmp`).
 
