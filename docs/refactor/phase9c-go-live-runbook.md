@@ -45,7 +45,7 @@ BEFORE=$(git rev-parse --short=7 "$ON^1")
 echo "deploy 1: $BEFORE   deploy 2: $ON   main: $(git rev-parse --short=7 HEAD)"
 ```
 
-`$ON` should equal MAIN. If main has moved on since, deploy MAIN in step 5 instead of `$ON`.
+`$ON` should equal MAIN. If main has moved on since, deploy MAIN in step 6 instead of `$ON`.
 
 ## 2. Sign-in and the context the script uses
 
