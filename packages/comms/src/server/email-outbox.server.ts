@@ -41,6 +41,7 @@ export const CANDIDATE_WEEKLY_CAP = 6;
 const CAP_EXEMPT: ReadonlySet<EmailOutboxKind> = new Set([
   "ack",
   "offer_released",
+  "offer_revoked",
   "interview_invite",
 ]);
 /** Mail to the candidate (staff mail has no per-kind toggle). */
@@ -128,6 +129,7 @@ const KIND_TOGGLE: Record<
   stage_update: "stageEnabled",
   interview_invite: "interviewEnabled",
   offer_released: "offerEnabled",
+  offer_revoked: "offerEnabled",
   assessment_invite: "stageEnabled",
   member_reminder: null,
   document_request: "offerEnabled",

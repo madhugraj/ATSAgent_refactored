@@ -2098,6 +2098,7 @@ export type EmailOutboxKind =
   | "stage_update"
   | "interview_invite"
   | "offer_released"
+  | "offer_revoked"
   | "assessment_invite"
   | "member_reminder"
   | "document_request"

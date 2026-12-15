@@ -11,7 +11,7 @@ import {
   offersQuery,
   requisitionsQuery,
 } from "@/lib/data";
-import { advanceOffer, createOffer, sendBackOffer } from "@/lib/offers.functions";
+import { advanceOffer, createOffer, revokeOffer, sendBackOffer } from "@/lib/offers.functions";
 import { withStepUp } from "@/lib/step-up-client";
 import { EmptyState, PageHeader, StatusBadge, money } from "@/components/ats";
 import { OfferLetterDialog } from "@/components/OfferLetterDialog";
@@ -20,6 +20,14 @@ import { listOnboardingReadiness } from "@/lib/onboarding.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -76,6 +84,9 @@ function Offers() {
   const [joining, setJoining] = useState("");
   const [letterOfferId, setLetterOfferId] = useState<string | null>(null);
   const [docsAppId, setDocsAppId] = useState<string | null>(null);
+  const [revokeId, setRevokeId] = useState<string | null>(null);
+  const [revokeReason, setRevokeReason] = useState("");
+  const [revoking, setRevoking] = useState(false);
   const readiness = useQuery({
     queryKey: ["onboarding_readiness"],
     queryFn: () => listOnboardingReadiness(),
@@ -134,6 +145,27 @@ function Offers() {
     }
     toast.success("Offer sent back to draft with your reason");
     qc.invalidateQueries({ queryKey: ["offers"] });
+  }
+
+  async function revoke(reissue: boolean) {
+    if (!revokeId || revokeReason.trim().length < 3) return;
+    setRevoking(true);
+    try {
+      // Revoking reaches the candidate, so it asks for the password first.
+      await withStepUp(() =>
+        revokeOffer({ data: { id: revokeId, reason: revokeReason.trim(), reissue } }),
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not revoke the offer");
+      return;
+    } finally {
+      setRevoking(false);
+    }
+    toast.success(reissue ? "Offer back in draft for correction" : "Offer withdrawn");
+    setRevokeId(null);
+    setRevokeReason("");
+    qc.invalidateQueries({ queryKey: ["offers"] });
+    qc.invalidateQueries({ queryKey: ["applications"] });
   }
 
   async function advance(id: string, status: string, trail: unknown) {
@@ -267,6 +299,11 @@ function Offers() {
                         Send back
                       </Button>
                     ) : null}
+                    {o.status === "released" || o.status === "accepted" ? (
+                      <Button size="sm" variant="ghost" onClick={() => setRevokeId(o.id)}>
+                        Revoke
+                      </Button>
+                    ) : null}
                   </li>
                 );
               })}
@@ -339,6 +376,46 @@ function Offers() {
             );
           })()
         : null}
+
+      <Dialog
+        open={!!revokeId}
+        onOpenChange={(v) => {
+          if (!v) {
+            setRevokeId(null);
+            setRevokeReason("");
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Revoke offer</DialogTitle>
+          </DialogHeader>
+          <Label htmlFor="revoke-reason" className="text-xs text-muted-foreground">
+            Reason
+          </Label>
+          <Textarea
+            id="revoke-reason"
+            value={revokeReason}
+            onChange={(e) => setRevokeReason(e.target.value)}
+            maxLength={1000}
+          />
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              disabled={revoking || revokeReason.trim().length < 3}
+              onClick={() => void revoke(false)}
+            >
+              Withdraw offer
+            </Button>
+            <Button
+              disabled={revoking || revokeReason.trim().length < 3}
+              onClick={() => void revoke(true)}
+            >
+              Correct and reissue
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {letterOffer ? (
         <OfferLetterDialog

@@ -606,6 +606,126 @@ describe("reviseOfferCore", () => {
   });
 });
 
+describe("revokeOfferCore — a person revokes, to correct or to withdraw", () => {
+  const acceptedOffer = async () =>
+    (
+      await db
+        .insert(offers)
+        .values({
+          orgId: orgA,
+          applicationId: appA,
+          offeredCtc: "9000000",
+          status: "accepted",
+          responseToken: `tok-${crypto.randomUUID()}`,
+        })
+        .returning({ id: offers.id })
+    )[0]!.id;
+
+  test("refusal: an agent never revokes", async () => {
+    const id = await acceptedOffer();
+    await expect(
+      offersFn.revokeOfferCore(
+        { ...asHr(), via: "agent" },
+        { id, reason: "The letter has errors.", reissue: true },
+      ),
+    ).rejects.toThrow("Only a person can revoke an offer.");
+  });
+
+  test("role: a hiring manager cannot revoke", async () => {
+    const id = await acceptedOffer();
+    await expect(
+      offersFn.revokeOfferCore(asHm(), { id, reason: "The letter has errors.", reissue: true }),
+    ).rejects.toThrow(/permission/);
+  });
+
+  test("refusal: a reason is required, and only released or accepted offers revoke", async () => {
+    const id = await acceptedOffer();
+    await expect(
+      offersFn.revokeOfferCore(asHr(), { id, reason: "no", reissue: true }),
+    ).rejects.toThrow("Say why the offer is revoked.");
+    const draft = await draftOffer();
+    await expect(
+      offersFn.revokeOfferCore(asHr(), { id: draft, reason: "Wrong terms.", reissue: true }),
+    ).rejects.toThrow(/Only a released or accepted offer/);
+  });
+
+  test("refusal: the generic approval step can no longer revoke", async () => {
+    const id = await acceptedOffer();
+    await expect(offersFn.advanceOfferCore(asHr(), { id, status: "revoked" })).rejects.toThrow(
+      /cannot move from accepted to revoked/,
+    );
+  });
+
+  test("org isolation: another org's offer is not here", async () => {
+    const foreign = (
+      await db
+        .insert(offers)
+        .values({ orgId: orgB, applicationId: appB, offeredCtc: "1", status: "accepted" })
+        .returning({ id: offers.id })
+    )[0]!.id;
+    await expect(
+      offersFn.revokeOfferCore(asHr(), { id: foreign, reason: "Not ours.", reissue: true }),
+    ).rejects.toThrow("Offer not found");
+    await db.delete(offers).where(eq(offers.id, foreign));
+  });
+
+  test("happy: correct and reissue — next revision in draft, old link dead, audited, candidate told", async () => {
+    const id = await acceptedOffer();
+    const r = await offersFn.revokeOfferCore(asCbo(), {
+      id,
+      reason: "The joining bonus clause is wrong.",
+      reissue: true,
+    });
+    expect(r).toMatchObject({ status: "draft", revision: 2 });
+    const [o] = await db
+      .select({
+        status: offers.status,
+        revision: offers.revision,
+        token: offers.responseToken,
+        trail: offers.approvalTrail,
+      })
+      .from(offers)
+      .where(eq(offers.id, id));
+    expect(o).toMatchObject({ status: "draft", revision: 2, token: null });
+    expect((o!.trail as { decision: string }[]).slice(-2).map((t) => t.decision)).toEqual([
+      "revoked",
+      "reopened",
+    ]);
+    const audits = await db
+      .select({ detail: auditLog.detail })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.orgId, orgA),
+          eq(auditLog.action, "offer.revoked"),
+          eq(auditLog.entityId, id),
+        ),
+      );
+    expect(audits.length).toBe(1);
+    const mail = await db
+      .select({ kind: emailOutbox.kind })
+      .from(emailOutbox)
+      .where(eq(emailOutbox.idempotencyKey, `offer-revoked:${id}:r1`));
+    expect(mail.map((m) => m.kind)).toEqual(["offer_revoked"]);
+  }, 20_000);
+
+  test("withdraw, then reopened later: the reopen is the next revision", async () => {
+    const id = await acceptedOffer();
+    const r = await offersFn.revokeOfferCore(asHr(), {
+      id,
+      reason: "The role was put on hold.",
+      reissue: false,
+    });
+    expect(r).toMatchObject({ status: "revoked", revision: 1 });
+    await offersFn.advanceOfferCore(asHr(), { id, status: "draft" });
+    const [o] = await db
+      .select({ status: offers.status, revision: offers.revision })
+      .from(offers)
+      .where(eq(offers.id, id));
+    expect(o).toMatchObject({ status: "draft", revision: 2 });
+  }, 20_000);
+});
+
 /* ------------------------------------------------- the candidate's token answer */
 
 describe("offer-response.server — the private /offer/<token> flow", () => {

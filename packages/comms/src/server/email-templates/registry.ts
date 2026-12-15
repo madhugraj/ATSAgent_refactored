@@ -10,6 +10,7 @@ import { template as applicationAckTemplate } from "./application-ack";
 import { template as stageUpdateTemplate } from "./stage-update";
 import { template as interviewInviteTemplate } from "./interview-invite";
 import { template as offerReleasedTemplate } from "./offer-released";
+import { template as offerRevokedTemplate } from "./offer-revoked";
 import { template as assessmentInviteTemplate } from "./assessment-invite";
 import { template as memberReminderTemplate } from "./member-reminder";
 import { template as agentDigestTemplate } from "./agent-digest";
@@ -73,6 +74,7 @@ export const TEMPLATES: Record<string, TemplateEntry> = {
   stage_update: stageUpdateTemplate,
   interview_invite: interviewInviteTemplate,
   offer_released: offerReleasedTemplate,
+  offer_revoked: offerRevokedTemplate,
   assessment_invite: assessmentInviteTemplate,
   member_reminder: memberReminderTemplate,
   agent_digest: agentDigestTemplate,
