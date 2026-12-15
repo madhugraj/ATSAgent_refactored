@@ -166,6 +166,77 @@ do all of this, using IAM-only invocation and Direct VPC egress into a network
 with no NAT. On GKE, use a NetworkPolicy that denies all egress for the parser
 pods and allows ingress only from the app pods.
 
+### Python services: parser-py, matching-ml, analytics-ml (Helm chart)
+
+The Helm chart (`infra/helm/ats-agent`) can run the three Phase 9 Python
+services next to the app. Each has one switch in `pythonServices.<key>.mode`
+(`parser`, `matchingMl`, `analyticsMl`). Quote the value: YAML reads a bare
+`off`/`on` as a boolean.
+
+| Mode     | Rendered                                     | App env                                               |
+| -------- | -------------------------------------------- | ----------------------------------------------------- |
+| `off`    | nothing                                      | nothing: the app's shadow call stays a no-op          |
+| `shadow` | Deployment, ClusterIP Service, NetworkPolicy | `<PREFIX>_SHADOW_URL`, `<PREFIX>_SERVICE_MODE=shadow` |
+| `on`     | the same objects                             | the same, with `<PREFIX>_SERVICE_MODE=on`             |
+
+`<PREFIX>` is `PARSER`, `MATCHING` or `ANALYTICS`; the URL is
+`http://<fullname>-<name>.<release namespace>.svc:8080`. All three are `off` in
+`values.yaml` and `values-prod.yaml`; a service moves to `shadow`, then `on`,
+only after its review (docs/refactor/phase9c-switchover-plan.md §H–§J). Going
+back is a values-only upgrade to `shadow` or `off`; the TypeScript path stays.
+
+- **Names.** `<fullname>-parser-py`, `<fullname>-matching-ml`,
+  `<fullname>-analytics-ml`. `<fullname>-parser` remains the TypeScript parser
+  worker above.
+- **Secrets, created before the service leaves `off`.** One secret per service
+  with key `SERVICE_TOKENS` (that service's row of `service_tokens`, never
+  shared), named in `pythonServices.<key>.existingSecret`. The chart only
+  references it, and refuses to render a service that is not `off` with an
+  empty name; `scripts/deploy-helm.sh` checks, read-only, that the secret
+  exists with a non-empty `SERVICE_TOKENS` before it builds anything.
+
+  | Service        | Secret                   | `service_tokens` row |
+  | -------------- | ------------------------ | -------------------- |
+  | `parser-py`    | `ats-agent-parser-py`    | `parser`             |
+  | `matching-ml`  | `ats-agent-matching-ml`  | `matching-ml`        |
+  | `analytics-ml` | `ats-agent-analytics-ml` | `analytics-ml`       |
+
+  The token comes from the app, not from a hand-made random string:
+  `rotateServiceTokenFn` (platform admin, audited, `allowedFeatures` empty
+  because none of the three calls the AI route) generates it, stores only its
+  encrypted copy in `service_tokens` and returns the plain value once. The app
+  sends that row (`serviceTokenFor`), so the app side needs no Kubernetes
+  secret; `SERVICE_TOKENS` / `SERVICE_TOKEN_FEATURES` in the app's own env are
+  the inbound bootstrap list and are not used for this. The service side gets
+  the same value:
+
+  ```sh
+  read -rs TOKEN   # paste the token; nothing is echoed
+  kubectl -n <namespace> create secret generic ats-agent-parser-py \
+    --from-literal=SERVICE_TOKENS="$TOKEN"; unset TOKEN
+  ```
+
+  `SERVICE_TOKENS` is a comma list, so a rotation is: rotate in the app, set
+  the secret to `<NEW>,<OLD>`, `kubectl rollout restart` the service's
+  Deployment, and drop `<OLD>` at the next change. The app picks up the new
+  row within a minute; until the restart the service answers 401 and the app
+  keeps the TypeScript result.
+
+- **Images.** `<image.repository>-<service>` (`-parser`, `-matching-ml`,
+  `-analytics-ml`), built from `services/<service>/Dockerfile` (context
+  `services/<service>`, base images pinned by digest). For every service that
+  is not `off`, `scripts/deploy-helm.sh --cutover-approved` builds
+  `<image.repository>-<service>:<sha>` with Kaniko in the same Job and from
+  the same commit as the app image, resolves its digest the same way, and
+  passes `pythonServices.<key>.image.repository` and `.image.digest`, so the
+  pods run `repository@sha256:…`. Services that are `off` are not built.
+  `--skip-build` expects those images to exist; the dry run never builds.
+- The pods have no database URL, AI key or service-account token, and are never
+  routed on the gateway.
+
+The chart's HTTPRoute also refuses `/api/internal/*` at the gateway in every
+mode (a rule with no backend: the gateway answers 500 itself).
+
 ### Supply chain
 
 Base images are pinned by digest and GitHub Actions by commit SHA. Dependabot
