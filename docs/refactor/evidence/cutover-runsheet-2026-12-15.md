@@ -76,7 +76,7 @@ Day-1 = Mon 14 Dec (backups and baseline); Day 0 = Tue 15 Dec, 10:00–12:30 IST
    `MICROSOFT_OAUTH_*` blank unless real mail is intended.
 3. Record three SHAs side by side in the evidence report: `origin/main`; the prod image tag plus the newest
    `pg_migrations` row; and the :9000 commit. All must match.
-4. :9001 (the Manning copy): open question for the PO: align it the same way, or record that it is deliberately
+4. :9001 (the pilot customer's copy): open question for the PO: align it the same way, or record that it is deliberately
    separate.
 
 ### Post-cut-over: RLS appRole switch (not on cut-over day)

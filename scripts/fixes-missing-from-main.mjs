@@ -2,7 +2,7 @@
 /**
  * Fixes that reached the integration branch (dev/combined, which production runs)
  * but never reached main. A branch cut from main silently lacks them — that is how
- * the Manning pilot read 1,569 CVs with a CV-parse prompt fixed weeks earlier.
+ * the first pilot read 1,569 CVs with a CV-parse prompt fixed weeks earlier.
  *
  * Compares by patch content (git cherry), so a fix cherry-picked to main under a
  * different commit id counts as present. Exit 1 when any fix older than
