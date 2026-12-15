@@ -272,7 +272,7 @@ async function fetchVetted(
     // connect failure to retry) but inside the timer, so the timeout covers it.
     if (bufferMaxBytes === undefined) return response;
     const out = (await bufferedWithCap(response, bufferMaxBytes)) as SafeFetchResponse;
-    out.__resolvedIp = response.__resolvedIp;
+    if (response.__resolvedIp !== undefined) out.__resolvedIp = response.__resolvedIp;
     return out;
   } finally {
     clearTimeout(timer);
