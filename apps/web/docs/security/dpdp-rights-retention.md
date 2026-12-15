@@ -1,6 +1,7 @@
 # DPDP: candidate rights and retention — design
 
-Status: **design, PO decisions recorded** (2026-12-14, §6). No code until the refactor
+Status: **design, PO decisions recorded** (2026-12-14, §6); review follow-ups
+proposed in §7 (PO and counsel to confirm). No code until the refactor
 cut-over; PRs then go through the monorepo-split session.
 
 Standard: **the strictest of GDPR, UK GDPR, CCPA/CPRA and the DPDP Act 2023
@@ -111,10 +112,18 @@ clock.
     vendor rule), security logs.
     The export is deleted after download or 7 days.
 - **Correction**: HR edits the field in place from the request (a diff view),
-  audited with before/after; or refuses with a reason. Corrections to typed
+  audited with the field name, who and when; the before and after values go
+  into the audit row only encrypted (`encryptedJson`), and `eraseCandidatesCore`
+  nulls them when the candidate is erased (§3.2); or HR refuses with a reason. Corrections to typed
   onboarding details reset the affected checks so HR re-verifies.
 - **Erasure**: calls `eraseCandidatesCore`; the request row keeps only the
-  reference, kind, dates and outcome (no name) as the proof of compliance.
+  reference, kind, source, dates, status and refusal reason as the proof of
+  compliance. In the same transaction `details` and `answer` are set to null
+  and `export_path` is cleared (and its file deleted), since they can hold the
+  person's name, contact details or corrected values. The answer itself is
+  emailed before that, so nothing is lost for the candidate. The same wipe
+  runs on every request row of a candidate who is erased for any reason
+  (purge, HR action), not only on erasure requests.
 - **Nomination**: stored on the candidate (`nominee` encrypted JSON: name,
   relation, email). A nominee's later request is handled as `hr_logged` with
   proof.
@@ -158,12 +167,19 @@ alter table organizations
     check (privacy_response_days between 7 and 30),
   add column grievance_contact jsonb;      -- name, email, phone shown on the page
 alter table candidates add column nominee jsonb;   -- encrypted
+alter table candidates
+  add column data_source text,                     -- §2.9
+  add column notice_sent_at timestamptz,
+  add column notice_pending boolean not null default false;
 ```
 
 Both tables carry `org_id`: `bun run rls:gen` + RLS policy in the same
 migration; `check-rls-coverage` must stay green. Erasure: `candidate_id` is
-`set null` on the request (the compliance record outlives the person),
-`cascade` on links; `eraseCandidatesCore` also deletes `<org>/privacy/<id>/`.
+`set null` on the request (the compliance record outlives the person) and
+`details`, `answer` and `export_path` are wiped by `eraseCandidatesCore`
+(§2.4); `cascade` on links; `eraseCandidatesCore` also deletes
+`<org>/privacy/<id>/`. A test erases a candidate with open and answered
+requests and checks that no request row still holds personal data.
 
 ### 2.6 Organisation setup
 
@@ -221,6 +237,53 @@ talent pool will require an explicit `talent_pool` `granted` event from the
 candidate: asked on the upload page and the privacy page, and in a re-consent
 email. The organisation can never grant or renew it.
 
+### 2.9 Notice to candidates whose data came from someone else
+
+Under the strictest standard (GDPR Art. 14, DPDP s.5), a person whose data we
+did not collect from them must be told. That covers CVs that arrive through
+the career mailbox, the browser capture extension, HR uploads and
+referrals.
+
+- When such a candidate record is created, a **source notice** is due within
+  30 days, or at the first contact if that is sooner. It names the
+  organisation, where the data came from, why it is held, how long (§3.1), the
+  rights in §2.1 and the privacy page, with the one-click withdraw link. It is
+  sent once per candidate and organisation, and is part of the first contact
+  email when there is one.
+- The record keeps `notice_sent_at` and `data_source` (`career_mailbox`,
+  `capture_extension`, `hr_upload`, `referral`, `applied`). A candidate who
+  applied themselves gets the notice at application, on the form.
+- No email on record: the candidate is flagged `notice_pending`, is not
+  contacted or matched until an address exists, and falls under the
+  `inactive` clock as usual.
+- Health rule `privacy.notice_overdue` (warning) when a notice is past its
+  30 days.
+
+### 2.10 Passing erasure on
+
+Erasure covers our copies, then tells everyone the data went to (DPDP
+s.8(7), GDPR Art. 17(2) and 19). From the "shared with" record (§2.4):
+
+- **HR system sync**: the connector sends a delete for the person, or, where
+  the connector cannot, a task for HR names the system and the record.
+- **Job boards and other recipients the organisation sent the profile to**: a
+  task for HR lists them; the platform does not hold their credentials.
+- **AI provider**: prompts are sent without storage for training; the answer
+  states the provider's own short retention window for abuse monitoring, as
+  recorded in the platform's provider settings.
+- **Mailboxes outside the product** (the organisation's own mail): out of the
+  platform's reach; the answer says so and HR is reminded.
+
+The erasure answer lists what was passed on, to whom and when.
+
+### 2.11 Children's data
+
+Recruiting here is for adults. If a date of birth on record shows the person
+is under 18, processing stops (no matching, contact or AI calls), the record
+is flagged for HR, and it is kept only for as long as it takes to confirm the
+age or erase it. Verifiable parental consent (DPDP s.9) is not built; counsel
+confirms whether internships or apprenticeships need it.
+
 ## 3. Part B — retention and automatic deletion
 
 ### 3.1 Data classes and platform defaults
@@ -228,23 +291,36 @@ email. The organisation can never grant or renew it.
 Platform defaults. An organisation may **shorten** any period, never lengthen
 it beyond the ceiling.
 
-| Class                   | What                                                                                             | Clock starts                                        | Default                                  | Floor | Ceiling   |
-| ----------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------- | ---------------------------------------- | ----- | --------- |
-| `rejected`              | candidate record, CVs, applications, interviews, evaluations of rejected or withdrawn candidates | rejection or withdrawal decision                    | 180 days                                 | 7     | 365       |
-| `inactive`              | candidates with no open application                                                              | last activity (application change, contact, upload) | 180 days                                 | 7     | 365       |
-| `talent_pool`           | candidates who **opted in** (§2.8)                                                               | last `talent_pool` granted or renewed event         | 12 months, renewed only by the candidate | 0     | 24 months |
-| `onboarding_non_joiner` | onboarding documents and declarations of people who did not join                                 | offer declined, expired or rescinded                | 30 days                                  | 7     | 365       |
-| `call_media`            | call recordings and transcripts                                                                  | the round's outcome                                 | 90 days                                  | 7     | 365       |
-| `candidate_mail`        | mail to and from the candidate                                                                   | message date                                        | 180 days                                 | 7     | 365       |
-| `privacy_exports`       | access-request ZIPs                                                                              | creation                                            | 7 days, or deleted after one download    | 0     | 7         |
-| `privacy_requests`      | the request records (no name after erasure)                                                      | answer                                              | 3 years (proof of compliance)            | —     | —         |
-| `training_data`         | existing rule, unchanged                                                                         | —                                                   | org setting                              | —     | —         |
+| Class                   | What                                                                                             | Clock starts                                | Default                                  | Floor | Ceiling   |
+| ----------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------- | ---------------------------------------- | ----- | --------- |
+| `rejected`              | candidate record, CVs, applications, interviews, evaluations of rejected or withdrawn candidates | rejection or withdrawal decision            | 180 days                                 | 7     | 365       |
+| `inactive`              | candidates with no open application                                                              | last activity (see below)                   | 180 days                                 | 7     | 365       |
+| `talent_pool`           | candidates who **opted in** (§2.8)                                                               | last `talent_pool` granted or renewed event | 12 months, renewed only by the candidate | 0     | 24 months |
+| `onboarding_non_joiner` | onboarding documents and declarations of people who did not join                                 | offer declined, expired or rescinded        | 30 days                                  | 7     | 365       |
+| `call_media`            | call recordings and transcripts                                                                  | the round's outcome                         | 90 days                                  | 7     | 365       |
+| `candidate_mail`        | mail to and from the candidate                                                                   | message date                                | 180 days                                 | 7     | 365       |
+| `privacy_exports`       | access-request ZIPs                                                                              | creation                                    | 7 days, or deleted after one download    | 0     | 7         |
+| `privacy_requests`      | the request records (no name after erasure)                                                      | answer                                      | 3 years (proof of compliance)            | —     | —         |
+| `training_data`         | existing rule, unchanged                                                                         | —                                           | org setting                              | —     | —         |
+
+Precedence: a candidate with a live `talent_pool` grant is held by the
+`talent_pool` class only, and the `rejected` and `inactive` clocks skip them
+while the grant lasts. When the grant ends (withdrawn, or expired without
+re-consent), the candidate is deleted at the next run unless §3.2 applies.
+The candidate's mail, call media and non-joiner onboarding classes keep their
+own clocks either way.
 
 Joiners: once a person joins, their records become employee records, which
 this product doesn't keep. They are handed to the HR system and then purged
 on the `onboarding_non_joiner` clock from the hand-off. A statutory keep-period
 is recorded only where a named law requires one, with the law cited in the
 policy row.
+
+Last activity means an act by the candidate (an application, a reply, an
+upload) or by a person in the organisation on their record (a stage change, a
+note, a message HR sent). Mail the platform sends by itself (sourcing
+invites, reminders, re-consent, notices) never resets the clock, so no agent
+can keep a record alive.
 
 Talent pool: 30 days before expiry the candidate gets one re-consent email.
 No answer means deletion. Re-consent is possible once a year, and only by the
@@ -258,7 +334,10 @@ candidate.
   hold needs a reason and an expiry **at most 12 months** ahead, can be renewed
   with audit, and is shown as a badge. When it expires the purge applies;
 - records a request is still working on (an open `data_principal_requests`);
-- `audit_log` (kept by its own rule; it holds ids, not CV content).
+- `audit_log` (kept by its own rule). It holds ids, actions and times, not
+  CV content. Where an entry needs a personal value (a correction's before and
+  after, §2.4), the value is stored encrypted in the entry and nulled by
+  `eraseCandidatesCore`, so the entry outlives the person without their data.
 
 ### 3.3 The purge
 
@@ -278,7 +357,9 @@ candidate.
   ("42 inactive candidates, 17 call recordings…"; dry run, same query).
 - **Pause**: an owner can pause deletion for **at most 30 days**, with a reason.
   The pause is audited, raises a health warning, and **resumes on its own**.
-  There is no permanent off switch.
+  At most 30 paused days in any 90, so pauses can't be chained into an off
+  switch; a longer need is a legal hold on the records concerned. There is no
+  permanent off switch.
 - Health rules `retention.run_failed` (serious) and `retention.paused`
   (warning while paused).
 
@@ -316,6 +397,13 @@ application/contact/upload timestamp in the migration.
 are notified at the start and 7 days before the end. After that, real
 deletion starts automatically for everyone.
 
+Existing pools have no opt-in yet, so most of them would go in the first run.
+At the start of the preview, every existing candidate in scope with an email
+on record gets **one opt-in email**, which also serves as the notice for data
+collected before this feature (§2.9, DPDP s.5(2)). Those who opt in move to
+the `talent_pool` class; the preview shows owners how many have opted in and
+how many will be deleted. Nobody is opted in on their behalf.
+
 ### 3.5 Consent events (migration 0142)
 
 ```sql
@@ -335,9 +423,29 @@ create index consent_events_candidate_idx on consent_events (org_id, candidate_i
 The migration backfills `withdrawn` events from `contact_opt_out_at` and
 `ai_call_opt_out_at`. It has RLS, and erasure cascades to it.
 
+### 3.6 Backups and copies
+
+Erased data must not live on in copies:
+
+- Database backups (base backup and WAL) and the object-storage mirror keep
+  **30 days**, unlocked (infra/backups), so erased data is gone from them
+  within 30 days. The erasure answer states that window.
+- After a restore, erasures made since the backup are replayed from
+  `erasure_log` (candidate id, org, time; no personal data; a table in migration 0141, with RLS) before the app
+  serves traffic. The restore runbook gets that step and a test restore checks
+  it.
+- One-off database dumps (for releases or rehearsals) carry an expiry of at
+  most 30 days in the same bucket rule, or are deleted when the job they were
+  made for is done.
+- Copies of real data on developer machines are not allowed (SOC 2 status
+  §6); test copies are masked.
+
 ## 4. Shared work
 
 - Capabilities: `privacy.handle`, `retention.manage` in the roles table.
+- `eraseCandidatesCore`: wipes request `details`/`answer`/`export_path`, nulls
+  encrypted audit values, writes `erasure_log`, and creates the pass-on tasks
+  (§2.10).
 - Erasure cascade: `eraseCandidatesCore` deletes `<org>/privacy/<id>/`.
 - Training capture: requests and purges are not AI-judged; no
   `captureFeedback`.
@@ -355,10 +463,12 @@ The migration backfills `withdrawn` events from `contact_opt_out_at` and
 | R2  | Access export, correction flow, erasure/nomination/withdraw answers, emails                                                                       | 2 days   |
 | T1  | 0141, retention settings (shorten only), preview, 30-day first-ship preview, legal hold with 12-month expiry, `last_activity_at` backfill         | 2 days   |
 | T2  | Purge job (on for all), partial-class deletes, run log, 30-day self-resuming pause, health rules                                                  | 1.5 days |
+| N1  | Source notice (§2.9), opt-in email at first ship, erasure pass-on tasks (§2.10), under-18 flag (§2.11), `erasure_log` and restore replay (§3.6)   | 2 days   |
 | D   | Manual, catalogue, SOC 2 status, red-team row (enumeration, link reuse, export of another candidate)                                              | 0.5 day  |
 
-About **11 working days**, plus review. Order R1 → C1 → R2 → T1 → T2; D rides
-in each PR.
+About **13 working days**, plus review. Order R1 → C1 → R2 → T1 → N1 → T2;
+D rides in each PR. N1 lands before T2 so the opt-in email goes out at the
+start of the first-ship preview.
 
 ### Tests
 
@@ -379,6 +489,14 @@ in each PR.
   holds (expiry ≤ 12 months), open applications and open requests are
   skipped; files deleted; the dry run changes nothing; a pause expires after
   30 days; batch cap; the first-ship preview.
+- Retention: a candidate with a live talent-pool grant is skipped by the
+  rejected and inactive clocks and deleted after the grant ends; platform
+  mail never resets last activity; pauses can't exceed 30 days in any 90.
+- Erasure: no request row or audit entry keeps a personal value; the
+  `erasure_log` replay after a restore removes the candidate again; pass-on
+  tasks are created for every recorded recipient.
+- Notice: every non-applied candidate gets one source notice within 30 days;
+  `notice_pending` candidates are never contacted or matched.
 - RLS coverage and erasure cascade for the new tables.
 
 ## 6. Decisions (PO, 2026-12-14)
@@ -412,3 +530,21 @@ go-live.**
    reason; the pause is audited, raises a health warning and resumes on its
    own. Legal holds are the only lasting exemption: each needs a reason and
    an expiry of at most 12 months, renewable with audit. (§3.2, §3.3)
+
+## 7. Review follow-ups (2026-12-14, proposed)
+
+A review after #155 merged found gaps. The fixes above are proposals; the PO
+confirms them and counsel checks them with §6 before go-live.
+
+1. Talent-pool candidates were also caught by the 180-day `rejected` and
+   `inactive` clocks: the talent-pool class now takes precedence (§3.1).
+2. Request rows and correction audits could keep personal data after
+   erasure: both are wiped or encrypted and nulled (§2.4, §2.5, §3.2).
+3. Candidates whose data came from someone else got no notice: source
+   notice (§2.9).
+4. Erasure stopped at our own copies: passing it on (§2.10) and backups
+   (§3.6).
+5. The first run would delete pools that never had a way to opt in: one
+   opt-in email at the start of the preview (§3.4).
+6. Small points: pauses capped at 30 days in 90 (§3.3); platform mail no
+   longer counts as activity (§3.1); a rule for under-18s (§2.11).

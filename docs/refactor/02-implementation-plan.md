@@ -37,15 +37,15 @@ Package scope `@ats/*`.
 
 These are real gaps found during evaluation. Fixing them first means the refactor starts from a correct baseline.
 
-| #   | Task                                                                                                                                                                                                        | Why                                                                                                                                                                                                                                                                                                                      |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0.1 | ✅ **Done:** branch `fix/offer-stage-events` (a3d893b). Offer stage writes now go through `pipeline.server.recordOfferStageCore`. Test: `scripts/offer-stage-events.test.ts`.                               | They skipped `stage_events` (timeline/reports), the `offer_accepted` outcome capture and stale agent request cleanup. Offer stages send no candidate stage email and no agent stage event by design.                                                                                                                     |
-| 0.2 | Add `scripts/pipeline.test.ts`: `canMove` table, `moveStageCore`, `recordStageTransition` effects, and a grep test that only pipeline files write `applications.stage`                                      | No direct coverage exists for the riskiest code in the move                                                                                                                                                                                                                                                              |
-| 0.3 | Make CI run **every** `scripts/*.test.ts` (glob, not a hand list). Bring the `test` script in line with CI. Mark env-gated AI tests to skip cleanly.                                                        | On `main`, CI lists 55 of 70 test files; 15 never run in CI (hiring-sla, interview-confirmations, interviewer-brief, matching-gates, meeting-transcripts, panel-access/assessment/changes/directory/review/simulation/transcripts, scorecard-chase, scorecard-rubric). The `test` script runs a different, shorter list. |
-| 0.4 | Mock audit: every `mock.module(path)` gets an assertion that the mock was actually used                                                                                                                     | After files move, a stale mock stops applying without error                                                                                                                                                                                                                                                              |
-| 0.5 | Rate-limit `/api/auth/confirm`, `/api/auth/me`, `/api/auth/session`                                                                                                                                         | Security invariant gap                                                                                                                                                                                                                                                                                                   |
-| 0.6 | Docs: add `agent-tick` and `screening-prep` to the cron table in `DEPLOYMENT-GCP.md`. Add SIP__, VOICE__, PARSER__, AGENT__, CAPTURE_EXTENSION_IDS and GOOGLE_INDEXING_* to `infra/env.production.example`. | Docs drift                                                                                                                                                                                                                                                                                                               |
-| 0.7 | Optional: rotate the Google service-account key and SIP password in the local `ai_interviewer/`                                                                                                             | Live secrets on developer disks                                                                                                                                                                                                                                                                                          |
+| #   | Task                                                                                                                                                                                                         | Why                                                                                                                                                                                                                                                                                                                      |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0.1 | ✅ **Done:** branch `fix/offer-stage-events` (a3d893b). Offer stage writes now go through `pipeline.server.recordOfferStageCore`. Test: `scripts/offer-stage-events.test.ts`.                                | They skipped `stage_events` (timeline/reports), the `offer_accepted` outcome capture and stale agent request cleanup. Offer stages send no candidate stage email and no agent stage event by design.                                                                                                                     |
+| 0.2 | Add `scripts/pipeline.test.ts`: `canMove` table, `moveStageCore`, `recordStageTransition` effects, and a grep test that only pipeline files write `applications.stage`                                       | No direct coverage exists for the riskiest code in the move                                                                                                                                                                                                                                                              |
+| 0.3 | Make CI run **every** `scripts/*.test.ts` (glob, not a hand list). Bring the `test` script in line with CI. Mark env-gated AI tests to skip cleanly.                                                         | On `main`, CI lists 55 of 70 test files; 15 never run in CI (hiring-sla, interview-confirmations, interviewer-brief, matching-gates, meeting-transcripts, panel-access/assessment/changes/directory/review/simulation/transcripts, scorecard-chase, scorecard-rubric). The `test` script runs a different, shorter list. |
+| 0.4 | Mock audit: every `mock.module(path)` gets an assertion that the mock was actually used                                                                                                                      | After files move, a stale mock stops applying without error                                                                                                                                                                                                                                                              |
+| 0.5 | Rate-limit `/api/auth/confirm`, `/api/auth/me`, `/api/auth/session`                                                                                                                                          | Security invariant gap                                                                                                                                                                                                                                                                                                   |
+| 0.6 | Docs: add `agent-tick` and `screening-prep` to the cron table in `DEPLOYMENT-GCP.md`. Add SIP**, VOICE**, PARSER**, AGENT**, CAPTURE*EXTENSION_IDS and GOOGLE_INDEXING*\* to `infra/env.production.example`. | Docs drift                                                                                                                                                                                                                                                                                                               |
+| 0.7 | Optional: rotate the Google service-account key and SIP password in the local `ai_interviewer/`                                                                                                              | Live secrets on developer disks                                                                                                                                                                                                                                                                                          |
 
 **Gate 0:** CI and `bun run test` run all test files and all pass, typecheck and lint are green, and the new pipeline tests pass.
 Record the commit SHA as the **baseline** in `docs/refactor/SOURCE_SHA`.
@@ -239,7 +239,8 @@ rewrite.** TypeScript keeps auth, sessions, tenancy (`requireOrg`), the database
 lifecycle cores, agent governance and the AI gateway ledger. Python takes compute-, ML- and media-heavy work.
 
 **Python stack:** Python 3.12, FastAPI + Uvicorn, Pydantic v2, `uv` (lockfile), `pytest`, `ruff`, `mypy --strict`.
-Each service has its own Dockerfile and Cloud Run service on GCP.
+Each service has its own Dockerfile and image, and runs as its own Deployment in the Helm chart beside the app
+(`infra/helm/ats-agent`, switch `off` / `shadow` / `on`; updated 2026-12-14, was Cloud Run).
 
 **Layout:** `services/<name>/` in the monorepo, with `pyproject.toml`, `uv.lock`, `app/`, `tests/` and `Dockerfile`.
 Turborepo runs its lint, type and test tasks through `package.json` script shims.
@@ -249,7 +250,9 @@ Turborepo runs its lint, type and test tasks through `package.json` script shims
 - **9a (during Phases 3–4):** scaffold the shared template (`services/_template`), contract tooling, CI job, auth and the
   AI callback.
 - **9b (during Phases 5–8):** build the services in shadow mode.
-- **9c (before Phase 10):** switch each service only at agreed parity.
+- **9c (after the Phase 10 cut-over; updated 2026-12-14, was before Phase 10):** switch each service only at agreed
+  parity, as set out in `phase9c-switchover-plan.md`: chart entries, local parity on a production copy, one deploy
+  with every approved service in `shadow`, then each service `on` after a week of clean production shadow.
 
 The TypeScript critical path is unchanged.
 
@@ -266,8 +269,10 @@ The TypeScript critical path is unchanged.
 
 1. **No database access.** A service never connects to Postgres. TS sends it the data it needs and stores its results.
    This keeps `requireOrg` plus explicit `orgId` predicates as the only tenant boundary.
-2. **Called only from TS server code**, through `safeFetch`, with a per-service token stored via `encryptSecret`.
-   Services run on a private network (Cloud Run internal ingress) and are never reachable by browsers.
+2. **Called only from TS server code**, through `safeFetch`'s rules (for the services, `serviceFetch`: the same
+   guards, with private addresses allowed only for the configured service origins), with a per-service token stored
+   via `encryptSecret`. Services run on the private cluster network (ClusterIP, ingress only from the app, egress
+   denied) and are never reachable by browsers.
 3. **Every request carries `orgId` and `requestId`.** Services are stateless, and their logs include both.
 4. **No AI provider keys in Python.** Any LLM call goes back through an internal TS endpoint that calls
    `aiJson` / `aiResearchJson` with an `AI_FEATURES` slug. That way the ledger, spend caps, consent, training capture,
@@ -286,6 +291,10 @@ The TypeScript critical path is unchanged.
 - TS calls both paths, keeps serving the TS result, and logs the diffs.
 - The product owner and reviewer approve the switch per service.
 - The TS fallback stays for one release after the switch.
+- **9c decisions (product owner, 2026-12-14):** the one post-cut-over deploy puts every approved service in
+  `shadow`, and waits for the database role switch that follows cut-over. Each service runs **one week** in
+  production shadow before it can go `on`. The matching tolerance is proposed in
+  `phase9c-switchover-plan.md` §5a for the reviewer to confirm.
 
 **Gate 9 (per service):**
 
