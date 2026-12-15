@@ -2,8 +2,8 @@
 
 Status: M1–M5 built 2026-12-02 (`feat/cv-templates`, PR #149; `feat/cv-templates-m4m5` stacked). A **platform feature**, available to every
 organisation — not built for one client. Each organisation brings its own CV
-templates; the platform ships a few stock ones. Manning Global is the first
-pilot, nothing in the code is specific to them.
+templates; the platform ships a few stock ones. The first pilot is one
+customer organisation; nothing in the code is specific to them.
 
 ## The ask
 
@@ -86,9 +86,9 @@ check constraint or we add a `formatted_cvs` table — then migration 0103 +
 | M5  | Agent tool, version bump, eval, health rule                                  | 1–2  |
 
 About **9–12 working days** to all of it; **M1–M3 (~1 week)** is enough
-for any organisation (Manning first) to try it from the candidate page.
+for any organisation (the pilot first) to try it from the candidate page.
 
-## Open questions (Manning as first pilot)
+## Open questions (first pilot)
 
 1. Can they share 2–3 CVs already in their format (and the blank template)?
    Their 1,569 CVs suggest a house format — confirm which file is the master.
@@ -125,7 +125,7 @@ for any organisation (Manning first) to try it from the candidate page.
   `SUBMISSION_TOOLS`: it only prepares drafts. Eval scenario and health rule
   `cv_format.facts_dropped` (3+ agent drafts in 7 days with 3+ facts removed).
 
-## Word template layout (2026-12-02, after the Manning sample)
+## Word template layout (2026-12-02, after the pilot's sample)
 
 Importing a `.docx` CV sample now reads its layout straight from the document
 XML (`src/lib/docx-layout.ts`, no AI): the label/value **profile table**

@@ -263,7 +263,7 @@ labels seeded, second run adds none; VoLTE ↔ Voice over LTE, ITIL, EU Blue
 Card ↔ Blaue Karte resolve in search; 25 IT, 18 PM, 16 cloud and 15 AI CVs
 pick up pack concepts on rebuild; a security CV keeps SOC as the operations
 centre while a chip CV's SOC is dropped; "Tamil (Native)", "German C1",
-"French (basic)" stored as levels 6, 5, 2 (first build; since replaced by the AI reader — local Manning copy: 40 CVs read in 4 calls, "SERBIAN - native | ENGLISH C2 | GERMAN C1" and "Languages spoken fluently: English, German…" read correctly; a German C1 JD: 10 CVs meet it, 6 state lower, 24 left to review); a block on a platform label applies
+"French (basic)" stored as levels 6, 5, 2 (first build; since replaced by the AI reader — local pilot copy: 40 CVs read in 4 calls, "SERBIAN - native | ENGLISH C2 | GERMAN C1" and "Languages spoken fluently: English, German…" read correctly; a German C1 JD: 10 CVs meet it, 6 state lower, 24 left to review); a block on a platform label applies
 to that organisation only and an approve restores it.
 
 **Follow-up (same day).** The JD's structured languages reach matching by concept (`withJdLanguages`), and the AI review sees each language with its level. A **talent-acquisition** pack (sourcing, Boolean search, screening,
@@ -281,7 +281,7 @@ search with (SLA found no terms). Now: search follows only usable labels;
 `thesaurus_link`), merges a same pair into the platform concept (labels,
 requirement links, CV index rows and competencies move; a person's decisions
 kept) and records a different pair as `not_same` so it is asked once. Runs in
-the thesaurus sweep and the one-time build. Local Manning copy: 132 merged, 23
+the thesaurus sweep and the one-time build. Local pilot copy: 132 merged, 23
 kept apart (Engine vs Electronic Control Unit, Base Station Subsystem vs
 Business Support Systems); the 30 MoM pairs' average overlap 68.6% → 88.0%
 (packs) → 97.3%; search hits +24.2%, matching keyword hits +32.6% against
