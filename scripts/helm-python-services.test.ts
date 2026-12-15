@@ -202,7 +202,7 @@ describe.skipIf(!HELM)("chart: Python services (phase 9c §D)", () => {
       "--set",
       "pythonServices.parser.maxConcurrentParses=3",
     ]);
-    const c = find(objs, "Deployment", "ats-agent-parser")!.spec.template.spec.containers[0];
+    const c = find(objs, "Deployment", "ats-agent-parser-py")!.spec.template.spec.containers[0];
     const cap = (c.env as { name: string; value?: string }[]).find(
       (e) => e.name === "PARSE_MAX_CONCURRENT",
     );
