@@ -28,6 +28,9 @@ HEADERS = {
     "authorization": f"Bearer {TOKEN}",
     "x-file-name": "cv.txt",
     "content-type": "application/octet-stream",
+    # Request identity (9c B.6, PR #168): ignored here, required once that lands.
+    "x-org-id": "00000000-0000-4000-8000-000000000001",
+    "x-request-id": "parse-isolation-test",
 }
 
 
