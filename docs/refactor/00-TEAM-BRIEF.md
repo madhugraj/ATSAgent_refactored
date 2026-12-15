@@ -75,12 +75,16 @@ the source repo's `AGENTS.md` (security invariants; they apply in full), then th
 3. Run the phase gate locally (plan, "Gate N", plus the standard gate).
 4. Fill the phase row and the handoff note in `phase-log.md` (template in Part E).
 5. Roles (decided): **an executor session builds each phase; a separate reviewer session reviews it.**
-   **Team (decided 2026-11-24): 3 developers, split by package ownership.**
+   **Team (decided 2026-11-24): 3 developers, split by package ownership; Dev 4 added 2026-12-14 for Phase 9c.**
    - **Dev 1:** the critical path (Phases 3, 4 `desk-core`/`org`, 5 `pipeline`, 7 `agents`/`desk`/`voice`/`workspace`,
      10). Owns the shared files and the `SOURCE_SHA` sync.
    - **Dev 2:** the domains (Phase 4–5 test prep, 4 `legal`/`comms`/`integrations`, 5 `requisitions`/`candidates`/
      `distribution`, 6 all, 7 `analytics`).
-   - **Dev 3:** Python and infra (Phase 9a/9b, Phase 8, and the pre-cut-over production release).
+   - **Dev 3:** Python and infra (Phase 9a/9b, Phase 8, and the pre-cut-over production release). In Phase 9c:
+     the chart, the production-copy parity run and the deploy (`phase9c-switchover-plan.md`).
+   - **Dev 4 (added 2026-12-14):** Phase 9c service work: `services/parser`, `services/matching-ml`,
+     `services/analytics-ml` and the parity harness under `scripts/parity/`. No production access, and nothing Dev 4
+     builds is deployed until about 2 days after a clean cut-over (`phase9c-switchover-plan.md` §2).
    - The schedule and parallel-work rules are in plan §"Effort and staffing". Never edit another developer's package.
      Never review your own phase. Ask the reviewer: **"review phase N in ATSAgent_refactored"**. The reviewer checks out your branch into a
      separate review folder (`/Users/yavar/Documents/CoE/ATSAgent_refactored-review`, so your working copy is never

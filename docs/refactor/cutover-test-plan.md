@@ -12,7 +12,7 @@ The product owner approved using **one copy of the production DB** for local tes
 run follows them, and the test report confirms each one:
 
 1. **Source:** the latest dump in `gs://atsiq/backups/`, read-only. **No direct dump from the prod cluster.**
-   Checked 2026-12-10: the newest `scouts` dump is `scouts-before-manning-cleanup-20261204-1201.dump`
+   Checked 2026-12-10: the newest `scouts` dump is the one taken 2026-12-04 12:01
    (76 MB, 2026-12-04 06:31 UTC, taken before a data cleanup, so it is 6 days old and pre-cleanup). The other
    dumps there are of the old `atsiq` DB and are not used.
 2. **One temporary PG16 instance, on a socket only:** production runs PG 16.4 and the shared local server
@@ -44,7 +44,7 @@ run follows them, and the test report confirms each one:
 
 ## 0a. Finding: production has NO usable backup (2026-12-10)
 
-The only production (`scouts`) dump in `gs://atsiq/backups/`, `scouts-before-manning-cleanup-20261204-1201.dump`, is
+The only production (`scouts`) dump in `gs://atsiq/backups/` (the 2026-12-04 12:01 one) is
 **truncated**: the bucket object itself ends inside `training_inferences` (the download matches its MD5).
 136 of 142 tables' data restore; `users`, `user_roles`, `training_settings`, `voice_worker_heartbeat`,
 `workflow_api_keys` and `workflow_runs` are missing, so 48 FKs fail. It is unusable for testing **and as a

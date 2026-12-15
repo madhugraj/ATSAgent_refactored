@@ -42,7 +42,7 @@ describe("platform starter packs", () => {
       }
   });
 
-  test("the Manning examples are covered", () => {
+  test("the pilot examples are covered", () => {
     const abbrs = new Set(all.flatMap((c) => c.abbr ?? []));
     for (const a of [
       "K8s",

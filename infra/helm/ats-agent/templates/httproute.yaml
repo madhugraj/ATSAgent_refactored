@@ -41,6 +41,18 @@ spec:
   hostnames:
     {{- toYaml .Values.certificate.dnsNames | nindent 4 }}
   rules:
+    # /api/internal/* is for cluster-internal callers (the Python services'
+    # AI callback) and is never served on the public entry point (9a review
+    # B1). A rule with no backendRefs forwards nothing: Gateway API requires the
+    # gateway itself to answer 500, so the request never reaches the app. A
+    # PathPrefix match is per path segment and the longest prefix wins, so this
+    # beats "/" below for /api/internal and /api/internal/..., and leaves
+    # e.g. /api/internalx alone. The app still refuses any request carrying
+    # X-Forwarded-For on that route, so the two checks stack.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/internal
     - backendRefs:
         - group: ""
           kind: Service

@@ -237,7 +237,7 @@ see the SLOs on **Platform → Service health**. Support can find any request fr
   `VERTEX_FALLBACK_MODEL=gemini-4-hydrogen` on the app (tested 2026-12-06; models are reachable only in the
   global region; the Vertex AI API was enabled 2026-12-06) and grant the
   pod's workload-identity service account `roles/aiplatform.user`; then switch it on per
-  organisation in the platform console (Manning Global is already on in the local copies).
+  organisation in the platform console (the pilot organisation is already on in the local copies).
   The same switch (or an organisation's own stored Vertex account) makes Vertex AI the main route
   for all its Gemini calls and embeddings. Embeddings are regional: they run at `us-central1`
   when `VERTEX_LOCATION=global` (`VERTEX_EMBED_LOCATION` overrides); `gemini-embedding-2-preview`
