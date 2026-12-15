@@ -18,6 +18,7 @@ import {
   Globe2,
   Handshake,
   Inbox,
+  KeyRound,
   LayoutDashboard,
   LayoutTemplate,
   Megaphone,
@@ -435,6 +436,12 @@ export const NAV_GROUPS: NavGroup[] = [
         to: "/platform-health",
         label: "Service health",
         icon: Activity,
+        show: (c) => c.isSuperUser,
+      },
+      {
+        to: "/platform/service-tokens",
+        label: "Service tokens",
+        icon: KeyRound,
         show: (c) => c.isSuperUser,
       },
       {
