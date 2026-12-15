@@ -20,13 +20,13 @@ export function wireStdPorts(): void {
   markWired("parse-shadow-hook");
   registerParseShadowHook(async (filename, bytes, text, orgId) => {
     const { shadowParseCompare } = await import("./server/parser/shadow");
-    await shadowParseCompare(filename, bytes, text, { orgId: async () => orgId });
+    await shadowParseCompare(filename, bytes, text, orgId ? { orgId: async () => orgId } : {});
   });
   // Null (no call, the shadow above runs) unless PARSER_SERVICE_MODE=on.
   registerParseServeHook((filename, bytes, text, orgId) => {
     if (serviceConfig("parser").mode !== "on") return null;
     return import("./server/parser/shadow").then(({ parseServe }) =>
-      parseServe(filename, bytes, text, { orgId: async () => orgId }),
+      parseServe(filename, bytes, text, orgId ? { orgId: async () => orgId } : {}),
     );
   });
 }
