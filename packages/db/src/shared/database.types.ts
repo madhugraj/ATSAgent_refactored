@@ -1824,6 +1824,7 @@ export type Database = {
           full_name: string | null;
           id: string;
           invited_by: string | null;
+          invited_extra_roles: Database["public"]["Enums"]["app_role"][];
           invited_role: Database["public"]["Enums"]["app_role"] | null;
           is_owner: boolean;
           joined_at: string | null;
@@ -1838,6 +1839,7 @@ export type Database = {
           full_name?: string | null;
           id?: string;
           invited_by?: string | null;
+          invited_extra_roles?: Database["public"]["Enums"]["app_role"][];
           invited_role?: Database["public"]["Enums"]["app_role"] | null;
           is_owner?: boolean;
           joined_at?: string | null;
@@ -1852,6 +1854,7 @@ export type Database = {
           full_name?: string | null;
           id?: string;
           invited_by?: string | null;
+          invited_extra_roles?: Database["public"]["Enums"]["app_role"][];
           invited_role?: Database["public"]["Enums"]["app_role"] | null;
           is_owner?: boolean;
           joined_at?: string | null;

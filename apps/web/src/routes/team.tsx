@@ -178,7 +178,7 @@ function Team() {
   const canManageInterviewers = canAdmin || myRoles.includes("hr_head");
   const all = members.data ?? [];
 
-  const rolesOf = (m: OrgMember) => (m.userId ? m.roles : m.invitedRole ? [m.invitedRole] : []);
+  const rolesOf = (m: OrgMember) => (m.userId ? m.roles : m.invitedRoles);
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();

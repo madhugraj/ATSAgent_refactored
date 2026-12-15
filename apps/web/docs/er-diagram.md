@@ -9,7 +9,7 @@
 > A domain diagram shows that domain's tables in full; references into other domains
 > point at a stub entity that is drawn complete in its own domain.
 
-160 tables across 9 domains.
+161 tables across 9 domains.
 
 ## Identity & access
 
@@ -126,6 +126,7 @@ erDiagram
     text status
     boolean is_owner
     appRoleEnum invited_role "nullable"
+    appRoleEnum invited_extra_roles
     uuid invited_by "nullable"
     timestamptz created_at
     timestamptz joined_at "nullable"
@@ -1700,7 +1701,7 @@ erDiagram
 | `org_insight_builds` | — | 7 | — |
 | `org_job_distribution` | — | 7 | — |
 | `org_linkedin_connections` | Organisations & masters | 11 | — |
-| `org_members` | Organisations & masters | 12 | (orgId+email) |
+| `org_members` | Organisations & masters | 13 | (orgId+email) |
 | `org_pool_shares` | Organisations & masters | 10 | (ownerOrg+partnerOrg) |
 | `org_profile_versions` | Organisations & masters | 16 | (orgId+version) |
 | `org_profiles` | Organisations & masters | 12 | — |
