@@ -42,8 +42,10 @@ Dockerfile           uv base, non-root user, EXPOSE 8080, /healthz healthcheck
 
 1. **No database access.** TS sends the data; the service stores nothing.
 2. **Called only from TS server code**, through `safeFetch`, with a per-service token.
-3. **Every request carries `orgId` (in the contract) and `requestId` (the `x-request-id`
-   header)**; both are logged per request.
+3. **Every request carries `x-org-id` (a UUID) and `x-request-id`** (1–128 of
+   `A-Z a-z 0-9 . _ : -`). Every route but `GET /healthz` answers a generic 400 without both,
+   and both end every log line written for the request (`app/request_identity.py`; the header
+   rules are generated from `apps/web/src/lib/service-identity.contract.ts`).
 4. **No AI provider keys in Python.** LLM calls go back through the TS internal endpoint
    (`POST /api/internal/ai`) via `app/ai_client.py` — the gateway ledger, spend caps, consent,
    training capture and vendor stripping all still apply on the TS side.

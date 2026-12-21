@@ -1,0 +1,34 @@
+{
+  "rows": [
+    {
+      "source": "careers",
+      "advanced": 7,
+      "total": 12,
+      "rate": 0.5833333333333334,
+      "parity": 1
+    },
+    {
+      "source": "referral",
+      "advanced": 10,
+      "total": 20,
+      "rate": 0.5,
+      "parity": 0.8571428571428571
+    },
+    {
+      "source": "board",
+      "advanced": 6,
+      "total": 20,
+      "rate": 0.3,
+      "parity": 0.5142857142857142
+    }
+  ],
+  "breaches": [
+    {
+      "source": "board",
+      "advanced": 6,
+      "total": 20,
+      "rate": 0.3,
+      "parity": 0.5142857142857142
+    }
+  ]
+}

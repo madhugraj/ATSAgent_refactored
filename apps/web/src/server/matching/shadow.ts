@@ -33,12 +33,17 @@
  * service's own credential, never the inbound SERVICE_TOKENS list. No stored
  * token → shadow stays off; "on" falls back to TS. matching-ml checks it
  * constant-time, fail-closed.
+ *
+ * Request identity (9c B.6): `x-org-id` (the features' own `orgId`) and
+ * `x-request-id` (../service-identity). Features without a valid orgId get no
+ * call in shadow and the TS scores in "on" (`no_org`).
  */
 
 import { log } from "@ats/observability/server";
 import { serviceFetch } from "@ats/security/server";
 
 import { MatchingShadowResponse } from "../../lib/matching-shadow.contract";
+import { serviceIdentityHeaders } from "../service-identity";
 import { countFallback, serviceConfig } from "../service-mode";
 
 const TIMEOUT_MS = 20_000;
@@ -82,9 +87,15 @@ async function defaultToken(): Promise<string | null> {
   return serviceTokenFor("matching-ml");
 }
 
+/** The identity headers for the features' own org, or null without a valid one. */
+function identityFor(features: unknown): Record<string, string> | null {
+  return serviceIdentityHeaders((features as { orgId?: unknown } | null)?.orgId);
+}
+
 function postScore(
   url: string,
   token: string,
+  identity: Record<string, string>,
   features: unknown,
   deps: ShadowDeps,
 ): Promise<Response> {
@@ -94,6 +105,7 @@ function postScore(
     headers: {
       "content-type": "application/json",
       authorization: `Bearer ${token}`,
+      ...identity,
     },
     body: JSON.stringify(features),
     timeoutMs: TIMEOUT_MS,
@@ -144,7 +156,9 @@ export async function shadowMatchCompare(
   try {
     const token = await (deps.token ?? defaultToken)();
     if (!token) return;
-    const res = await postScore(url, token, features, deps);
+    const identity = identityFor(features);
+    if (!identity) return;
+    const res = await postScore(url, token, identity, features, deps);
     if (!res.ok) {
       log.warn("matching.shadow_unavailable", { status: res.status });
       return;
@@ -162,7 +176,7 @@ export async function shadowMatchCompare(
   }
 }
 
-export type FallbackReason = "no_token" | "status" | "contract" | "timeout" | "error";
+export type FallbackReason = "no_token" | "no_org" | "status" | "contract" | "timeout" | "error";
 
 function fallback(reason: FallbackReason, extra: { status?: number; error?: string } = {}): void {
   log.warn("matching.service_fallback", {
@@ -198,7 +212,12 @@ export async function matchServe(
       fallback("no_token");
       return tsScores;
     }
-    const res = await postScore(url, token, features, deps);
+    const identity = identityFor(features);
+    if (!identity) {
+      fallback("no_org");
+      return tsScores;
+    }
+    const res = await postScore(url, token, identity, features, deps);
     if (!res.ok) {
       fallback("status", { status: res.status });
       return tsScores;

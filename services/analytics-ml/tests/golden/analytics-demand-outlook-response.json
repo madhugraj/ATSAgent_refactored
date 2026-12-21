@@ -1,0 +1,96 @@
+{
+  "generatedAt": "2026-11-25T12:00:00+00:00",
+  "historyQuarters": 8,
+  "thinHistory": false,
+  "marketGrounded": true,
+  "marketAvailable": true,
+  "rows": [
+    {
+      "role": "Backend Engineer",
+      "score": 1.75,
+      "internal": {
+        "role": "Backend Engineer",
+        "quarters": [0, 0, 0, 0, 1, 1, 1, 2],
+        "recent": 3,
+        "prior": 2,
+        "growth": 0.5
+      },
+      "market": {
+        "role": "Backend Engineer",
+        "outlook": "rising",
+        "reason": "Synthetic fixture signal."
+      },
+      "emerging": "established",
+      "coverage": null,
+      "confidence": "high",
+      "evidence": [
+        "3 opening(s) in the last two quarters against 2 in the two before",
+        "Market rising: Synthetic fixture signal."
+      ]
+    },
+    {
+      "role": "ML Engineer",
+      "score": 1.75,
+      "internal": {
+        "role": "ML Engineer",
+        "quarters": [0, 0, 0, 0, 0, 0, 0, 1],
+        "recent": 1,
+        "prior": 0,
+        "growth": 1
+      },
+      "market": null,
+      "emerging": "emerging",
+      "coverage": "amber",
+      "confidence": "medium",
+      "evidence": [
+        "1 opening(s) in the last two quarters against 0 in the two before",
+        "An emerging role in your ontology",
+        "Pool coverage is amber"
+      ]
+    },
+    {
+      "role": "Prompt Engineer",
+      "score": 1.25,
+      "internal": null,
+      "market": {
+        "role": "Prompt Engineer",
+        "outlook": "rising",
+        "reason": "Synthetic fixture signal."
+      },
+      "emerging": "signal",
+      "coverage": null,
+      "confidence": "medium",
+      "evidence": ["Market rising: Synthetic fixture signal.", "An signal role in your ontology"]
+    }
+  ],
+  "trends": [
+    {
+      "role": "Backend Engineer",
+      "quarters": [0, 0, 0, 0, 1, 1, 1, 2],
+      "recent": 3,
+      "prior": 2,
+      "growth": 0.5
+    },
+    {
+      "role": "Data Analyst",
+      "quarters": [0, 0, 0, 2, 3, 0, 0, 1],
+      "recent": 1,
+      "prior": 3,
+      "growth": -0.67
+    },
+    {
+      "role": "QA Engineer",
+      "quarters": [0, 1, 0, 0, 0, 0, 0, 0],
+      "recent": 0,
+      "prior": 0,
+      "growth": 0
+    },
+    {
+      "role": "ML Engineer",
+      "quarters": [0, 0, 0, 0, 0, 0, 0, 1],
+      "recent": 1,
+      "prior": 0,
+      "growth": 1
+    }
+  ]
+}

@@ -98,6 +98,15 @@ Steps:
 `deploy.sh` stays, marked legacy, until the product owner decides about the `atsiq` namespace. After that it
 is deleted.
 
+**Phase 9c addendum (the Python services).** The script reads which of `parser-py`, `matching-ml` and
+`analytics-ml` are not `off` from the chart's own render of `values-prod.yaml`. For each of them it checks,
+in the guards and read-only, that its secret (`ats-agent-parser-py`, `ats-agent-matching-ml`,
+`ats-agent-analytics-ml`) has a non-empty `SERVICE_TOKENS`; the Kaniko Job builds
+`<image.repository>-<service>:<sha>` from `services/<service>/Dockerfile` (context `services/<service>`) as one
+more init container; and the upgrade pins each with `pythonServices.<key>.image.repository` and `.image.digest`.
+Services that are `off` are neither checked nor built. How to create the secrets: the deploy-order header of
+`infra/helm/ats-agent/values.yaml` and `apps/web/DEPLOYMENT-GCP.md`.
+
 ### PR E: CI
 
 - `helm lint` and `helm template` with `values.yaml` and with `values-prod.yaml`, on every PR that touches

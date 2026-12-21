@@ -1,0 +1,66 @@
+{
+  "orgId": "00000000-0000-4000-8000-000000000001",
+  "now": "2026-11-25T12:00:00Z",
+  "demands": [
+    {
+      "key": "req-1",
+      "kind": "requisition",
+      "label": "R-1 Backend Engineer",
+      "skills": ["Go", "Postgres", "Redis", "Kafka"],
+      "demand": 2
+    },
+    {
+      "key": "req-2",
+      "kind": "requisition",
+      "label": "R-2 Frontend Engineer",
+      "skills": ["React", "TypeScript", " react ", "CSS"],
+      "demand": 1
+    },
+    {
+      "key": "Data Analyst",
+      "kind": "role",
+      "label": "Data Analyst",
+      "skills": ["SQL", "Python", "Tableau"],
+      "demand": 3
+    },
+    {
+      "key": "empty",
+      "kind": "role",
+      "label": "No skills",
+      "skills": [],
+      "demand": 1
+    }
+  ],
+  "pool": [
+    {
+      "skills": ["go", "postgres", "redis", "kafka"],
+      "isInternal": false,
+      "seenAt": "2026-10-01T00:00:00Z"
+    },
+    {
+      "skills": ["Golang", "PostgreSQL", "Redis"],
+      "isInternal": true,
+      "seenAt": "2024-01-01T00:00:00Z"
+    },
+    {
+      "skills": ["reactjs", "typescript", "css"],
+      "isInternal": false,
+      "seenAt": "2026-06-15T00:00:00Z"
+    },
+    {
+      "skills": ["React", "Node.js"],
+      "isInternal": false,
+      "seenAt": "2025-12-01T00:00:00Z"
+    },
+    {
+      "skills": ["sql", "python", "tableau", "excel"],
+      "isInternal": true,
+      "seenAt": "2026-11-01T00:00:00Z"
+    },
+    {
+      "skills": ["SQL", "R"],
+      "isInternal": false,
+      "seenAt": "2025-01-01T00:00:00Z"
+    }
+  ]
+}
