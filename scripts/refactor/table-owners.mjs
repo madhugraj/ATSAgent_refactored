@@ -62,6 +62,7 @@ const OWNERS = {
   pipeline: ["applications", "stage_events"],
   matching: [
     "match_scores",
+    "match_score_cache",
     "screening_kits",
     "screening_runs",
     "screening_prep_jobs",
