@@ -189,6 +189,7 @@ export const RULES = [
   // single purpose (rulings 17, 24). ---------------------------------------------
   ["desk", /^src\/lib\/desk-agent-ready/],
   ["workspace", /^src\/(lib|server)\/soc2-status/],
+  ["matching", /^src\/lib\/scoring-(rules|lease)/],
 ];
 
 export const domainOf = (f) => EXPLICIT[f] ?? (RULES.find(([, r]) => r.test(f)) || ["UNMAPPED"])[0];
