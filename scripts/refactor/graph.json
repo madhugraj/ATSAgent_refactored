@@ -48,8 +48,10 @@
   "nodeImports": false
  },
  "src/components/AgentMarkdown.tsx": {
-  "lines": 206,
-  "deps": [],
+  "lines": 240,
+  "deps": [
+   "src/components/nav-config.ts"
+  ],
   "ext": [
    "react"
   ],
@@ -9623,7 +9625,7 @@
   "nodeImports": false
  },
  "src/server/candidates/cv-language.server.ts": {
-  "lines": 130,
+  "lines": 131,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -9759,7 +9761,7 @@
   "nodeImports": false
  },
  "src/server/copilot/copilot.server.ts": {
-  "lines": 422,
+  "lines": 423,
   "deps": [
    "src/lib/copilot-scope.ts",
    "src/lib/ai-gateway.server.ts",
@@ -9777,7 +9779,7 @@
   "nodeImports": false
  },
  "src/server/copilot/data.server.ts": {
-  "lines": 811,
+  "lines": 815,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
