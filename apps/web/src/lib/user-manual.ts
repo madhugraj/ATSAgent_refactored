@@ -503,6 +503,7 @@ const SECTIONS: ManualSection[] = [
       "Agents (/platform-agents): hiring agents across every organisation — throughput, failures, latency and spend. Aggregates only: no goals, prompts or candidate content leave an organisation.",
       "Service health (/platform-health): availability and latency against their objectives, error budget left and burn rates; fast burns alert platform admins by e-mail.",
       "Service tokens (/platform/service-tokens): issue or rotate the token the app sends to each internal Python service (parser, matching, analytics). A new token is shown once, to copy into that service's Kubernetes secret; the app keeps only an encrypted copy and audits every rotation. Rotating breaks the service's calls until its secret holds the new token.",
+      "SOC 2 status (/platform-soc2): security, privacy and data storage readiness for SOC 2 — what is protected and live, what is installed but not yet enforced, what is open, and the deployment plan — shown from the security status document as it shipped in the running release. Only platform super admins can open it.",
       "Open Product catalogue (/catalogue) to govern platform-level product and commercial definitions. Organisation members cannot access this page.",
     ],
   },
