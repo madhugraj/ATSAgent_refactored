@@ -184,6 +184,10 @@ export const RULES = [
   ["matching", /^src\/server\/thesaurus\/recall|^src\/server\/candidates\/profile-match/],
   ["analytics", /^src\/server\/(insights|insight-window|ontology\/)/],
   ["voice", /^src\/lib\/voice-quality/],
+  // ---- files new in live since SOURCE_SHA 6dfb806 that no rule matched. PROPOSED
+  // for the reviewer: each follows the owner of the tables it writes or its
+  // single purpose (rulings 17, 24). ---------------------------------------------
+  ["desk", /^src\/lib\/desk-agent-ready/],
 ];
 
 export const domainOf = (f) => EXPLICIT[f] ?? (RULES.find(([, r]) => r.test(f)) || ["UNMAPPED"])[0];

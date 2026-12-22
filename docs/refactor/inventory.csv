@@ -22,6 +22,7 @@ src/components/CvFormatDialog.tsx,web/src,web,planned,apps/web/src/components/Cv
 src/components/CvPreview.tsx,web/src,web,planned,apps/web/src/components/CvPreview.tsx
 src/components/CvUpload.tsx,web/src,web,planned,apps/web/src/components/CvUpload.tsx
 src/components/EmailBrandCard.tsx,web/src,web,planned,apps/web/src/components/EmailBrandCard.tsx
+src/components/HandToAgentsButton.tsx,web/src,web,planned,apps/web/src/components/HandToAgentsButton.tsx
 src/components/HiringCost.tsx,web/src,web,planned,apps/web/src/components/HiringCost.tsx
 src/components/HiringManagerPicker.tsx,web/src,web,planned,apps/web/src/components/HiringManagerPicker.tsx
 src/components/HrPerformance.tsx,web/src,web,planned,apps/web/src/components/HrPerformance.tsx
@@ -184,6 +185,7 @@ src/lib/database.types.ts,db,shared,moved,packages/db/src/shared/database.types.
 src/lib/dedupe.functions.ts,web/server-fn,web,planned,apps/web/src/lib/dedupe.functions.ts
 src/lib/dedupe.ts,candidates,shared,planned,apps/web/src/lib/dedupe.ts
 src/lib/demand-outlook.ts,desk,shared,planned,apps/web/src/lib/demand-outlook.ts
+src/lib/desk-agent-ready.ts,desk,shared,planned,apps/web/src/lib/desk-agent-ready.ts
 src/lib/desk-roles.server.ts,desk,server,planned,apps/web/src/lib/desk-roles.server.ts
 src/lib/desk-view.ts,desk,shared,planned,apps/web/src/lib/desk-view.ts
 src/lib/distribution.functions.ts,web/server-fn,web,planned,apps/web/src/lib/distribution.functions.ts

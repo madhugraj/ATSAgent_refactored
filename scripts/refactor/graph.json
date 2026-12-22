@@ -402,6 +402,24 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/components/HandToAgentsButton.tsx": {
+  "lines": 47,
+  "deps": [
+   "src/components/ui/button.tsx",
+   "src/lib/desk-agent-ready.ts",
+   "src/lib/hiring-desk.functions.ts"
+  ],
+  "ext": [
+   "@tanstack/react-query",
+   "@tanstack/react-router",
+   "@tanstack/react-start",
+   "lucide-react",
+   "react",
+   "sonner"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/components/HiringCost.tsx": {
   "lines": 159,
   "deps": [
@@ -2872,6 +2890,13 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/lib/desk-agent-ready.ts": {
+  "lines": 10,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/desk-roles.server.ts": {
   "lines": 30,
   "deps": [
@@ -3477,7 +3502,7 @@
   "nodeImports": false
  },
  "src/lib/hiring-desk.functions.ts": {
-  "lines": 990,
+  "lines": 1060,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -3489,6 +3514,7 @@
    "src/lib/lifecycle.ts",
    "src/lib/capabilities.server.ts",
    "src/server/guards.ts",
+   "src/lib/desk-agent-ready.ts",
    "src/server/audit.ts",
    "src/server/agents/runtime.server.ts",
    "src/server/agents/orchestrator.server.ts"
@@ -6140,7 +6166,7 @@
   "nodeImports": false
  },
  "src/lib/user-manual.ts": {
-  "lines": 780,
+  "lines": 781,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -7202,7 +7228,7 @@
   "nodeImports": false
  },
  "src/routes/desk.tsx": {
-  "lines": 5148,
+  "lines": 5186,
   "deps": [
    "src/lib/route-guard.ts",
    "src/lib/desk-view.ts",
@@ -7224,6 +7250,9 @@
    "src/components/ui/checkbox.tsx",
    "src/components/ui/input.tsx",
    "src/components/ui/textarea.tsx",
+   "src/components/ui/select.tsx",
+   "src/lib/desk-agent-ready.ts",
+   "src/lib/data.ts",
    "src/components/ui/dialog.tsx",
    "src/components/HiringManagerPicker.tsx",
    "src/components/InterviewPlanCard.tsx",
@@ -7966,7 +7995,7 @@
   "nodeImports": false
  },
  "src/routes/requisitions.$id.tsx": {
-  "lines": 2029,
+  "lines": 2031,
   "deps": [
    "src/lib/jd-quality.ts",
    "src/lib/route-guard.ts",
@@ -7979,6 +8008,7 @@
    "src/lib/cv-extract.ts",
    "src/components/InterviewPlanCard.tsx",
    "src/components/HiringManagerPicker.tsx",
+   "src/components/HandToAgentsButton.tsx",
    "src/components/RequisitionPayTermsCard.tsx",
    "src/components/HiringCost.tsx",
    "src/components/CvUpload.tsx",
