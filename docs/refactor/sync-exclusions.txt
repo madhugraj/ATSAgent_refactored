@@ -5,3 +5,4 @@
 .github/workflows/fix-drift.yml  # live-repo release process (compares its dev/combined branch); no such branch here
 test_data/Mobile_Application_Developer_JD.docx  # refactor rule 5: never copy test_data/; fixture, unreferenced by the suite (89/89 green without it)
 test_data/Offer Letter - Template.pdf  # refactor rule 5: never copy test_data/; fixture, unreferenced by the suite (89/89 green without it)
+docs/release-notes/2026-12-15.md  # public repo: names the production host, Helm release, namespace, database owner role and revision numbers; withheld at sync 30d0f1f pending the product owner

@@ -5474,7 +5474,7 @@
   "nodeImports": false
  },
  "src/lib/product-catalogue.ts": {
-  "lines": 1051,
+  "lines": 1115,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -6168,7 +6168,7 @@
   "nodeImports": false
  },
  "src/lib/user-manual.ts": {
-  "lines": 781,
+  "lines": 787,
   "deps": [],
   "ext": [],
   "serverFn": false,
