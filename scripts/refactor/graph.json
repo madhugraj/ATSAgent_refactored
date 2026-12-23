@@ -5549,7 +5549,7 @@
   "nodeImports": false
  },
  "src/lib/pool-table.ts": {
-  "lines": 412,
+  "lines": 416,
   "deps": [
    "src/lib/data.ts",
    "src/lib/dedupe.ts",
@@ -5563,7 +5563,7 @@
   "nodeImports": false
  },
  "src/lib/pool.functions.ts": {
-  "lines": 256,
+  "lines": 263,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -7294,7 +7294,7 @@
   "nodeImports": false
  },
  "src/routes/candidates.index.tsx": {
-  "lines": 1611,
+  "lines": 1628,
   "deps": [
    "src/lib/candidates/email.ts",
    "src/components/CvPreview.tsx",
@@ -7840,7 +7840,7 @@
   "nodeImports": false
  },
  "src/routes/matching.tsx": {
-  "lines": 1783,
+  "lines": 1785,
   "deps": [
    "src/lib/route-guard.ts",
    "src/hooks/useNavCtx.ts",
@@ -8442,7 +8442,7 @@
   "nodeImports": false
  },
  "src/routes/shortlists.index.tsx": {
-  "lines": 77,
+  "lines": 78,
   "deps": [
    "src/components/ats.tsx",
    "src/components/MatchFunnel.tsx",
@@ -9883,7 +9883,7 @@
   "nodeImports": false
  },
  "src/server/candidates/cv-language.server.ts": {
-  "lines": 131,
+  "lines": 134,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -9938,7 +9938,7 @@
   "nodeImports": false
  },
  "src/server/candidates/pool-skill-search.server.ts": {
-  "lines": 190,
+  "lines": 201,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
