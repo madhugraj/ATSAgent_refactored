@@ -245,6 +245,7 @@ src/lib/hrms.functions.ts,web/server-fn,web,planned,apps/web/src/lib/hrms.functi
 src/lib/hrms.server.ts,onboarding,server,planned,apps/web/src/lib/hrms.server.ts
 src/lib/hrms.ts,onboarding,shared,planned,apps/web/src/lib/hrms.ts
 src/lib/ics.ts,comms,shared,planned,apps/web/src/lib/ics.ts
+src/lib/intake-summary.ts,candidates,shared,planned,apps/web/src/lib/intake-summary.ts
 src/lib/intake.functions.ts,web/server-fn,web,planned,apps/web/src/lib/intake.functions.ts
 src/lib/intake.server.ts,candidates,server,planned,apps/web/src/lib/intake.server.ts
 src/lib/integrations-oauth.functions.ts,web/server-fn,web,planned,apps/web/src/lib/integrations-oauth.functions.ts
@@ -298,6 +299,7 @@ src/lib/meeting-transcripts.server.ts,integrations,server,planned,apps/web/src/l
 src/lib/meetings-oauth.server.ts,integrations,server,planned,apps/web/src/lib/meetings-oauth.server.ts
 src/lib/meetings.functions.ts,web/server-fn,web,planned,apps/web/src/lib/meetings.functions.ts
 src/lib/meetings.server.ts,integrations,server,planned,apps/web/src/lib/meetings.server.ts
+src/lib/meta-line.ts,web/src,web,planned,apps/web/src/lib/meta-line.ts
 src/lib/money.ts,std,shared,moved,packages/std/src/shared/money.ts
 src/lib/negotiation.functions.ts,web/server-fn,web,planned,apps/web/src/lib/negotiation.functions.ts
 src/lib/negotiation.server.ts,offers,server,moved,packages/offers/src/server/negotiation.server.ts
@@ -371,6 +373,7 @@ src/lib/public-paths.ts,std,shared,moved,packages/std/src/shared/public-paths.ts
 src/lib/queries.functions.ts,web/server-fn,web,planned,apps/web/src/lib/queries.functions.ts
 src/lib/query-client.ts,web/src,web,planned,apps/web/src/lib/query-client.ts
 src/lib/report-window.ts,std,shared,planned,apps/web/src/lib/report-window.ts
+src/lib/requisition-list.ts,web/client,web,planned,apps/web/src/lib/requisition-list.ts
 src/lib/requisitions.functions.ts,web/server-fn,web,planned,apps/web/src/lib/requisitions.functions.ts
 src/lib/requisitions.server.ts,requisitions,server,moved,packages/requisitions/src/server/requisitions.server.ts
 src/lib/resume-download.ts,candidates,shared,planned,apps/web/src/lib/resume-download.ts

@@ -191,6 +191,9 @@ export const RULES = [
   ["workspace", /^src\/(lib|server)\/soc2-status/],
   ["matching", /^src\/lib\/(score-reuse|scoring-(rules|lease))/],
   ["candidates", /^src\/server\/thesaurus\/pool-search/],
+  // Browser-only helpers for routes stay in the app (like ruling 32).
+  ["web/client", /^src\/lib\/requisition-list/],
+  ["web/src", /^src\/lib\/meta-line/],
 ];
 
 export const domainOf = (f) => EXPLICIT[f] ?? (RULES.find(([, r]) => r.test(f)) || ["UNMAPPED"])[0];
