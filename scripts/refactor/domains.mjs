@@ -194,7 +194,7 @@ export const RULES = [
     /^src\/lib\/(match-persist|score-reuse|shortlist\.server|scoring-(rules|lease))|^src\/server\/effective-score/,
   ],
   ["requisitions", /^src\/lib\/requisition-correction|^src\/server\/pay-visibility/],
-  ["std", /^src\/lib\/search-text/],
+  ["std", /^src\/lib\/(year-band|search-text)/],
   ["db", /^src\/server\/same-email/],
   ["candidates", /^src\/server\/thesaurus\/pool-search/],
   // Browser-only helpers for routes stay in the app (like ruling 32).
