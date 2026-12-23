@@ -252,14 +252,15 @@
   "nodeImports": false
  },
  "src/components/CommandPalette.tsx": {
-  "lines": 177,
+  "lines": 180,
   "deps": [
    "src/lib/data.ts",
    "src/components/nav-config.ts",
    "src/hooks/useNavCtx.ts",
    "src/components/ats.tsx",
    "src/components/ui/command.tsx",
-   "src/components/ui/dialog.tsx"
+   "src/components/ui/dialog.tsx",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -2624,22 +2625,23 @@
    "src/lib/auth.middleware.ts",
    "src/server/db.ts",
    "drizzle/schema.ts",
-   "src/lib/product-catalogue.ts"
+   "src/lib/product-catalogue.ts",
+   "src/server/same-email.ts"
   ],
   "ext": [
    "@tanstack/react-start",
-   "drizzle-orm",
    "zod"
   ],
   "serverFn": true,
   "nodeImports": false
  },
  "src/lib/collaboration.functions.ts": {
-  "lines": 574,
+  "lines": 577,
   "deps": [
    "src/lib/auth.middleware.ts",
    "src/server/db.ts",
    "drizzle/schema.ts",
+   "src/lib/search-text.ts",
    "src/lib/pipeline.server.ts",
    "src/server/guards.ts"
   ],
@@ -4021,7 +4023,7 @@
   "nodeImports": false
  },
  "src/lib/jd-import.server.ts": {
-  "lines": 941,
+  "lines": 950,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -4033,6 +4035,7 @@
    "src/lib/requisitions.server.ts",
    "src/lib/ai-gateway.server.ts",
    "src/server/agents/context.ts",
+   "src/server/org-currency.ts",
    "src/server/training/capture.server.ts"
   ],
   "ext": [
@@ -4061,7 +4064,7 @@
   "nodeImports": false
  },
  "src/lib/jd-requirements.ts": {
-  "lines": 441,
+  "lines": 485,
   "deps": [],
   "ext": [
    "zod"
@@ -4231,12 +4234,13 @@
   "nodeImports": false
  },
  "src/lib/local-inbox.functions.ts": {
-  "lines": 147,
+  "lines": 148,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/auth.middleware.ts",
    "src/lib/capabilities.server.ts",
+   "src/server/same-email.ts",
    "src/lib/local-inbox.server.ts",
    "src/lib/work-email.ts"
   ],
@@ -4249,12 +4253,13 @@
   "nodeImports": false
  },
  "src/lib/local-inbox.server.ts": {
-  "lines": 466,
+  "lines": 467,
   "deps": [
    "src/lib/job-channels.ts",
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/intake.server.ts",
+   "src/server/same-email.ts",
    "src/lib/cv-text.server.ts",
    "src/lib/onboarding.server.ts"
   ],
@@ -4349,7 +4354,7 @@
   "nodeImports": false
  },
  "src/lib/match-persist.server.ts": {
-  "lines": 296,
+  "lines": 339,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -4360,7 +4365,8 @@
    "src/lib/scoring-lease.server.ts",
    "src/lib/scoring-rules.ts",
    "src/lib/ai-gateway.server.ts",
-   "src/lib/stage-events.server.ts"
+   "src/lib/stage-events.server.ts",
+   "src/server/agents/context.ts"
   ],
   "ext": [
    "drizzle-orm"
@@ -4380,7 +4386,7 @@
   "nodeImports": false
  },
  "src/lib/matching.functions.ts": {
-  "lines": 941,
+  "lines": 928,
   "deps": [
    "src/lib/ai-timeouts.ts",
    "src/server/db.ts",
@@ -4398,8 +4404,8 @@
    "src/lib/org-context.server.ts",
    "src/server/org-ontology.server.ts",
    "src/lib/org-ontology.ts",
-   "src/lib/score-reuse.server.ts",
    "src/lib/match-persist.server.ts",
+   "src/lib/score-reuse.server.ts",
    "src/lib/intake.server.ts",
    "src/server/audit.ts"
   ],
@@ -4546,12 +4552,13 @@
   "nodeImports": false
  },
  "src/lib/notifications.functions.ts": {
-  "lines": 781,
+  "lines": 782,
   "deps": [
    "src/lib/auth.middleware.ts",
    "src/server/db.ts",
    "src/server/agents/task-liveness.ts",
    "drizzle/schema.ts",
+   "src/server/same-email.ts",
    "src/server/agents/workflows.server.ts",
    "src/server/agents/health.server.ts",
    "src/lib/assessment-timeline.server.ts",
@@ -4982,7 +4989,7 @@
   "nodeImports": false
  },
  "src/lib/org.functions.ts": {
-  "lines": 952,
+  "lines": 953,
   "deps": [
    "src/server/org-scope.ts",
    "src/lib/auth.middleware.ts",
@@ -4992,6 +4999,7 @@
    "src/lib/work-email.ts",
    "src/lib/iso.ts",
    "src/lib/legal/acceptance.ts",
+   "src/server/same-email.ts",
    "src/lib/email-templates/send-email.ts",
    "src/server/env.ts",
    "src/server/audit.ts",
@@ -5469,7 +5477,7 @@
   "nodeImports": false
  },
  "src/lib/platform.functions.ts": {
-  "lines": 820,
+  "lines": 821,
   "deps": [
    "src/server/db.ts",
    "src/server/audit.ts",
@@ -5479,6 +5487,7 @@
    "src/lib/capabilities.ts",
    "src/lib/capabilities.server.ts",
    "src/lib/workflow-profile.functions.ts",
+   "src/server/same-email.ts",
    "src/server/org-agreements.server.ts",
    "src/lib/email-templates/send-email.ts",
    "src/server/agents/grants.server.ts",
@@ -5540,7 +5549,7 @@
   "nodeImports": false
  },
  "src/lib/pool-table.ts": {
-  "lines": 387,
+  "lines": 412,
   "deps": [
    "src/lib/data.ts",
    "src/lib/dedupe.ts",
@@ -5554,7 +5563,7 @@
   "nodeImports": false
  },
  "src/lib/pool.functions.ts": {
-  "lines": 253,
+  "lines": 256,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -5564,7 +5573,8 @@
    "src/lib/dedupe.ts",
    "src/lib/pool-list.server.ts",
    "src/server/thesaurus/pool-search.server.ts",
-   "src/lib/pool-table.ts"
+   "src/lib/pool-table.ts",
+   "src/lib/search-query.ts"
   ],
   "ext": [
    "@tanstack/react-start",
@@ -5596,7 +5606,7 @@
   "nodeImports": false
  },
  "src/lib/queries.functions.ts": {
-  "lines": 888,
+  "lines": 887,
   "deps": [
    "src/lib/pool-share.ts",
    "src/lib/pool-list.server.ts",
@@ -5605,7 +5615,8 @@
    "src/server/pay-visibility.server.ts",
    "src/lib/requisition-correction.ts",
    "drizzle/schema.ts",
-   "src/lib/auth.middleware.ts"
+   "src/lib/auth.middleware.ts",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "drizzle-orm",
@@ -5644,7 +5655,9 @@
  },
  "src/lib/requisition-list.ts": {
   "lines": 90,
-  "deps": [],
+  "deps": [
+   "src/lib/search-text.ts"
+  ],
   "ext": [],
   "serverFn": false,
   "nodeImports": false
@@ -6049,12 +6062,13 @@
   "nodeImports": false
  },
  "src/lib/screening-queue.functions.ts": {
-  "lines": 380,
+  "lines": 382,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/auth.middleware.ts",
-   "src/lib/capabilities.server.ts"
+   "src/lib/capabilities.server.ts",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "drizzle-orm",
@@ -6111,7 +6125,16 @@
   "nodeImports": false
  },
  "src/lib/search-query.ts": {
-  "lines": 197,
+  "lines": 210,
+  "deps": [
+   "src/lib/search-text.ts"
+  ],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/search-text.ts": {
+  "lines": 56,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -6125,7 +6148,7 @@
   "nodeImports": false
  },
  "src/lib/shortlist.functions.ts": {
-  "lines": 742,
+  "lines": 261,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -6133,12 +6156,11 @@
    "src/lib/capabilities.server.ts",
    "src/lib/shortlist-eval.ts",
    "src/lib/shortlist.ts",
-   "src/server/candidates/profile-match.server.ts",
+   "src/lib/shortlist.server.ts",
    "src/server/effective-score.server.ts",
+   "src/server/candidates/profile-match.server.ts",
    "src/server/guards.ts",
-   "src/lib/pipeline.server.ts",
-   "src/server/audit.ts",
-   "src/server/training/capture.server.ts"
+   "src/server/audit.ts"
   ],
   "ext": [
    "@tanstack/react-start",
@@ -6148,8 +6170,28 @@
   "serverFn": true,
   "nodeImports": false
  },
+ "src/lib/shortlist.server.ts": {
+  "lines": 516,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/server/db.ts",
+   "src/lib/shortlist.ts",
+   "src/server/candidates/profile-match.server.ts",
+   "src/server/effective-score.server.ts",
+   "src/server/guards.ts",
+   "src/lib/pipeline.server.ts",
+   "src/server/audit.ts",
+   "src/server/training/capture.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm",
+   "zod"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/shortlist.ts": {
-  "lines": 182,
+  "lines": 213,
   "deps": [
    "src/lib/data.ts"
   ],
@@ -6215,7 +6257,7 @@
   "nodeImports": false
  },
  "src/lib/stage-events.server.ts": {
-  "lines": 361,
+  "lines": 363,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -7614,7 +7656,7 @@
   "nodeImports": false
  },
  "src/routes/index.tsx": {
-  "lines": 1505,
+  "lines": 1506,
   "deps": [
    "src/components/hiring-oversight.tsx",
    "src/lib/data.ts",
@@ -7633,7 +7675,8 @@
    "src/lib/hr-performance.functions.ts",
    "src/lib/roi.functions.ts",
    "src/lib/platform.functions.ts",
-   "src/components/ui/button.tsx"
+   "src/components/ui/button.tsx",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -7704,7 +7747,8 @@
    "src/components/ui/input.tsx",
    "src/components/ui/label.tsx",
    "src/components/ui/textarea.tsx",
-   "src/components/ui/select.tsx"
+   "src/components/ui/select.tsx",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -7796,7 +7840,7 @@
   "nodeImports": false
  },
  "src/routes/matching.tsx": {
-  "lines": 1788,
+  "lines": 1783,
   "deps": [
    "src/lib/route-guard.ts",
    "src/hooks/useNavCtx.ts",
@@ -7820,7 +7864,8 @@
    "src/components/ui/textarea.tsx",
    "src/components/ui/select.tsx",
    "src/components/ui/switch.tsx",
-   "src/components/ui/checkbox.tsx"
+   "src/components/ui/checkbox.tsx",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -8195,7 +8240,7 @@
   "nodeImports": false
  },
  "src/routes/requisitions.$id.tsx": {
-  "lines": 2048,
+  "lines": 2044,
   "deps": [
    "src/lib/jd-quality.ts",
    "src/lib/route-guard.ts",
@@ -8232,7 +8277,8 @@
    "src/components/ui/textarea.tsx",
    "src/components/ui/label.tsx",
    "src/components/ui/input.tsx",
-   "src/components/ui/switch.tsx"
+   "src/components/ui/switch.tsx",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -8423,7 +8469,7 @@
   "nodeImports": false
  },
  "src/routes/team.tsx": {
-  "lines": 839,
+  "lines": 838,
   "deps": [
    "src/components/InterviewerProfileCell.tsx",
    "src/components/PanelDirectory.tsx",
@@ -8439,7 +8485,8 @@
    "src/components/ui/alert-dialog.tsx",
    "src/components/ui/popover.tsx",
    "src/components/ui/dialog.tsx",
-   "src/components/ui/label.tsx"
+   "src/components/ui/label.tsx",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -9326,7 +9373,7 @@
    "src/lib/pipeline.server.ts",
    "src/server/agents/talent-search.server.ts",
    "src/server/guards.ts",
-   "src/lib/shortlist.functions.ts",
+   "src/lib/shortlist.server.ts",
    "src/server/voice/settings.server.ts",
    "src/lib/compensation.server.ts",
    "src/lib/screening.functions.ts",
@@ -9774,10 +9821,11 @@
   "nodeImports": false
  },
  "src/server/candidates/candidate-profiles.server.ts": {
-  "lines": 98,
+  "lines": 128,
   "deps": [
    "src/server/db.ts",
-   "src/server/thesaurus/thesaurus.server.ts"
+   "src/server/thesaurus/thesaurus.server.ts",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "drizzle-orm"
@@ -9989,7 +10037,7 @@
   "nodeImports": false
  },
  "src/server/copilot/data.server.ts": {
-  "lines": 822,
+  "lines": 825,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -9998,9 +10046,10 @@
    "src/lib/pool-coverage.ts",
    "src/lib/demand-outlook.ts",
    "src/server/org-ontology.server.ts",
+   "src/lib/search-text.ts",
    "src/lib/ai-gateway.server.ts",
    "src/server/ai-usage.ts",
-   "src/lib/shortlist.functions.ts"
+   "src/lib/shortlist.server.ts"
   ],
   "ext": [
    "drizzle-orm",
@@ -10042,7 +10091,7 @@
   "nodeImports": false
  },
  "src/server/desk/desk.server.ts": {
-  "lines": 7447,
+  "lines": 7448,
   "deps": [
    "src/server/agents/run-messages.ts",
    "src/lib/local-time.ts",
@@ -10060,6 +10109,7 @@
    "drizzle/schema.ts",
    "src/lib/money.ts",
    "src/server/agents/task-liveness.ts",
+   "src/lib/search-text.ts",
    "src/lib/org-context.server.ts",
    "src/server/agents/policy.ts",
    "src/server/agents/runtime.server.ts",
@@ -10440,11 +10490,10 @@
   "lines": 34,
   "deps": [
    "src/server/db.ts",
-   "drizzle/schema.ts"
+   "drizzle/schema.ts",
+   "src/server/same-email.ts"
   ],
-  "ext": [
-   "drizzle-orm"
-  ],
+  "ext": [],
   "serverFn": false,
   "nodeImports": false
  },
@@ -10649,6 +10698,15 @@
   "serverFn": false,
   "nodeImports": true
  },
+ "src/server/same-email.ts": {
+  "lines": 13,
+  "deps": [],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/server/slo.server.ts": {
   "lines": 502,
   "deps": [
@@ -10748,13 +10806,14 @@
   "nodeImports": false
  },
  "src/server/thesaurus/pool-search.server.ts": {
-  "lines": 140,
+  "lines": 178,
   "deps": [
    "drizzle/schema.ts",
    "src/lib/search-query.ts",
    "src/server/db.ts",
    "src/server/log.ts",
-   "src/server/thesaurus/semantic-search.server.ts"
+   "src/server/thesaurus/semantic-search.server.ts",
+   "src/server/thesaurus/thesaurus.server.ts"
   ],
   "ext": [
    "drizzle-orm"
@@ -10793,13 +10852,14 @@
   "nodeImports": false
  },
  "src/server/thesaurus/thesaurus.server.ts": {
-  "lines": 1792,
+  "lines": 1825,
   "deps": [
    "drizzle/schema.ts",
    "src/lib/term-norm.ts",
    "src/lib/thesaurus-pairs.ts",
    "src/server/db.ts",
    "src/server/log.ts",
+   "src/lib/search-text.ts",
    "src/lib/ai-gateway.server.ts",
    "src/server/thesaurus/verify.server.ts",
    "src/server/thesaurus/packs.server.ts"

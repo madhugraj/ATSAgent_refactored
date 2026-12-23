@@ -3,9 +3,8 @@
  * (src/lib/org.functions.ts) and the local bootstrap script
  * (scripts/bootstrap-org.ts), so every organisation starts the same way.
  */
-import { ilike } from "drizzle-orm";
 
-import { db, organizations } from "@ats/db/server";
+import { db, organizations, sameEmail } from "@ats/db/server";
 
 /** The tenant's own careers address slug: yavar.ai -> yavar@careers.atsiq.yavar.ai, unique. */
 export async function uniqueInboxSlug(companyDomain: string, name: string): Promise<string> {
@@ -23,7 +22,7 @@ export async function uniqueInboxSlug(companyDomain: string, name: string): Prom
     const [taken] = await db
       .select({ id: organizations.id })
       .from(organizations)
-      .where(ilike(organizations.inboxSlug, inboxSlug))
+      .where(sameEmail(organizations.inboxSlug, inboxSlug))
       .limit(1);
     if (!taken) break;
     inboxSlug = `${inboxSlug.replace(/-\d+$/, "")}-${attempt}`;

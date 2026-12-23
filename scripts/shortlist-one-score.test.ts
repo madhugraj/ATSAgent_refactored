@@ -26,7 +26,7 @@ import { and, eq } from "drizzle-orm";
 const { db } = await import("@ats/db/server");
 const S = await import("../apps/web/drizzle/schema");
 const { loadShortlist, matchFunnels, shortlistCsv, recordShortlistDecision } =
-  await import("../apps/web/src/lib/shortlist.functions");
+  await import("../apps/web/src/lib/shortlist.server");
 const { parseScoreFloor, holdReasonRefusal } = await import("../apps/web/src/lib/shortlist");
 
 const stamp = Date.now();

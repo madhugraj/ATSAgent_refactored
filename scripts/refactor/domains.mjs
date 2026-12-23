@@ -191,9 +191,11 @@ export const RULES = [
   ["workspace", /^src\/(lib|server)\/soc2-status/],
   [
     "matching",
-    /^src\/lib\/(match-persist|score-reuse|scoring-(rules|lease))|^src\/server\/effective-score/,
+    /^src\/lib\/(match-persist|score-reuse|shortlist\.server|scoring-(rules|lease))|^src\/server\/effective-score/,
   ],
   ["requisitions", /^src\/lib\/requisition-correction|^src\/server\/pay-visibility/],
+  ["std", /^src\/lib\/search-text/],
+  ["db", /^src\/server\/same-email/],
   ["candidates", /^src\/server\/thesaurus\/pool-search/],
   // Browser-only helpers for routes stay in the app (like ruling 32).
   ["web/client", /^src\/lib\/requisition-list/],
