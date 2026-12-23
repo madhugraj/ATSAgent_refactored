@@ -3671,7 +3671,7 @@
   "nodeImports": false
  },
  "src/lib/intake.server.ts": {
-  "lines": 674,
+  "lines": 685,
   "deps": [
    "src/lib/ai-timeouts.ts",
    "src/lib/job-channels.ts",
@@ -4328,9 +4328,8 @@
   "nodeImports": false
  },
  "src/lib/matching.functions.ts": {
-  "lines": 1090,
+  "lines": 1078,
   "deps": [
-   "src/lib/ai-timeouts.ts",
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/auth.middleware.ts",
@@ -4347,6 +4346,7 @@
    "src/server/org-ontology.server.ts",
    "src/lib/org-ontology.ts",
    "src/lib/score-reuse.server.ts",
+   "src/lib/intake.server.ts",
    "src/lib/stage-events.server.ts",
    "src/server/audit.ts"
   ],
@@ -4359,7 +4359,7 @@
   "nodeImports": false
  },
  "src/lib/matching.server.ts": {
-  "lines": 655,
+  "lines": 800,
   "deps": [
    "src/server/agents/injection.ts",
    "src/lib/ai-gateway.server.ts",
@@ -5840,13 +5840,13 @@
   "nodeImports": false
  },
  "src/lib/score-reuse.server.ts": {
-  "lines": 150,
+  "lines": 183,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
+   "src/lib/matching.server.ts",
    "src/lib/ai-gateway.server.ts",
-   "src/lib/org-context.server.ts",
-   "src/lib/matching.server.ts"
+   "src/lib/org-context.server.ts"
   ],
   "ext": [
    "node:crypto",
@@ -5885,7 +5885,7 @@
   "nodeImports": false
  },
  "src/lib/scoring-rules.ts": {
-  "lines": 96,
+  "lines": 181,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -6259,7 +6259,7 @@
   "nodeImports": false
  },
  "src/lib/user-manual.ts": {
-  "lines": 793,
+  "lines": 794,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -8702,7 +8702,7 @@
   "nodeImports": false
  },
  "src/server/agents/injection.ts": {
-  "lines": 34,
+  "lines": 46,
   "deps": [],
   "ext": [],
   "serverFn": false,
