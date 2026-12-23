@@ -569,7 +569,7 @@
   "nodeImports": false
  },
  "src/components/MatchFunnel.tsx": {
-  "lines": 97,
+  "lines": 98,
   "deps": [
    "src/components/ui/badge.tsx",
    "src/lib/shortlist.functions.ts"
@@ -5480,7 +5480,7 @@
   "nodeImports": false
  },
  "src/lib/pool-table.ts": {
-  "lines": 372,
+  "lines": 387,
   "deps": [
    "src/lib/data.ts",
    "src/lib/dedupe.ts",
@@ -5494,7 +5494,7 @@
   "nodeImports": false
  },
  "src/lib/pool.functions.ts": {
-  "lines": 248,
+  "lines": 253,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -6053,7 +6053,7 @@
   "nodeImports": false
  },
  "src/lib/shortlist.functions.ts": {
-  "lines": 626,
+  "lines": 712,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -6062,6 +6062,7 @@
    "src/lib/shortlist-eval.ts",
    "src/lib/shortlist.ts",
    "src/server/candidates/profile-match.server.ts",
+   "src/server/effective-score.server.ts",
    "src/server/guards.ts",
    "src/server/audit.ts",
    "src/server/training/capture.server.ts"
@@ -6075,7 +6076,7 @@
   "nodeImports": false
  },
  "src/lib/shortlist.ts": {
-  "lines": 114,
+  "lines": 140,
   "deps": [
    "src/lib/data.ts"
   ],
@@ -7115,7 +7116,7 @@
   "nodeImports": false
  },
  "src/routes/candidates.$id.tsx": {
-  "lines": 831,
+  "lines": 863,
   "deps": [
    "src/components/CvPreview.tsx",
    "src/components/candidate-profile.tsx",
@@ -7130,6 +7131,7 @@
    "src/lib/verification.functions.ts",
    "src/lib/assessment.functions.ts",
    "src/lib/resume.functions.ts",
+   "src/lib/shortlist.functions.ts",
    "src/lib/resume-download.ts",
    "src/lib/external-links.ts",
    "src/lib/lifecycle.ts",
@@ -7177,7 +7179,7 @@
   "nodeImports": false
  },
  "src/routes/candidates.index.tsx": {
-  "lines": 1599,
+  "lines": 1611,
   "deps": [
    "src/lib/candidates/email.ts",
    "src/components/CvPreview.tsx",
@@ -8283,12 +8285,13 @@
   "nodeImports": false
  },
  "src/routes/shortlists.$requisitionId.tsx": {
-  "lines": 440,
+  "lines": 580,
   "deps": [
    "src/components/ats.tsx",
    "src/components/CvPreview.tsx",
    "src/components/ui/badge.tsx",
    "src/components/ui/button.tsx",
+   "src/components/ui/input.tsx",
    "src/components/ui/textarea.tsx",
    "src/lib/shortlist.functions.ts",
    "src/lib/route-guard.ts",
@@ -8499,7 +8502,7 @@
   "nodeImports": true
  },
  "src/server/agents/definitions.ts": {
-  "lines": 2052,
+  "lines": 2055,
   "deps": [
    "src/server/voice/call-prompt.ts",
    "src/server/voice/negotiation-call-tools.ts",
@@ -9222,7 +9225,7 @@
   "nodeImports": false
  },
  "src/server/agents/tools-phase2.ts": {
-  "lines": 779,
+  "lines": 780,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -10081,6 +10084,18 @@
   ],
   "serverFn": false,
   "nodeImports": true
+ },
+ "src/server/effective-score.server.ts": {
+  "lines": 67,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/server/db.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
  },
  "src/server/email-brand.server.ts": {
   "lines": 67,
@@ -11430,7 +11445,7 @@
   "nodeImports": false
  },
  "drizzle/schema.ts": {
-  "lines": 6253,
+  "lines": 6254,
   "deps": [
    "src/server/crypto.ts",
    "src/lib/interview-plan.ts",

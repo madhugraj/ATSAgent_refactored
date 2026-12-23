@@ -632,6 +632,7 @@ src/server/desk/org-desk.server.ts,desk,server,planned,apps/web/src/server/desk/
 src/server/distribution/content.ts,distribution,server,moved,packages/distribution/src/server/distribution/content.ts
 src/server/distribution/distribution.server.ts,distribution,server,moved,packages/distribution/src/server/distribution/distribution.server.ts
 src/server/distribution/google-indexing.server.ts,distribution,server,moved,packages/distribution/src/server/distribution/google-indexing.server.ts
+src/server/effective-score.server.ts,matching,server,planned,apps/web/src/server/effective-score.server.ts
 src/server/email-brand.server.ts,comms,server,moved,packages/comms/src/server/email-brand.server.ts
 src/server/env.ts,config,server,moved,packages/config/src/server/env.ts
 src/server/erase.server.ts,candidates,server,planned,apps/web/src/server/erase.server.ts
