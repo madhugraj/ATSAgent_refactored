@@ -1941,7 +1941,7 @@
   "nodeImports": false
  },
  "src/hooks/useRoles.ts": {
-  "lines": 35,
+  "lines": 40,
   "deps": [
    "src/hooks/useOrg.ts",
    "src/lib/org.functions.ts"
@@ -2412,6 +2412,13 @@
   "serverFn": true,
   "nodeImports": false
  },
+ "src/lib/candidates/email.ts": {
+  "lines": 14,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/candidates/identity-normalise.ts": {
   "lines": 282,
   "deps": [],
@@ -2439,10 +2446,11 @@
   "nodeImports": false
  },
  "src/lib/candidates.functions.ts": {
-  "lines": 228,
+  "lines": 229,
   "deps": [
    "src/lib/job-channels.ts",
    "src/lib/candidates/identity-normalise.ts",
+   "src/lib/candidates/email.ts",
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/auth.middleware.ts",
@@ -3985,7 +3993,7 @@
   "nodeImports": false
  },
  "src/lib/jd-import.server.ts": {
-  "lines": 934,
+  "lines": 937,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -7147,8 +7155,9 @@
   "nodeImports": false
  },
  "src/routes/candidates.index.tsx": {
-  "lines": 1580,
+  "lines": 1586,
   "deps": [
+   "src/lib/candidates/email.ts",
    "src/components/CvPreview.tsx",
    "src/lib/data.ts",
    "src/lib/pool-table.ts",
@@ -7635,7 +7644,7 @@
   "nodeImports": false
  },
  "src/routes/jd-import.tsx": {
-  "lines": 308,
+  "lines": 350,
   "deps": [
    "src/components/ats.tsx",
    "src/components/ui/badge.tsx",
@@ -8079,7 +8088,7 @@
   "nodeImports": false
  },
  "src/routes/requisitions.$id.tsx": {
-  "lines": 2031,
+  "lines": 2035,
   "deps": [
    "src/lib/jd-quality.ts",
    "src/lib/route-guard.ts",

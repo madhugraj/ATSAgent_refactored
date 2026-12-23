@@ -156,6 +156,7 @@ src/lib/candidates.archive.functions.ts,web/server-fn,web,planned,apps/web/src/l
 src/lib/candidates.functions.ts,web/server-fn,web,planned,apps/web/src/lib/candidates.functions.ts
 src/lib/candidates.identity.functions.ts,web/server-fn,web,planned,apps/web/src/lib/candidates.identity.functions.ts
 src/lib/candidates.profile.functions.ts,web/server-fn,web,planned,apps/web/src/lib/candidates.profile.functions.ts
+src/lib/candidates/email.ts,candidates,shared,planned,apps/web/src/lib/candidates/email.ts
 src/lib/candidates/identity-normalise.ts,candidates,shared,planned,apps/web/src/lib/candidates/identity-normalise.ts
 src/lib/capabilities.server.ts,kernel,server,planned,apps/web/src/lib/capabilities.server.ts
 src/lib/capabilities.ts,kernel,shared,moved,packages/kernel/src/shared/capabilities.ts
