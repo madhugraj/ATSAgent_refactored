@@ -20,3 +20,4 @@ export * from "./meeting-ref";
 export * from "./vtt";
 export * from "./search-text";
 export * from "./year-band";
+export * from "./placeholder-email";

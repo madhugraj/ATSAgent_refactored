@@ -9,13 +9,9 @@
  * Deterministic and explainable by house rule: no AI decides identity.
  */
 
-export const PLACEHOLDER_DOMAIN = "@no-email.atsiq.local";
-const LEGACY_PLACEHOLDER_DOMAIN = "@import.local";
-
-export const isPlaceholderEmail = (v: string | null | undefined) => {
-  const raw = (v ?? "").trim().toLowerCase();
-  return raw.endsWith(PLACEHOLDER_DOMAIN) || raw.endsWith(LEGACY_PLACEHOLDER_DOMAIN);
-};
+// SHIM: remove in Phase 8 — moved verbatim to @ats/std/shared (map §11 ruling 16): comms needs it.
+import { isPlaceholderEmail } from "@ats/std/shared";
+export { PLACEHOLDER_DOMAIN, isPlaceholderEmail } from "@ats/std/shared";
 
 /**
  * Email → comparable key. Lowercase, `+tag` stripped, dots folded for
