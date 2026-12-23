@@ -306,7 +306,7 @@ export function Copilot() {
           </div>
         ) : null}
 
-        {messages.map((m) =>
+        {messages.map((m, idx) =>
           m.role === "user" ? (
             <div
               key={m.id}
@@ -319,6 +319,23 @@ export function Copilot() {
               <div className="leading-relaxed text-foreground" onClick={followAppLink}>
                 <AgentMarkdown text={m.content} internalLinksOnly />
               </div>
+              {m.followUp?.options.length && idx === messages.length - 1 ? (
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Replies">
+                  {m.followUp.options.map((o) => (
+                    <Button
+                      key={o}
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-auto whitespace-normal px-2.5 py-1 text-left text-xs"
+                      disabled={send.isPending}
+                      onClick={() => submit(o)}
+                    >
+                      {o}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
               {m.handoff ? (
                 <div className="rounded-xl border border-primary/30 bg-primary/5 p-2.5">
                   <p className="text-xs font-medium text-foreground">{m.handoff.summary}</p>

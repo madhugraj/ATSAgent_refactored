@@ -212,7 +212,10 @@ const SYNC_60C03B7 = {
   agents: ["org_agent_grants", "org_workflow_profiles"],
   analytics: ["org_insight_builds"],
 };
+/** New in live #290 (migration 0144): written by the pool-search readers. PROPOSED for the reviewer. */
+const SYNC_290 = { candidates: ["search_readings"] };
 for (const [owner, list] of Object.entries(SYNC_60C03B7)) (OWNERS[owner] ??= []).push(...list);
+for (const [owner, list] of Object.entries(SYNC_290)) (OWNERS[owner] ??= []).push(...list);
 
 /**
  * Empty by design: every proposal from the phase-1 review has been approved

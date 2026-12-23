@@ -1306,6 +1306,30 @@ export const matchScoreCache = pgTable(
   (t) => [uniqueIndex("match_score_cache_app_hash_key").on(t.orgId, t.applicationId, t.inputHash)],
 );
 
+/**
+ * How a search was understood (migration 0144), kept so the same words are
+ * always read the same way: the Talent pool box's free-text query
+ * (kind "pool_query", src/server/thesaurus/query-understanding.server.ts) and a
+ * role's must-haves turned into CV terms for Quick fit (kind "role_terms",
+ * src/server/candidates/quick-fit.server.ts), and the country a free-text
+ * place is in (kind "place_country", src/server/candidates/place-country.server.ts).
+ * `key` is a hash of the input.
+ */
+export const searchReadings = pgTable(
+  "search_readings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"pool_query" | "role_terms" | "place_country">().notNull(),
+    key: text("key").notNull(),
+    reading: jsonb("reading").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("search_readings_key").on(t.orgId, t.kind, t.key)],
+);
+
 export const socialProfiles = pgTable(
   "social_profiles",
   {
@@ -2222,6 +2246,12 @@ export const copilotMessages = pgTable("copilot_messages", {
    * plain answers.
    */
   handoff: jsonb("handoff").$type<{ goal: string; summary: string }>(),
+  /**
+   * The answer is a follow-up question about a search (migration 0144), not a
+   * result, with the replies offered as buttons. The server counts these to
+   * cap Aditi at two in a row (src/server/copilot/follow-up.ts).
+   */
+  followUp: jsonb("follow_up").$type<{ options: string[] }>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

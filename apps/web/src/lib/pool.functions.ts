@@ -16,6 +16,8 @@ import type { Application, CandidateVerification, MatchScore } from "./data";
 import { findDuplicateGroups, freshness } from "./dedupe";
 import { loadPoolCandidates } from "./pool-list.server";
 import type { PoolSearch, SearchNotice } from "../server/thesaurus/pool-search.server";
+import type { Understood } from "../server/thesaurus/query-understanding.server";
+import type { QuickFit } from "../server/candidates/quick-fit.server";
 import {
   buildPoolRows,
   filterPoolRows,
@@ -58,7 +60,13 @@ export type PoolPage = {
    * relevance, and `notices` names any part of the search that could not run
    * (so fewer results are never silent).
    */
-  search: { ranked: true; notices: SearchNotice[]; phrases: number } | null;
+  search: {
+    ranked: true;
+    notices: SearchNotice[];
+    phrases: number;
+    /** How a free-text search was read, shown as "Understood as …". */
+    understood?: Understood | null;
+  } | null;
 };
 
 /** Every match as [candidateId, primaryApplicationId, createdAt] — bulk select across pages. */
@@ -142,7 +150,12 @@ export const poolPage = createServerFn({ method: "POST" })
       rows: matched.slice(data.offset, data.offset + data.limit).map(listRow),
       options: data.offset === 0 ? poolColumnOptions(rows) : null,
       search: search
-        ? { ranked: true, notices: search.notices, phrases: search.phrases }
+        ? {
+            ranked: true,
+            notices: search.notices,
+            phrases: search.phrases,
+            understood: search.understood ?? null,
+          }
         : data.filters.q.trim()
           ? { ranked: true, notices: [], phrases: 0 }
           : null,
@@ -157,6 +170,20 @@ export const poolMatches = createServerFn({ method: "POST" })
     const rows = await poolRows(context.orgId);
     const { matched } = await searchPool(context.orgId, context.userId, rows, data.filters);
     return matched.map((r) => [r.candidate.id, r.primary?.id ?? null, r.candidate.created_at]);
+  });
+
+/**
+ * Quick fit of the pool against one role (src/server/candidates/quick-fit.server.ts):
+ * the whole CV through the glossary, the role's weights, and each candidate's
+ * country, before the AI review has run. Also gives the country split the pool
+ * panel opens on for a ranked role.
+ */
+export const quickFitForRole = createServerFn({ method: "POST" })
+  .middleware([requireOrg, requireCapability("matching.pool")])
+  .validator((data: unknown) => z.object({ requisitionId: z.string().uuid() }).parse(data))
+  .handler(async ({ data, context }): Promise<QuickFit> => {
+    const { quickFit } = await import("../server/candidates/quick-fit.server");
+    return quickFit(context.orgId, data.requisitionId);
   });
 
 export type HomePoolSummary = {

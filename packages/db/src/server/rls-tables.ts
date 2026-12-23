@@ -123,6 +123,7 @@ export const RLS_TABLES: ReadonlySet<string> = new Set([
   "screening_kits",
   "screening_prep_jobs",
   "screening_runs",
+  "search_readings",
   "sector_taxonomy_terms",
   "skill_edges",
   "skill_evidence",

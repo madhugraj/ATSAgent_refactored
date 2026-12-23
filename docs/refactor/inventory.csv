@@ -623,14 +623,18 @@ src/server/candidates/cv-language.server.ts,candidates,server,planned,apps/web/s
 src/server/candidates/cv-language.ts,candidates,server,planned,apps/web/src/server/candidates/cv-language.ts
 src/server/candidates/identity.server.ts,candidates,server,planned,apps/web/src/server/candidates/identity.server.ts
 src/server/candidates/language-levels.server.ts,candidates,server,planned,apps/web/src/server/candidates/language-levels.server.ts
+src/server/candidates/place-country.server.ts,candidates,server,planned,apps/web/src/server/candidates/place-country.server.ts
 src/server/candidates/pool-skill-search.server.ts,candidates,server,planned,apps/web/src/server/candidates/pool-skill-search.server.ts
 src/server/candidates/profile-match.server.ts,matching,server,planned,apps/web/src/server/candidates/profile-match.server.ts
+src/server/candidates/quick-fit.server.ts,candidates,server,planned,apps/web/src/server/candidates/quick-fit.server.ts
+src/server/candidates/spoken-language.server.ts,candidates,server,planned,apps/web/src/server/candidates/spoken-language.server.ts
 src/server/candidates/versions.server.ts,candidates,server,planned,apps/web/src/server/candidates/versions.server.ts
 src/server/claims.ts,auth,server,moved,packages/auth/src/server/claims.ts
 src/server/client-ip.ts,security,server,moved,packages/security/src/server/client-ip.ts
 src/server/compress.ts,platform-http,server,planned,apps/web/src/server/compress.ts
 src/server/copilot/copilot.server.ts,desk,server,planned,apps/web/src/server/copilot/copilot.server.ts
 src/server/copilot/data.server.ts,desk,server,planned,apps/web/src/server/copilot/data.server.ts
+src/server/copilot/follow-up.ts,desk,server,planned,apps/web/src/server/copilot/follow-up.ts
 src/server/cron-auth.ts,platform-http,server,moved,packages/platform-http/src/server/cron-auth.ts
 src/server/crypto.ts,security,server,moved,packages/security/src/server/crypto.ts
 src/server/db.ts,db,server,moved,packages/db/src/server/db.ts
@@ -687,6 +691,7 @@ src/server/storage.ts,storage,server,moved,packages/storage/src/server/storage.t
 src/server/thesaurus/meaning.server.ts,knowledge,server,moved,packages/knowledge/src/server/meaning.server.ts
 src/server/thesaurus/packs.server.ts,knowledge,server,moved,packages/knowledge/src/server/packs.server.ts
 src/server/thesaurus/pool-search.server.ts,candidates,server,planned,apps/web/src/server/thesaurus/pool-search.server.ts
+src/server/thesaurus/query-understanding.server.ts,candidates,server,planned,apps/web/src/server/thesaurus/query-understanding.server.ts
 src/server/thesaurus/recall.server.ts,matching,server,planned,apps/web/src/server/thesaurus/recall.server.ts
 src/server/thesaurus/semantic-search.server.ts,knowledge,server,moved,packages/knowledge/src/server/semantic-search.server.ts
 src/server/thesaurus/thesaurus.server.ts,knowledge,server,moved,packages/knowledge/src/server/thesaurus.server.ts

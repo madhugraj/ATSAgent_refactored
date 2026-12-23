@@ -307,7 +307,7 @@
   "nodeImports": false
  },
  "src/components/Copilot.tsx": {
-  "lines": 389,
+  "lines": 406,
   "deps": [
    "src/lib/copilot.functions.ts",
    "src/lib/user-manual.ts",
@@ -2755,7 +2755,7 @@
   "nodeImports": false
  },
  "src/lib/copilot.functions.ts": {
-  "lines": 306,
+  "lines": 326,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -2764,6 +2764,7 @@
    "src/components/nav-config.ts",
    "src/server/copilot/data.server.ts",
    "src/server/copilot/copilot.server.ts",
+   "src/server/copilot/follow-up.ts",
    "src/server/agents/index.ts",
    "src/server/agents/policy.ts",
    "src/server/agents/runtime.server.ts",
@@ -5555,7 +5556,7 @@
   "nodeImports": false
  },
  "src/lib/pool-table.ts": {
-  "lines": 416,
+  "lines": 419,
   "deps": [
    "src/lib/data.ts",
    "src/lib/dedupe.ts",
@@ -5569,7 +5570,7 @@
   "nodeImports": false
  },
  "src/lib/pool.functions.ts": {
-  "lines": 263,
+  "lines": 290,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -5579,6 +5580,8 @@
    "src/lib/dedupe.ts",
    "src/lib/pool-list.server.ts",
    "src/server/thesaurus/pool-search.server.ts",
+   "src/server/thesaurus/query-understanding.server.ts",
+   "src/server/candidates/quick-fit.server.ts",
    "src/lib/pool-table.ts",
    "src/lib/search-query.ts"
   ],
@@ -6350,7 +6353,7 @@
   "nodeImports": false
  },
  "src/lib/thesaurus-packs.ts": {
-  "lines": 361,
+  "lines": 375,
   "deps": [
    "drizzle/schema.ts"
   ],
@@ -7312,7 +7315,7 @@
   "nodeImports": false
  },
  "src/routes/candidates.index.tsx": {
-  "lines": 1629,
+  "lines": 1678,
   "deps": [
    "src/lib/candidates/identity-normalise.ts",
    "src/lib/candidates/email.ts",
@@ -7861,7 +7864,7 @@
   "nodeImports": false
  },
  "src/routes/matching.tsx": {
-  "lines": 1845,
+  "lines": 1941,
   "deps": [
    "src/lib/year-band.ts",
    "src/lib/route-guard.ts",
@@ -7875,6 +7878,7 @@
    "src/lib/lifecycle.functions.ts",
    "src/lib/integrations.functions.ts",
    "src/lib/shortlist.ts",
+   "src/lib/pool.functions.ts",
    "src/lib/shortlist.functions.ts",
    "src/components/ui/dropdown-menu.tsx",
    "src/components/WeightGrid.tsx",
@@ -9670,7 +9674,7 @@
   "nodeImports": false
  },
  "src/server/ai-usage.ts": {
-  "lines": 210,
+  "lines": 213,
   "deps": [
    "src/server/agents/context.ts",
    "src/server/db.ts",
@@ -9897,7 +9901,7 @@
   "nodeImports": false
  },
  "src/server/candidates/cv-facts.server.ts": {
-  "lines": 427,
+  "lines": 429,
   "deps": [
    "src/server/db.ts",
    "src/server/thesaurus/thesaurus.server.ts",
@@ -9948,7 +9952,7 @@
   "nodeImports": false
  },
  "src/server/candidates/language-levels.server.ts": {
-  "lines": 255,
+  "lines": 272,
   "deps": [
    "src/lib/jd-requirements.ts",
    "src/server/db.ts",
@@ -9964,14 +9968,33 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/server/candidates/place-country.server.ts": {
+  "lines": 113,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/term-norm.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/lib/ai-gateway.server.ts"
+  ],
+  "ext": [
+   "node:crypto",
+   "drizzle-orm",
+   "zod"
+  ],
+  "serverFn": false,
+  "nodeImports": true
+ },
  "src/server/candidates/pool-skill-search.server.ts": {
-  "lines": 201,
+  "lines": 212,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/server/candidates/cv-language.ts",
    "src/server/thesaurus/thesaurus.server.ts",
-   "src/server/agents/talent-search.server.ts"
+   "src/server/agents/talent-search.server.ts",
+   "src/server/candidates/spoken-language.server.ts",
+   "src/server/candidates/cv-language.server.ts"
   ],
   "ext": [
    "drizzle-orm"
@@ -10006,6 +10029,42 @@
   ],
   "serverFn": false,
   "nodeImports": true
+ },
+ "src/server/candidates/quick-fit.server.ts": {
+  "lines": 304,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/year-band.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/lib/ai-gateway.server.ts",
+   "src/server/thesaurus/thesaurus.server.ts",
+   "src/server/agents/talent-search.server.ts",
+   "src/server/candidates/spoken-language.server.ts",
+   "src/server/candidates/cv-language.server.ts",
+   "src/server/candidates/place-country.server.ts"
+  ],
+  "ext": [
+   "node:crypto",
+   "drizzle-orm",
+   "zod"
+  ],
+  "serverFn": false,
+  "nodeImports": true
+ },
+ "src/server/candidates/spoken-language.server.ts": {
+  "lines": 54,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/server/thesaurus/thesaurus.server.ts",
+   "src/server/candidates/cv-language.ts",
+   "src/server/candidates/language-levels.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
  },
  "src/server/candidates/versions.server.ts": {
   "lines": 712,
@@ -10047,7 +10106,7 @@
   "nodeImports": false
  },
  "src/server/copilot/copilot.server.ts": {
-  "lines": 427,
+  "lines": 499,
   "deps": [
    "src/lib/copilot-scope.ts",
    "src/lib/ai-gateway.server.ts",
@@ -10056,6 +10115,8 @@
    "src/server/agents/tools-ontology.ts",
    "src/server/candidates/cv-language.server.ts",
    "src/server/candidates/candidate-profiles.server.ts",
+   "src/server/thesaurus/pool-search.server.ts",
+   "src/server/copilot/follow-up.ts",
    "src/server/copilot/data.server.ts"
   ],
   "ext": [
@@ -10081,6 +10142,15 @@
   ],
   "ext": [
    "drizzle-orm",
+   "zod"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/copilot/follow-up.ts": {
+  "lines": 83,
+  "deps": [],
+  "ext": [
    "zod"
   ],
   "serverFn": false,
@@ -10711,7 +10781,7 @@
   "nodeImports": true
  },
  "src/server/rls-tables.ts": {
-  "lines": 149,
+  "lines": 150,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -10836,20 +10906,44 @@
   "nodeImports": false
  },
  "src/server/thesaurus/pool-search.server.ts": {
-  "lines": 178,
+  "lines": 357,
   "deps": [
    "drizzle/schema.ts",
    "src/lib/search-query.ts",
    "src/server/db.ts",
    "src/server/log.ts",
+   "src/server/thesaurus/query-understanding.server.ts",
    "src/server/thesaurus/semantic-search.server.ts",
-   "src/server/thesaurus/thesaurus.server.ts"
+   "src/server/thesaurus/thesaurus.server.ts",
+   "src/server/candidates/spoken-language.server.ts",
+   "src/server/candidates/cv-language.server.ts",
+   "src/lib/term-norm.ts"
   ],
   "ext": [
    "drizzle-orm"
   ],
   "serverFn": false,
   "nodeImports": false
+ },
+ "src/server/thesaurus/query-understanding.server.ts": {
+  "lines": 208,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/term-norm.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/lib/ai-gateway.server.ts",
+   "src/server/thesaurus/thesaurus.server.ts",
+   "src/server/candidates/spoken-language.server.ts",
+   "src/server/candidates/cv-language.server.ts"
+  ],
+  "ext": [
+   "node:crypto",
+   "drizzle-orm",
+   "zod"
+  ],
+  "serverFn": false,
+  "nodeImports": true
  },
  "src/server/thesaurus/recall.server.ts": {
   "lines": 231,
@@ -10882,7 +10976,7 @@
   "nodeImports": false
  },
  "src/server/thesaurus/thesaurus.server.ts": {
-  "lines": 1846,
+  "lines": 1850,
   "deps": [
    "drizzle/schema.ts",
    "src/lib/term-norm.ts",
@@ -11632,7 +11726,7 @@
   "nodeImports": false
  },
  "drizzle/schema.ts": {
-  "lines": 6256,
+  "lines": 6286,
   "deps": [
    "src/server/crypto.ts",
    "src/lib/interview-plan.ts",

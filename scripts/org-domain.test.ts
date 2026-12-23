@@ -514,7 +514,7 @@ describe("uniqueInboxSlug (org-setup.server)", () => {
 
 describe("inviteMemberCore refusals (org.functions)", () => {
   test("an unapproved organisation refuses the invite", async () => {
-    expect(
+    await expect(
       inviteMemberCore(orgInactive, ownerId, {
         email: `new@${dom}`,
         role: "recruiter",
@@ -525,7 +525,7 @@ describe("inviteMemberCore refusals (org.functions)", () => {
   });
 
   test("a personal mailbox domain is refused", async () => {
-    expect(
+    await expect(
       inviteMemberCore(orgA, ownerId, {
         email: "someone@gmail.com",
         role: "recruiter",

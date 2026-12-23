@@ -9,7 +9,7 @@
 > A domain diagram shows that domain's tables in full; references into other domains
 > point at a stub entity that is drawn complete in its own domain.
 
-162 tables across 9 domains.
+163 tables across 9 domains.
 
 ## Identity & access
 
@@ -1028,6 +1028,7 @@ erDiagram
     text role
     text content
     jsonb handoff "nullable"
+    jsonb follow_up "nullable"
     timestamptz created_at
   }
   skill_nodes {
@@ -1545,6 +1546,7 @@ erDiagram
 | `screening_runs` | `kit_id` | `screening_kits` | cascade |
 | `screening_runs` | `org_id` | `organizations` | cascade |
 | `screening_runs` | `requisition_id` | `requisitions` | no action |
+| `search_readings` | `org_id` | `organizations` | cascade |
 | `sector_taxonomy_terms` | `org_id` | `organizations` | cascade |
 | `service_tokens` | `rotated_by` | `users` | no action |
 | `sessions` | `user_id` | `users` | cascade |
@@ -1666,7 +1668,7 @@ erDiagram
 | `compensation_requests` | — | 12 | (token) |
 | `concept_vectors` | — | 5 | — |
 | `content_templates` | Requisitions & job content | 16 | — |
-| `copilot_messages` | Intelligence | 7 | — |
+| `copilot_messages` | Intelligence | 8 | — |
 | `demand_outlooks` | — | 4 | — |
 | `departments` | Organisations & masters | 8 | (orgId+name) |
 | `document_upload_links` | — | 12 | (token_hash) |
@@ -1743,6 +1745,7 @@ erDiagram
 | `screening_kits` | Screening & interviews | 11 | — |
 | `screening_prep_jobs` | Screening & interviews | 10 | (application_id) |
 | `screening_runs` | Screening & interviews | 23 | — |
+| `search_readings` | — | 6 | — |
 | `sector_taxonomy_terms` | — | 6 | (orgId+term) |
 | `service_request_minutes` | — | 7 | — |
 | `service_tokens` | — | 7 | — |

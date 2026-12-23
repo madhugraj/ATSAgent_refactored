@@ -62,6 +62,13 @@ We credit reporters in release notes on request.
   offered to the model, so a prompt cannot widen access. Candidate names from pool lookups are
   fenced as untrusted. A proposed agent hand-off is stored server-side and started only by the
   person's click (claimed once); the client never supplies the goal.
+  Follow-up questions (`ask_follow_up`, `src/server/copilot/follow-up.ts`) are bounded on the
+  server, not by the prompt: only for people with pool access, one per turn (asking ends the turn
+  and no other tool call of that step runs), at most two in a row counted from stored messages
+  (never from the client) — after that the tool is not offered — plain one-line text with no
+  links, markup, code or addresses, and the person's reply is read as search criteria only; the
+  tools offered stay filtered by scope whatever the conversation says. A free-text pool search is
+  read by AI only inside `untrusted(...)` with `INJECTION_RULES` and a zod schema.
 - Microsoft 365 careers mailbox: the normal connect is a sign-in as the mailbox with ATSIQ's
   Microsoft app and delegated `Mail.Read` (it can read only the account that signed in). It is
   started by the HR head only, the signed connect state names the mailbox purpose, the account must

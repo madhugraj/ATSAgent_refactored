@@ -342,7 +342,7 @@ describe("linkedin.server signState/verifyState (the LinkedIn clone)", () => {
 
 describe("linkedinOrgToken — the org-scoped credential read", () => {
   test("no row → refuses with the connect-first message", async () => {
-    expect(linkedin.linkedinOrgToken(orgC)).rejects.toThrow(
+    await expect(linkedin.linkedinOrgToken(orgC)).rejects.toThrow(
       "This organisation has not connected LinkedIn yet.",
     );
   });
@@ -366,7 +366,9 @@ describe("linkedinOrgToken — the org-scoped credential read", () => {
       .update(orgLinkedinConnections)
       .set({ expiresAt: new Date(Date.now() + 60_000), refreshToken: null })
       .where(eq(orgLinkedinConnections.orgId, orgA));
-    expect(linkedin.linkedinOrgToken(orgA)).rejects.toBeInstanceOf(linkedin.LinkedinAuthError);
+    await expect(linkedin.linkedinOrgToken(orgA)).rejects.toBeInstanceOf(
+      linkedin.LinkedinAuthError,
+    );
   });
 
   test("near expiry with a refresh token refreshes and re-encrypts the row", async () => {
@@ -421,7 +423,7 @@ describe("LinkedIn provider failure mapping (fetch stubbed)", () => {
   test("fetchMember: 401 → LinkedinAuthError", async () => {
     const stub = stubFetch(() => new Response("expired", { status: 401 }));
     try {
-      expect(linkedin.fetchMember("tok")).rejects.toBeInstanceOf(linkedin.LinkedinAuthError);
+      await expect(linkedin.fetchMember("tok")).rejects.toBeInstanceOf(linkedin.LinkedinAuthError);
     } finally {
       stub.restore();
     }
@@ -443,13 +445,13 @@ describe("LinkedIn provider failure mapping (fetch stubbed)", () => {
     });
     try {
       expect(await linkedin.postAsMember("ok", "sub-1", "hello")).toBe("share-1");
-      expect(linkedin.postAsMember("expired", "sub-1", "hello")).rejects.toBeInstanceOf(
+      await expect(linkedin.postAsMember("expired", "sub-1", "hello")).rejects.toBeInstanceOf(
         linkedin.LinkedinAuthError,
       );
-      expect(linkedin.postAsMember("forbidden", "sub-1", "hello")).rejects.toThrow(
+      await expect(linkedin.postAsMember("forbidden", "sub-1", "hello")).rejects.toThrow(
         /LinkedIn declined publishing/,
       );
-      expect(linkedin.postAsMember("rate", "sub-1", "hello")).rejects.toThrow(/rate limit/i);
+      await expect(linkedin.postAsMember("rate", "sub-1", "hello")).rejects.toThrow(/rate limit/i);
     } finally {
       stub.restore();
     }
@@ -533,14 +535,14 @@ describe("meetings.server createMeeting dispatch (fetch stubbed)", () => {
       return json({ join_url: "", id: "9" });
     });
     try {
-      expect(
+      await expect(
         meetingsServer.createMeeting(
           "zoom",
           { account_id: "a", client_id: "c", client_secret: "s" },
           req,
         ),
       ).rejects.toThrow("zoom did not return a join link.");
-      expect(meetingsServer.createMeeting("zoom", {}, req)).rejects.toThrow(
+      await expect(meetingsServer.createMeeting("zoom", {}, req)).rejects.toThrow(
         /Zoom is not fully configured.*Account ID.*Client secret value/s,
       );
     } finally {
@@ -612,7 +614,7 @@ describe("meetings.server createMeeting dispatch (fetch stubbed)", () => {
       return new Response("forbidden", { status: 403 });
     });
     try {
-      expect(
+      await expect(
         meetingsServer.createMeeting(
           "teams",
           {
@@ -642,13 +644,13 @@ describe("meetings.functions createMeetingLinkCore — org scoping of the provid
   test("a provider row belonging to another org must not be usable", async () => {
     // org A has no teams row; org B does. The eq(orgId) + eq(provider) lookup
     // must refuse instead of picking org B's row.
-    expect(
+    await expect(
       meetingsFunctions.createMeetingLinkCore(orgA, { ...data, provider: "teams" }),
     ).rejects.toThrow("That meeting provider is not set up yet.");
   });
 
   test("a disabled row refuses with the label and the Integrations hint", async () => {
-    expect(meetingsFunctions.createMeetingLinkCore(orgA, data)).rejects.toThrow(
+    await expect(meetingsFunctions.createMeetingLinkCore(orgA, data)).rejects.toThrow(
       /Zoom is not connected — add the credentials on the Integrations page first\./,
     );
   });

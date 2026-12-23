@@ -787,7 +787,7 @@ export async function resolveRequirements(
 export async function resolveTyped(
   orgId: string,
   text: string,
-): Promise<(Resolved & { label: string }) | null> {
+): Promise<(Resolved & { label: string; kind: ThesaurusKind | null }) | null> {
   const k = text.trim();
   return (
     (await resolveText(orgId, k)) ??
@@ -800,17 +800,18 @@ export async function resolveTyped(
 export async function resolveText(
   orgId: string,
   text: string,
-): Promise<(Resolved & { label: string }) | null> {
+): Promise<(Resolved & { label: string; kind: ThesaurusKind | null }) | null> {
   const conceptId = await conceptByLabel(orgId, text, { usableOnly: true });
   if (!conceptId) return null;
   const [c] = await db
-    .select({ label: thesaurusConcepts.label })
+    .select({ label: thesaurusConcepts.label, kind: thesaurusConcepts.kind })
     .from(thesaurusConcepts)
     .where(eq(thesaurusConcepts.id, conceptId));
   return {
     ...foldLabels(await labelsFor(orgId, [conceptId])),
     concepts: [conceptId],
     label: c?.label ?? text,
+    kind: c?.kind ?? null,
   };
 }
 
@@ -1770,6 +1771,8 @@ export type Keyword = {
   texts: string[];
   /** Concepts matched through the concept index (src/server/candidates/concept-index.server.ts). */
   concepts?: string[];
+  /** The concept's kind; "language" means a spoken language (see speaksSql). */
+  kind?: ThesaurusKind | null;
 };
 
 /**
@@ -1792,6 +1795,7 @@ export async function expandKeyword(orgId: string, keyword: string): Promise<Key
       exact: [...new Set([...own.exact, ...r.exact])],
       texts: [...new Set([...own.texts, ...r.texts])].slice(0, 30),
       concepts: r.concepts,
+      kind: r.kind,
     };
   } catch (e) {
     log.warn("thesaurus.expand_failed", { org_id: orgId, error: e as Error });
