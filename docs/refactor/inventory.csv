@@ -54,6 +54,7 @@ src/components/PlanProposals.tsx,web/src,web,planned,apps/web/src/components/Pla
 src/components/PoolGaps.tsx,web/src,web,planned,apps/web/src/components/PoolGaps.tsx
 src/components/PoolInsightsCard.tsx,web/src,web,planned,apps/web/src/components/PoolInsightsCard.tsx
 src/components/PreOnboardingDialog.tsx,web/src,web,planned,apps/web/src/components/PreOnboardingDialog.tsx
+src/components/RequisitionCorrectCard.tsx,web/src,web,planned,apps/web/src/components/RequisitionCorrectCard.tsx
 src/components/RequisitionPayTermsCard.tsx,web/src,web,planned,apps/web/src/components/RequisitionPayTermsCard.tsx
 src/components/RolePanelsEditor.tsx,web/src,web,planned,apps/web/src/components/RolePanelsEditor.tsx
 src/components/RolePeek.tsx,web/src,web,planned,apps/web/src/components/RolePeek.tsx
@@ -292,6 +293,8 @@ src/lib/manual-export.ts,desk,shared,planned,apps/web/src/lib/manual-export.ts
 src/lib/market.functions.ts,web/server-fn,web,planned,apps/web/src/lib/market.functions.ts
 src/lib/market.server.ts,offers,server,moved,packages/offers/src/server/market.server.ts
 src/lib/master.functions.ts,web/server-fn,web,planned,apps/web/src/lib/master.functions.ts
+src/lib/match-persist.server.ts,matching,server,planned,apps/web/src/lib/match-persist.server.ts
+src/lib/match-persist.ts,matching,shared,planned,apps/web/src/lib/match-persist.ts
 src/lib/matching.functions.ts,web/server-fn,web,planned,apps/web/src/lib/matching.functions.ts
 src/lib/matching.server.ts,matching,server,moved,packages/matching/src/server/matching.server.ts
 src/lib/meeting-ref.ts,std,shared,moved,packages/std/src/shared/meeting-ref.ts
@@ -352,6 +355,7 @@ src/lib/pay-settings.functions.ts,web/server-fn,web,planned,apps/web/src/lib/pay
 src/lib/pay-settings.server.ts,offers,server,moved,packages/offers/src/server/pay-settings.server.ts
 src/lib/pay-settings.ts,offers,shared,moved,packages/offers/src/shared/pay-settings.ts
 src/lib/pay-terms.ts,offers,shared,planned,apps/web/src/lib/pay-terms.ts
+src/lib/pay-visibility.ts,offers,shared,planned,apps/web/src/lib/pay-visibility.ts
 src/lib/phone-screening.functions.ts,web/server-fn,web,planned,apps/web/src/lib/phone-screening.functions.ts
 src/lib/pipeline.server.ts,pipeline,server,moved,packages/pipeline/src/server/pipeline.server.ts
 src/lib/platform-agent-studio.functions.ts,web/server-fn,web,planned,apps/web/src/lib/platform-agent-studio.functions.ts
@@ -373,6 +377,7 @@ src/lib/public-paths.ts,std,shared,moved,packages/std/src/shared/public-paths.ts
 src/lib/queries.functions.ts,web/server-fn,web,planned,apps/web/src/lib/queries.functions.ts
 src/lib/query-client.ts,web/src,web,planned,apps/web/src/lib/query-client.ts
 src/lib/report-window.ts,std,shared,planned,apps/web/src/lib/report-window.ts
+src/lib/requisition-correction.ts,requisitions,shared,moved,packages/requisitions/src/shared/requisition-correction.ts
 src/lib/requisition-list.ts,web/client,web,planned,apps/web/src/lib/requisition-list.ts
 src/lib/requisitions.functions.ts,web/server-fn,web,planned,apps/web/src/lib/requisitions.functions.ts
 src/lib/requisitions.server.ts,requisitions,server,moved,packages/requisitions/src/server/requisitions.server.ts
@@ -662,6 +667,7 @@ src/server/parser/client.ts,std,server,moved,packages/std/src/server/parser/clie
 src/server/parser/worker.ts,app/parser-worker,app,planned,apps/web/src/server/parser/worker.ts
 src/server/password-lock.ts,auth,server,planned,apps/web/src/server/password-lock.ts
 src/server/password.ts,auth,server,moved,packages/auth/src/server/password.ts
+src/server/pay-visibility.server.ts,requisitions,server,moved,packages/requisitions/src/server/pay-visibility.server.ts
 src/server/rate-limit.ts,platform-http,server,moved,packages/platform-http/src/server/rate-limit.ts
 src/server/redteam/check.server.ts,ai,server,moved,packages/ai/src/server/redteam/check.server.ts
 src/server/redteam/probes.ts,ai,server,moved,packages/ai/src/server/redteam/probes.ts

@@ -958,6 +958,26 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/components/RequisitionCorrectCard.tsx": {
+  "lines": 144,
+  "deps": [
+   "src/lib/data.ts",
+   "src/lib/errors.ts",
+   "src/lib/pay-visibility.ts",
+   "src/lib/requisitions.functions.ts",
+   "src/components/ui/button.tsx",
+   "src/components/ui/input.tsx",
+   "src/components/ui/label.tsx",
+   "src/components/ui/textarea.tsx"
+  ],
+  "ext": [
+   "react",
+   "@tanstack/react-query",
+   "sonner"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/components/RequisitionPayTermsCard.tsx": {
   "lines": 253,
   "deps": [
@@ -995,10 +1015,11 @@
   "nodeImports": false
  },
  "src/components/RolePeek.tsx": {
-  "lines": 139,
+  "lines": 142,
   "deps": [
    "src/lib/data.ts",
    "src/components/ui/button.tsx",
+   "src/lib/pay-visibility.ts",
    "src/components/ui/badge.tsx",
    "src/components/ui/dialog.tsx",
    "src/components/ats.tsx"
@@ -2180,7 +2201,7 @@
   "nodeImports": false
  },
  "src/lib/ai-settings.functions.ts": {
-  "lines": 294,
+  "lines": 300,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -2529,7 +2550,7 @@
   "nodeImports": false
  },
  "src/lib/capture.functions.ts": {
-  "lines": 128,
+  "lines": 137,
   "deps": [
    "src/server/db.ts",
    "src/server/env.ts",
@@ -2844,7 +2865,7 @@
   "nodeImports": false
  },
  "src/lib/data.ts": {
-  "lines": 454,
+  "lines": 461,
   "deps": [
    "src/lib/queries.functions.ts",
    "src/lib/screening-queue.functions.ts",
@@ -2860,7 +2881,7 @@
   "nodeImports": false
  },
  "src/lib/database.types.ts": {
-  "lines": 3267,
+  "lines": 3270,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -3443,7 +3464,7 @@
   "nodeImports": false
  },
  "src/lib/errors.ts": {
-  "lines": 15,
+  "lines": 79,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -3712,7 +3733,7 @@
   "nodeImports": false
  },
  "src/lib/integrations.functions.ts": {
-  "lines": 410,
+  "lines": 416,
   "deps": [
    "src/lib/job-channels.ts",
    "src/server/db.ts",
@@ -4000,7 +4021,7 @@
   "nodeImports": false
  },
  "src/lib/jd-import.server.ts": {
-  "lines": 937,
+  "lines": 941,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -4040,7 +4061,7 @@
   "nodeImports": false
  },
  "src/lib/jd-requirements.ts": {
-  "lines": 436,
+  "lines": 441,
   "deps": [],
   "ext": [
    "zod"
@@ -4327,9 +4348,41 @@
   "serverFn": true,
   "nodeImports": false
  },
- "src/lib/matching.functions.ts": {
-  "lines": 1078,
+ "src/lib/match-persist.server.ts": {
+  "lines": 296,
   "deps": [
+   "drizzle/schema.ts",
+   "src/server/db.ts",
+   "src/lib/logistics.ts",
+   "src/lib/matching.server.ts",
+   "src/lib/match-persist.ts",
+   "src/lib/score-reuse.server.ts",
+   "src/lib/scoring-lease.server.ts",
+   "src/lib/scoring-rules.ts",
+   "src/lib/ai-gateway.server.ts",
+   "src/lib/stage-events.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/match-persist.ts": {
+  "lines": 116,
+  "deps": [
+   "src/lib/matching.server.ts"
+  ],
+  "ext": [
+   "zod"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/matching.functions.ts": {
+  "lines": 941,
+  "deps": [
+   "src/lib/ai-timeouts.ts",
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/auth.middleware.ts",
@@ -4338,16 +4391,16 @@
    "src/lib/weight-advice.ts",
    "src/lib/templates.server.ts",
    "src/lib/matching.server.ts",
-   "src/lib/logistics.ts",
    "src/lib/scoring-rules.ts",
    "src/lib/scoring-lease.server.ts",
+   "src/lib/match-persist.ts",
    "src/lib/social.server.ts",
    "src/lib/org-context.server.ts",
    "src/server/org-ontology.server.ts",
    "src/lib/org-ontology.ts",
    "src/lib/score-reuse.server.ts",
+   "src/lib/match-persist.server.ts",
    "src/lib/intake.server.ts",
-   "src/lib/stage-events.server.ts",
    "src/server/audit.ts"
   ],
   "ext": [
@@ -4929,7 +4982,7 @@
   "nodeImports": false
  },
  "src/lib/org.functions.ts": {
-  "lines": 934,
+  "lines": 952,
   "deps": [
    "src/server/org-scope.ts",
    "src/lib/auth.middleware.ts",
@@ -5273,6 +5326,13 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/lib/pay-visibility.ts": {
+  "lines": 14,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/phone-screening.functions.ts": {
   "lines": 115,
   "deps": [
@@ -5290,7 +5350,7 @@
   "nodeImports": false
  },
  "src/lib/pipeline.server.ts": {
-  "lines": 373,
+  "lines": 378,
   "deps": [
    "src/lib/job-channels.ts",
    "src/lib/one-pipeline.server.ts",
@@ -5536,12 +5596,14 @@
   "nodeImports": false
  },
  "src/lib/queries.functions.ts": {
-  "lines": 866,
+  "lines": 888,
   "deps": [
    "src/lib/pool-share.ts",
    "src/lib/pool-list.server.ts",
    "src/server/db.ts",
    "src/server/org-scope.ts",
+   "src/server/pay-visibility.server.ts",
+   "src/lib/requisition-correction.ts",
    "drizzle/schema.ts",
    "src/lib/auth.middleware.ts"
   ],
@@ -5573,6 +5635,13 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/lib/requisition-correction.ts": {
+  "lines": 31,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/requisition-list.ts": {
   "lines": 90,
   "deps": [],
@@ -5581,7 +5650,7 @@
   "nodeImports": false
  },
  "src/lib/requisitions.functions.ts": {
-  "lines": 692,
+  "lines": 698,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -5592,6 +5661,7 @@
    "src/server/agents/runtime.server.ts",
    "src/server/candidates/profile-match.server.ts",
    "src/server/guards.ts",
+   "src/server/pay-visibility.server.ts",
    "src/lib/jd-file.server.ts",
    "src/lib/pipeline.server.ts",
    "src/server/candidates/identity.server.ts"
@@ -5605,7 +5675,7 @@
   "nodeImports": false
  },
  "src/lib/requisitions.server.ts": {
-  "lines": 1032,
+  "lines": 1044,
   "deps": [
    "src/lib/jd-quality.ts",
    "src/server/db.ts",
@@ -5620,7 +5690,9 @@
    "src/server/boards/publish.server.ts",
    "src/lib/pipeline.server.ts",
    "src/server/audit.ts",
-   "src/server/candidates/profile-match.server.ts"
+   "src/server/candidates/profile-match.server.ts",
+   "src/lib/requisition-correction.ts",
+   "src/server/pay-visibility.server.ts"
   ],
   "ext": [
    "drizzle-orm"
@@ -5873,7 +5945,7 @@
   "nodeImports": false
  },
  "src/lib/scoring-lease.server.ts": {
-  "lines": 70,
+  "lines": 94,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts"
@@ -6053,7 +6125,7 @@
   "nodeImports": false
  },
  "src/lib/shortlist.functions.ts": {
-  "lines": 712,
+  "lines": 737,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -6064,6 +6136,7 @@
    "src/server/candidates/profile-match.server.ts",
    "src/server/effective-score.server.ts",
    "src/server/guards.ts",
+   "src/lib/pipeline.server.ts",
    "src/server/audit.ts",
    "src/server/training/capture.server.ts"
   ],
@@ -6260,7 +6333,7 @@
   "nodeImports": false
  },
  "src/lib/user-manual.ts": {
-  "lines": 794,
+  "lines": 802,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -7327,7 +7400,7 @@
   "nodeImports": false
  },
  "src/routes/desk.tsx": {
-  "lines": 5190,
+  "lines": 5214,
   "deps": [
    "src/lib/route-guard.ts",
    "src/lib/desk-view.ts",
@@ -7340,6 +7413,9 @@
    "src/hooks/useRoles.ts",
    "src/lib/requisitions.functions.ts",
    "src/lib/queries.functions.ts",
+   "src/lib/errors.ts",
+   "src/components/RequisitionCorrectCard.tsx",
+   "src/lib/pay-visibility.ts",
    "src/lib/org-workflows.functions.ts",
    "drizzle/schema.ts",
    "src/components/OrgProfileNotice.tsx",
@@ -7493,13 +7569,14 @@
   "nodeImports": false
  },
  "src/routes/ijp.tsx": {
-  "lines": 267,
+  "lines": 273,
   "deps": [
    "src/lib/data.ts",
    "src/lib/route-guard.ts",
    "src/lib/requisitions.functions.ts",
    "src/components/ats.tsx",
    "src/components/ui/button.tsx",
+   "src/lib/pay-visibility.ts",
    "src/components/ui/input.tsx",
    "src/components/ui/label.tsx",
    "src/components/ui/textarea.tsx",
@@ -7570,7 +7647,7 @@
   "nodeImports": false
  },
  "src/routes/integrations.tsx": {
-  "lines": 2718,
+  "lines": 2740,
   "deps": [
    "src/components/ui/badge.tsx",
    "src/lib/database.types.ts",
@@ -7587,6 +7664,7 @@
    "src/lib/collect.functions.ts",
    "src/lib/capture.functions.ts",
    "src/components/ats.tsx",
+   "src/hooks/useOrg.ts",
    "src/components/board-connect-panel.tsx",
    "src/components/board-enterprise-panel.tsx",
    "src/components/ui/tabs.tsx",
@@ -7670,7 +7748,7 @@
   "nodeImports": false
  },
  "src/routes/jd-import.tsx": {
-  "lines": 350,
+  "lines": 409,
   "deps": [
    "src/components/ats.tsx",
    "src/components/ui/badge.tsx",
@@ -7680,6 +7758,7 @@
    "src/lib/cv-extract.ts",
    "src/lib/jd-import.functions.ts",
    "src/lib/jd-requirements.ts",
+   "src/lib/errors.ts",
    "src/lib/jd-import.server.ts",
    "src/lib/route-guard.ts",
    "src/lib/shortlist.ts"
@@ -7717,12 +7796,13 @@
   "nodeImports": false
  },
  "src/routes/matching.tsx": {
-  "lines": 1591,
+  "lines": 1780,
   "deps": [
    "src/lib/route-guard.ts",
    "src/hooks/useNavCtx.ts",
    "src/lib/data.ts",
    "src/lib/matching.functions.ts",
+   "src/lib/match-persist.ts",
    "src/lib/scoring-rules.ts",
    "src/lib/requisitions.functions.ts",
    "src/lib/queries.functions.ts",
@@ -7796,7 +7876,7 @@
   "nodeImports": false
  },
  "src/routes/offers.tsx": {
-  "lines": 362,
+  "lines": 364,
   "deps": [
    "src/hooks/useOrg.ts",
    "src/lib/route-guard.ts",
@@ -7808,6 +7888,7 @@
    "src/components/PreOnboardingDialog.tsx",
    "src/lib/onboarding.functions.ts",
    "src/components/ui/button.tsx",
+   "src/lib/pay-visibility.ts",
    "src/components/ui/input.tsx",
    "src/components/ui/label.tsx",
    "src/components/ui/select.tsx"
@@ -8114,11 +8195,13 @@
   "nodeImports": false
  },
  "src/routes/requisitions.$id.tsx": {
-  "lines": 2035,
+  "lines": 2048,
   "deps": [
    "src/lib/jd-quality.ts",
    "src/lib/route-guard.ts",
    "src/lib/work-mode.ts",
+   "src/lib/errors.ts",
+   "src/lib/pay-visibility.ts",
    "src/lib/data.ts",
    "src/lib/requisitions.functions.ts",
    "src/lib/matching.functions.ts",
@@ -8130,6 +8213,7 @@
    "src/components/HandToAgentsButton.tsx",
    "src/components/RequisitionPayTermsCard.tsx",
    "src/components/HiringCost.tsx",
+   "src/components/RequisitionCorrectCard.tsx",
    "src/components/CvUpload.tsx",
    "src/lib/shortlist.ts",
    "src/lib/linkedin.functions.ts",
@@ -8338,7 +8422,7 @@
   "nodeImports": false
  },
  "src/routes/team.tsx": {
-  "lines": 817,
+  "lines": 839,
   "deps": [
    "src/components/InterviewerProfileCell.tsx",
    "src/components/PanelDirectory.tsx",
@@ -8502,7 +8586,7 @@
   "nodeImports": true
  },
  "src/server/agents/definitions.ts": {
-  "lines": 2055,
+  "lines": 2056,
   "deps": [
    "src/server/voice/call-prompt.ts",
    "src/server/voice/negotiation-call-tools.ts",
@@ -9886,7 +9970,7 @@
   "nodeImports": false
  },
  "src/server/copilot/copilot.server.ts": {
-  "lines": 423,
+  "lines": 427,
   "deps": [
    "src/lib/copilot-scope.ts",
    "src/lib/ai-gateway.server.ts",
@@ -9904,7 +9988,7 @@
   "nodeImports": false
  },
  "src/server/copilot/data.server.ts": {
-  "lines": 815,
+  "lines": 822,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -10478,6 +10562,18 @@
   ],
   "serverFn": false,
   "nodeImports": true
+ },
+ "src/server/pay-visibility.server.ts": {
+  "lines": 102,
+  "deps": [
+   "src/server/db.ts",
+   "drizzle/schema.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
  },
  "src/server/rate-limit.ts": {
   "lines": 106,
@@ -11445,7 +11541,7 @@
   "nodeImports": false
  },
  "drizzle/schema.ts": {
-  "lines": 6254,
+  "lines": 6256,
   "deps": [
    "src/server/crypto.ts",
    "src/lib/interview-plan.ts",
