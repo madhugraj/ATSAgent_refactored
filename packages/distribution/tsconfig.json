@@ -12,5 +12,13 @@
       "@db/*": ["../../apps/web/drizzle/*"]
     }
   },
-  "include": ["src/**/*.ts", "test/**/*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "test/**/*.ts",
+    // mammoth-browser.d.ts stays app-side in apps/web/src/types. The app shims this
+    // package reaches (shortlist.ts -> lib/data.ts -> @ats/candidates/shared ->
+    // cv-extract) import the browser mammoth, so include the declaration here too
+    // (same as packages/candidates/tsconfig.json). Sync 30d0f1f.
+    "../../apps/web/src/types/*.d.ts"
+  ]
 }

@@ -65,3 +65,33 @@ export function rankPool(
 
 // mapWithLimit moved to @ats/std/shared (map §4 L0); matching imports it from there in Phase 6.
 export { mapWithLimit } from "@ats/std/shared";
+
+/** Requisition statuses that mean the role is not approved yet. */
+const NOT_YET_APPROVED: Record<string, string> = {
+  draft: "a draft",
+  pending_dh: "waiting for the department head's approval",
+  pending_hr: "waiting for the HR head's approval",
+  pending_cbo: "waiting for the CBO's approval",
+  rejected: "rejected",
+  on_hold: "on hold",
+  closed: "closed",
+};
+
+/** Only an approved requisition is ranked against the pool. */
+export function isRankable(status: string | null | undefined): boolean {
+  return status === "approved";
+}
+
+/** Why Re-rank is refused for this requisition, or null when it may run. */
+export function rerankRefusal(status: string | null | undefined): string | null {
+  if (isRankable(status)) return null;
+  const what = NOT_YET_APPROVED[status ?? ""] ?? "not approved";
+  return status === "closed" || status === "rejected"
+    ? `Only approved requisitions are ranked, and this one is ${what}.`
+    : `Only approved requisitions are ranked. This one is ${what}, so it is not ranked yet; it is ranked once it is approved.`;
+}
+
+/** The label a list shows for a role that has no ranking yet. */
+export function notRankedLabel(status: string | null | undefined): string {
+  return isRankable(status) ? "not ranked yet" : "not ranked yet · ranked once approved";
+}
