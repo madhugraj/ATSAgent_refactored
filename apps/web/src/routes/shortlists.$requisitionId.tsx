@@ -18,7 +18,7 @@ import {
   Target,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { EmptyState, PageHeader } from "@/components/ats";
@@ -46,6 +46,19 @@ import {
   rerankRefusal,
 } from "@/lib/shortlist";
 import { MatchFunnelStats, MatchFunnelStatus } from "@/components/MatchFunnel";
+import {
+  ConfidenceBadge,
+  ReviewSheet,
+  ThumbVote,
+  type ReviewTarget,
+} from "@/components/match-review/MatchReview";
+import {
+  useCanReviewMatches,
+  useMatchConfidence,
+  useMyVerdicts,
+} from "@/components/match-review/use-match-review";
+import type { MatchConfidence } from "@/lib/match-confidence";
+import type { Verdict } from "@/lib/match-review";
 
 export const Route = createFileRoute("/shortlists/$requisitionId")({
   beforeLoad: requireRouteCapability,
@@ -84,6 +97,10 @@ const VERDICT_TONE = {
 function ShortlistPage() {
   const { requisitionId } = Route.useParams();
   const qc = useQueryClient();
+  // Match evaluation (docs/match-evaluation-plan.md §7.1): thumbs on each row.
+  const canReview = useCanReviewMatches();
+  const myVerdict = useMyVerdicts(requisitionId, canReview);
+  const [reviewing, setReviewing] = useState<ReviewTarget | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   /** Minimum score; null lists everyone (unchecked people too). */
   const [floor, setFloor] = useState<number | null>(60);
@@ -134,6 +151,8 @@ function ShortlistPage() {
         ? 10_000
         : false,
   });
+  const confidenceIds = useMemo(() => (q.data?.rows ?? []).map((r) => r.candidateId), [q.data]);
+  const confidenceOf = useMatchConfidence(requisitionId, confidenceIds);
   const decideM = useMutation({
     mutationFn: (v: {
       candidateId: string;
@@ -336,8 +355,29 @@ function ShortlistPage() {
               row={r}
               versionNames={q.data!.versionNames}
               busy={decideM.isPending}
+              confidence={confidenceOf(
+                r.candidateId,
+                r.scoreSource === "pipeline" ? "pipeline_score" : "pool_rank",
+              )}
               onDecide={(decision, note) =>
                 decideM.mutate({ candidateId: r.candidateId, decision, ...(note ? { note } : {}) })
+              }
+              review={
+                canReview
+                  ? {
+                      target: {
+                        requisitionId,
+                        candidateId: r.candidateId,
+                        subjectKind: r.scoreSource === "pipeline" ? "pipeline_score" : "pool_rank",
+                        label: r.name,
+                      },
+                      verdict: myVerdict(
+                        r.candidateId,
+                        r.scoreSource === "pipeline" ? "pipeline_score" : "pool_rank",
+                      ),
+                      onReview: setReviewing,
+                    }
+                  : null
               }
             />
           ))}
@@ -345,6 +385,7 @@ function ShortlistPage() {
       ) : q.isLoading ? null : (
         <EmptyState title={busy ? "Ranking…" : "No candidates"} />
       )}
+      <ReviewSheet target={reviewing} onClose={() => setReviewing(null)} />
     </div>
   );
 }
@@ -353,12 +394,21 @@ function CandidateRow({
   row,
   versionNames,
   busy,
+  confidence,
   onDecide,
+  review,
 }: {
   row: ShortlistRow;
   versionNames: Record<string, string>;
   busy: boolean;
+  confidence: MatchConfidence | null;
   onDecide: (d: ShortlistDecision | "clear", note?: string) => void;
+  /** "Good result?" thumbs; null for people who don't review matches. */
+  review: {
+    target: ReviewTarget;
+    verdict: Verdict | null;
+    onReview: (t: ReviewTarget) => void;
+  } | null;
 }) {
   const [open, setOpen] = useState(false);
   const [holding, setHolding] = useState(false);
@@ -465,6 +515,8 @@ function CandidateRow({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1">
+          <ConfidenceBadge c={confidence} />
+          {review ? <ThumbVote {...review} /> : null}
           {row.decision === "held" ? (
             <Button
               size="sm"

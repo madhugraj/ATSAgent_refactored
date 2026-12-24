@@ -389,26 +389,23 @@ export async function recordShortlistDecision(
       ...(decision === "held" ? { reason: data.note ?? null } : {}),
     },
   });
+  // The decision is also a verdict on the pool ranking (match evaluation,
+  // docs/match-evaluation-plan.md §7.1, §10): recorded as a review, which
+  // reaches training_feedback only through an approved, checked batch (phase
+  // 4) — no direct capture here. Never blocks the decision.
   if (decision) {
-    const { captureFeedback } = await import("../server/training/capture.server");
-    void captureFeedback({
-      orgId: context.orgId,
-      source: "shortlist_decision",
-      label: decision,
-      reason: data.note ?? null,
-      original: {
-        score: row.overallScore,
-        rank: row.coarseRank,
-        requirements: row.requirements.map((r) => ({
-          requirement: r.requirement,
-          verdict: r.verdict,
-        })),
+    const { recordDecisionReview } = await import("../server/match-eval/reviews.server");
+    const { verdictFromShortlist } = await import("./match-review");
+    await recordDecisionReview(
+      context,
+      {
+        requisitionId: data.requisitionId,
+        candidateId: data.candidateId,
+        subjectKind: "pool_rank",
       },
-      corrected: { decision },
-      requisitionId: data.requisitionId,
-      candidateId: data.candidateId,
-      actorUserId: context.userId,
-    });
+      verdictFromShortlist(decision),
+      { kind: "shortlist", decision, note: data.note ?? null },
+    );
   }
   return { ok: true as const };
 }

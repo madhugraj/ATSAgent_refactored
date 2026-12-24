@@ -136,6 +136,7 @@ export const ROUTE_CAPABILITIES: RouteCapabilityRule[] = [
   { prefix: "/requisitions", capability: "pipeline.requisitions" },
   { prefix: "/jd-import", capability: "pipeline.requisitions" },
   { prefix: "/shortlists", capability: "matching.shortlist" },
+  { prefix: "/match-quality", capability: "matching.shortlist" },
   { prefix: "/matching", capability: "matching.pool" },
   { prefix: "/screening", capability: "recruiting.screening" },
   { prefix: "/interviews", capability: "recruiting.interviews" },
@@ -331,6 +332,8 @@ export const SERVER_FN_MODULE_CAPABILITY: Record<string, Capability | null> = {
   "role-profile.functions.ts": "pipeline.requisitions",
   // Matching — pool & shortlist.
   "matching.functions.ts": "matching.pool",
+  "match-review.functions.ts": "matching.pool",
+  "match-eval.functions.ts": "matching.shortlist",
   "candidates.functions.ts": "matching.pool",
   "candidates.identity.functions.ts": "matching.pool",
   "candidates.profile.functions.ts": "matching.pool",

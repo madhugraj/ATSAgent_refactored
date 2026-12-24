@@ -38,6 +38,18 @@ import { moveStage } from "@/lib/lifecycle.functions";
 import { importCandidates } from "@/lib/integrations.functions";
 import { failureReasonNote, type PoolRank } from "@/lib/shortlist";
 import { quickFitForRole } from "@/lib/pool.functions";
+import {
+  ConfidenceBadge,
+  MissingSomeone,
+  ReviewSheet,
+  ThumbVote,
+  type ReviewTarget,
+} from "@/components/match-review/MatchReview";
+import {
+  useCanReviewMatches,
+  useMatchConfidence,
+  useMyVerdicts,
+} from "@/components/match-review/use-match-review";
 import { getShortlistFn } from "@/lib/shortlist.functions";
 import {
   DropdownMenu,
@@ -190,6 +202,11 @@ function Matching() {
   const [includeSocial, setIncludeSocial] = useState(true);
   const [running, setRunning] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  // Match evaluation (docs/match-evaluation-plan.md §7.1): thumbs on each scored
+  // row; a thumbs down opens the "What's wrong?" sheet.
+  const canReview = useCanReviewMatches();
+  const [reviewing, setReviewing] = useState<ReviewTarget | null>(null);
+  const myVerdict = useMyVerdicts(requisition?.id, canReview);
   const [results, setResults] = useState<Record<string, MatchWire>>({});
   const [overrideReason, setOverrideReason] = useState("");
   const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
@@ -363,6 +380,11 @@ function Matching() {
       return ys - xs;
     });
   }, [apps.data, cands.data, scoreMap, results, activeId]);
+  const scoredIds = useMemo(
+    () => pipeline.filter((p) => p.stored).map((p) => p.app.candidate_id),
+    [pipeline],
+  );
+  const confidenceOf = useMatchConfidence(requisition?.id, scoredIds);
 
   // A stored score computed before the latest JD version was filed was judged
   // against an earlier JD: it is labelled, and plain Score runs it again (NEW-R4).
@@ -1178,6 +1200,9 @@ function Matching() {
               </p>
             ) : (
               <div className="mt-3 space-y-2.5">
+                {canReview && requisition ? (
+                  <MissingSomeone requisitionId={requisition.id} onPick={setReviewing} />
+                ) : null}
                 <Input
                   value={poolQuery}
                   onChange={(e) => setPoolQuery(e.target.value)}
@@ -1562,6 +1587,21 @@ function Matching() {
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
+                        {stored ? (
+                          <ConfidenceBadge c={confidenceOf(app.candidate_id, "pipeline_score")} />
+                        ) : null}
+                        {canReview && stored && requisition ? (
+                          <ThumbVote
+                            target={{
+                              requisitionId: requisition.id,
+                              candidateId: app.candidate_id,
+                              subjectKind: "pipeline_score",
+                              label: candidate?.full_name ?? "this candidate",
+                            }}
+                            verdict={myVerdict(app.candidate_id, "pipeline_score")}
+                            onReview={setReviewing}
+                          />
+                        ) : null}
                         <Button
                           variant="outline"
                           size="sm"
@@ -1935,6 +1975,7 @@ function Matching() {
           )}
         </section>
       </div>
+      <ReviewSheet target={reviewing} onClose={() => setReviewing(null)} />
     </>
   );
 }

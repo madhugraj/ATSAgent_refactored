@@ -644,6 +644,64 @@ released letter prints that photo and the ID masked to its last four characters
   claims; anything else is treated as missing evidence. The score is computed in code.
 - Matching never changes a stage, rejects or contacts anyone; it only ranks.
 
+## Match reviews (migration 0145)
+
+- `match_reviews` and `match_review_answers` are org-scoped with row-level security and
+  cascade with the candidate. The server functions (`src/lib/match-review.functions.ts`)
+  need `matching.pool` and a recruiter, HR head or CBO role (or owner) and check the
+  requisition's organisation; hiring managers are not asked.
+- The review form is rebuilt on the server from the stored score; only its questions and
+  fixed choices are saved, and a cited CV line must be the candidate's own claim. The
+  stored snapshot never includes the model or vendor name.
+- Aditi (the HR copilot) only reads reviews and proposes answers: her review tools are
+  offered to the same roles, never write a review, and her proposed answers are checked
+  against the server-built form. The draft a person saves is read from their own stored
+  chat message, never from the client.
+- Reviews never move a candidate. They are not training data: nothing is copied to
+  `training_feedback` until a checked batch is approved by an admin (planned phase 4).
+
+## Matching quality workbench (migration 0148)
+
+- `match_eval_runs` and `match_eval_items` are org-scoped with row-level security; items
+  name a candidate and cascade with them. The server functions
+  (`src/lib/match-eval.functions.ts`) need `matching.shortlist` and a recruiter, HR head
+  or CBO role (or owner); starting a run checks the requisition's organisation and is
+  audited. A review given in a run must be for a result that run sampled, and the run
+  must be open.
+- The probe of CVs never shown runs the ranking's own AI review through the gateway as
+  `match_eval_probe` (redacted profile, `untrusted(...)`, zod-validated), is capped per
+  run by `training_settings.probe_budget` (owners only, 0–100, audited) and is skipped
+  when the organisation is over its AI spend cap. It writes nothing to the ranking.
+
+## Match fixes and review batches (migration 0149)
+
+- `match_fix_proposals` and `match_review_batches` are org-scoped with row-level security
+  and hold counts and terms only. Reading proposals needs a reviewer role; accepting or
+  dismissing a proposal, and reading, editing or deciding a batch, need the HR head or
+  CBO (or owner); the check cadence is owner-only. Every decision is audited
+  (`match_fix.*`, `match_review_batch.*`, `match_eval.review_cadence_changed`).
+- Nothing reaches `training_feedback` unless an admin approves the batch **and** the
+  organisation's training consent is on; left-out and weight-0 answers are never copied.
+  Copies name the candidate, so erasure cascades.
+- Accepting a glossary proposal adds approved labels through the glossary's own core;
+  a requirement rule changes only that role's pool ranking; a CV-reading fix writes a
+  reviewer's correction only where the record still holds the value they saw, audited
+  per candidate; a weight proposal can be accepted only while the adverse-impact check
+  passes (re-run on accept) and is saved through the audited weights path with its
+  HR head / CBO rule. Contradicting answers weigh 0 until a decider upholds them
+  (audited). `match_reviewer_weights`, `match_eval_cases` and `match_eval_regressions`
+  are org-scoped with row-level security (migration 0151); cases name the candidate and
+  are erased with them.
+- The nightly sweep (`/api/public/match-eval-sweep`) is cron-secret gated, lists
+  organisations in the route's system scope and runs each one in `withOrg`.
+
+## Match calibration (migration 0150)
+
+- `match_calibrations` is org-scoped with row-level security and holds only step points
+  and counts; it is fitted per organisation in the nightly sweep's `withOrg` and read only
+  for that organisation. The trend (`matchQualityTrend`) needs `matching.shortlist` and the
+  HR head or CBO role (or owner) and reports aggregates, no candidate.
+
 ## AI fallback provider (migration 0101)
 
 - The fallback uses only the organisation's own stored key for that provider

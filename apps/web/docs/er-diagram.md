@@ -9,7 +9,7 @@
 > A domain diagram shows that domain's tables in full; references into other domains
 > point at a stub entity that is drawn complete in its own domain.
 
-163 tables across 9 domains.
+173 tables across 9 domains.
 
 ## Identity & access
 
@@ -305,6 +305,7 @@ erDiagram
     integer weight_impact
     integer weight_education
     integer weight_social
+    jsonb requirement_rules
     jsonb custom_weights
     jsonb approval_trail
     smallint approval_levels "nullable"
@@ -1029,6 +1030,7 @@ erDiagram
     text content
     jsonb handoff "nullable"
     jsonb follow_up "nullable"
+    jsonb review "nullable"
     timestamptz created_at
   }
   skill_nodes {
@@ -1395,6 +1397,36 @@ erDiagram
 | `job_index_notifications` | `org_id` | `organizations` | cascade |
 | `job_index_notifications` | `requisition_id` | `requisitions` | no action |
 | `master_items` | `org_id` | `organizations` | cascade |
+| `match_calibrations` | `org_id` | `organizations` | cascade |
+| `match_eval_cases` | `candidate_id` | `candidates` | cascade |
+| `match_eval_cases` | `org_id` | `organizations` | cascade |
+| `match_eval_cases` | `requisition_id` | `requisitions` | cascade |
+| `match_eval_cases` | `source_answer_id` | `match_review_answers` | no action |
+| `match_eval_items` | `candidate_id` | `candidates` | cascade |
+| `match_eval_items` | `org_id` | `organizations` | cascade |
+| `match_eval_items` | `run_id` | `match_eval_runs` | cascade |
+| `match_eval_regressions` | `org_id` | `organizations` | cascade |
+| `match_eval_runs` | `created_by` | `users` | no action |
+| `match_eval_runs` | `org_id` | `organizations` | cascade |
+| `match_eval_runs` | `requisition_id` | `requisitions` | cascade |
+| `match_fix_proposals` | `decided_by` | `users` | no action |
+| `match_fix_proposals` | `org_id` | `organizations` | cascade |
+| `match_fix_proposals` | `requisition_id` | `requisitions` | cascade |
+| `match_review_answers` | `batch_id` | `match_review_batches` | no action |
+| `match_review_answers` | `candidate_id` | `candidates` | cascade |
+| `match_review_answers` | `cited_claim_id` | `candidate_claims` | no action |
+| `match_review_answers` | `org_id` | `organizations` | cascade |
+| `match_review_answers` | `review_id` | `match_reviews` | cascade |
+| `match_review_batches` | `decided_by` | `users` | no action |
+| `match_review_batches` | `org_id` | `organizations` | cascade |
+| `match_reviewer_weights` | `org_id` | `organizations` | cascade |
+| `match_reviewer_weights` | `user_id` | `users` | cascade |
+| `match_reviews` | `application_id` | `applications` | no action |
+| `match_reviews` | `candidate_id` | `candidates` | cascade |
+| `match_reviews` | `eval_run_id` | `match_eval_runs` | no action |
+| `match_reviews` | `org_id` | `organizations` | cascade |
+| `match_reviews` | `requisition_id` | `requisitions` | cascade |
+| `match_reviews` | `reviewer_user_id` | `users` | no action |
 | `match_score_cache` | `application_id` | `applications` | cascade |
 | `match_score_cache` | `org_id` | `organizations` | cascade |
 | `match_scores` | `application_id` | `applications` | cascade |
@@ -1648,7 +1680,7 @@ erDiagram
 | `candidate_competencies` | — | 9 | — |
 | `candidate_competency_runs` | — | 6 | — |
 | `candidate_concepts` | — | 5 | — |
-| `candidate_cv_versions` | — | 15 | — |
+| `candidate_cv_versions` | — | 17 | — |
 | `candidate_facts` | — | 7 | — |
 | `candidate_formatted_cvs` | — | 12 | — |
 | `candidate_identity_keys` | — | 7 | — |
@@ -1668,7 +1700,7 @@ erDiagram
 | `compensation_requests` | — | 12 | (token) |
 | `concept_vectors` | — | 5 | — |
 | `content_templates` | Requisitions & job content | 16 | — |
-| `copilot_messages` | Intelligence | 8 | — |
+| `copilot_messages` | Intelligence | 9 | — |
 | `demand_outlooks` | — | 4 | — |
 | `departments` | Organisations & masters | 8 | (orgId+name) |
 | `document_upload_links` | — | 12 | (token_hash) |
@@ -1693,6 +1725,16 @@ erDiagram
 | `job_descriptions` | Requisitions & job content | 18 | — |
 | `job_index_notifications` | — | 10 | — |
 | `master_items` | Organisations & masters | 8 | — |
+| `match_calibrations` | — | 7 | (orgId+layer) |
+| `match_eval_cases` | — | 11 | — |
+| `match_eval_items` | — | 11 | — |
+| `match_eval_regressions` | — | 7 | — |
+| `match_eval_runs` | — | 12 | — |
+| `match_fix_proposals` | — | 13 | — |
+| `match_review_answers` | — | 21 | — |
+| `match_review_batches` | — | 11 | — |
+| `match_reviewer_weights` | — | 9 | (orgId+userId) |
+| `match_reviews` | — | 18 | — |
 | `match_score_cache` | — | 6 | — |
 | `match_scores` | Candidates & pipeline | 29 | — |
 | `member_interviewer_profiles` | — | 9 | (member_id) |
@@ -1735,7 +1777,7 @@ erDiagram
 | `rate_limit_hits` | — | 3 | — |
 | `requirement_concepts` | — | 6 | — |
 | `requisition_board_postings` | — | 16 | (requisitionId+provider) |
-| `requisitions` | Requisitions & job content | 57 | (orgId+code) |
+| `requisitions` | Requisitions & job content | 58 | (orgId+code) |
 | `role_panels` | — | 9 | (requisitionId+level) |
 | `round_negotiations` | — | 22 | — |
 | `round_substitutes` | — | 11 | — |
@@ -1770,7 +1812,7 @@ erDiagram
 | `training_eval_results` | — | 13 | — |
 | `training_feedback` | — | 17 | — |
 | `training_inferences` | — | 22 | — |
-| `training_settings` | — | 6 | — |
+| `training_settings` | — | 8 | — |
 | `user_roles` | Identity & access | 4 | — |
 | `users` | Identity & access | 8 | (email) |
 | `voice_worker_heartbeat` | — | 4 | — |

@@ -16,6 +16,17 @@ import { talentAvailability } from "../agents/tools-ontology";
 import { cvKeywordSearch, cvLanguageSearch } from "../candidates/cv-language.server";
 import { candidateProfiles, MAX_PROFILES } from "../candidates/candidate-profiles.server";
 import { poolSearchPage } from "../thesaurus/pool-search.server";
+import type { CopilotReview } from "@/lib/match-review";
+import {
+  canReviewMatching,
+  matchQuality,
+  MatchQualityInput,
+  matchReviewForm,
+  proposeMatchReview,
+  ProposeReviewInput,
+  ReviewFormInput,
+  shortlistTargets,
+} from "./match-review-tools";
 import {
   FollowUpInput,
   followUpProblem,
@@ -61,7 +72,12 @@ type CopilotTool = {
   run: (ctx: CopilotCtx, input: never, state: TurnState) => Promise<unknown>;
 };
 
-type TurnState = { handoff: CopilotHandoff | null; followUp: FollowUp | null };
+type TurnState = {
+  handoff: CopilotHandoff | null;
+  followUp: FollowUp | null;
+  /** Match reviews on this answer: results to rate in chat, a review Aditi filled in. */
+  review: CopilotReview;
+};
 
 /** Tools that end the turn: the person answers before anything else runs. */
 const ASK_FOLLOW_UP = "ask_follow_up";
@@ -112,14 +128,23 @@ export const COPILOT_TOOLS: CopilotTool[] = [
     }),
     allowed: (s) => s.pool,
     untrusted: true,
-    run: (
+    run: async (
       ctx,
       i: {
         code: string;
         limit?: number;
         decision?: "all" | "shortlisted" | "rejected" | "held" | "open";
       },
-    ) => rankedShortlist(ctx, i),
+      state,
+    ) => {
+      const out = await rankedShortlist(ctx, i);
+      // The people who review matching can rate each listed result in chat.
+      if (canReviewMatching(ctx.scope)) {
+        const targets = shortlistTargets(out);
+        if (targets.length) state.review.targets = targets;
+      }
+      return out;
+    },
   },
   {
     name: "pending_approvals",
@@ -295,6 +320,36 @@ export const COPILOT_TOOLS: CopilotTool[] = [
     run: (ctx) => agentHealthSummary(ctx),
   },
   {
+    name: "match_quality",
+    description:
+      "How good JD ↔ CV matching is, from recruiters' reviews (thumbs up/down, the 'What's wrong?' answers, missed CVs reported, overrides and shortlist decisions). With a requisition code: that role's reviews, up and down, where people say the AI goes wrong (wrong CVs brought, score, ranking, CV misread), the questions they dispute most and what the AI said, missed CVs with why, answers that do not count (no CV line) or count half (rushed), and how many of Aditi's filled-in answers people kept. Without a code: the roles with the most reviews, most thumbs down first. Use for 'is matching any good for X', 'what do recruiters say is wrong', 'where is matching weakest'.",
+    input: MatchQualityInput,
+    allowed: canReviewMatching,
+    untrusted: true,
+    run: (ctx, i: { code?: string }) => matchQuality(ctx, i),
+  },
+  {
+    name: "match_review_form",
+    description:
+      "The review questions for one candidate on one role, exactly as the review sheet asks them: each question's layer and key, what the AI said, the allowed choices and reasons, which answers need a CV line, and the candidate's CV lines (id and text). Pass the requisition code and the candidate's page path as a tool returned it (/candidates/…). Call it before propose_match_review.",
+    input: ReviewFormInput,
+    allowed: canReviewMatching,
+    untrusted: true,
+    run: (ctx, i: { code: string; candidatePage: string }) => matchReviewForm(ctx, i),
+  },
+  {
+    name: "propose_match_review",
+    description:
+      "When the person tells you a matching result is wrong (a CV that should not be there, a score or requirement rated wrong, a skill marked missing that is in the CV, a CV misread, a good CV the agents missed), fill in the review for them: answers only for what they said, each with a key and a choice from match_review_form (and a reason code where it takes one). When an answer needs a CV line, pass the cvLineId of the line that shows it, only if the person's words or the CV line plainly support it; otherwise leave it out. The person sees a button that opens the review with your answers; nothing is saved until they check it and press Save.",
+    input: ProposeReviewInput,
+    allowed: canReviewMatching,
+    run: async (ctx, i: z.infer<typeof ProposeReviewInput>, state) => {
+      const { result, draft } = await proposeMatchReview(ctx, i);
+      if (draft) state.review.draft = draft;
+      return result;
+    },
+  },
+  {
     name: "propose_agent_handoff",
     description:
       "Propose handing work to the hiring agents when the person asks for something to be DONE (open a requisition, draft a JD, shortlist people, advertise a role). The person sees a button and the agents start only if they click it. Give a precise goal with every detail the person gave, and a one-line summary for the button.",
@@ -345,6 +400,7 @@ export function copilotSystem(base: string, injectionRules: string, scope: Copil
     "- When the person wants to see everyone, list them from cv_keyword_search page by page (offset = nextOffset) with the same keywords, match and filters; never run a different search to show 'the rest'.",
     "- A CV 'written in' a language is about the document, not the candidate's spoken languages: use cv_document_language. talent_availability matches spoken languages and keywords only — never present its results as CVs written in a language. If cv_document_language finds none, say so plainly.",
     "- When the person wants work done, describe what you would hand over and call propose_agent_handoff; never claim the work has started.",
+    "- When the person says a matching result is wrong or good (a candidate who should not be on a shortlist, a score that is off, a skill marked missing that is in the CV, a CV the agents missed), call match_review_form, then propose_match_review with only what they said, and tell them to check the answers and press Save. Never say the review is saved. For a plain 'this one is right', tell them to use the thumbs up beside the candidate. For how good matching is, use match_quality and quote its numbers.",
     "- Say a cause only when a tool returned data that shows it. If the data shows the symptom but not the cause, say the cause is unknown and name the one page or record that would show it. Never present a guess as a finding.",
     "",
     "FORMAT AND LENGTH:",
@@ -405,6 +461,8 @@ export type CopilotTurn = {
   /** The answer is a follow-up question; its replies are offered as buttons. */
   followUp?: { options: string[] } | null;
   failed?: string;
+  /** Match reviews on this answer (results to rate, a review to check and save). */
+  review?: CopilotReview | null;
 };
 
 export async function runCopilotTurn(input: {
@@ -430,7 +488,8 @@ export async function runCopilotTurn(input: {
     "\n",
   );
   const messages: AgentMessage[] = [...input.history];
-  const state: TurnState = { handoff: null, followUp: null };
+  const state: TurnState = { handoff: null, followUp: null, review: {} };
+  const review = () => (state.review.targets || state.review.draft ? state.review : null);
 
   for (let step = 0; step < COPILOT_MAX_STEPS; step++) {
     const last = step === COPILOT_MAX_STEPS - 1;
@@ -457,6 +516,7 @@ export async function runCopilotTurn(input: {
       return {
         answer: cut ? `${answer}…\n\n_(Answer cut short — ask for the rest.)_` : answer,
         handoff: state.handoff,
+        review: review(),
       };
     }
     messages.push({ role: "assistant", content: res.text, toolCalls: res.toolCalls });

@@ -565,6 +565,7 @@ essential** — without it the hiring agents never advance.
 | Screening-kit preparation                                          | `/api/public/screening-prep`       | `*/5 * * * *`              |
 | HRMS employee sync                                                 | `/api/public/sync-hrms`            | `*/15 * * * *`             |
 | Job-board application sync                                         | `/api/public/board-sync`           | `*/15 * * * *`             |
+| Match-review check and fix proposals                               | `/api/public/match-eval-sweep`     | `0 2 * * *`                |
 | Candidate re-sync and scoring                                      | `/api/public/sync-candidates`      | `0 * * * *`                |
 
 ```bash
@@ -582,6 +583,7 @@ add_job inbox-sync       "*/10 * * * *" /api/public/inbox-sync
 add_job screening-prep   "*/5 * * * *"  /api/public/screening-prep
 add_job sync-hrms        "*/15 * * * *" /api/public/sync-hrms
 add_job board-sync       "*/15 * * * *" /api/public/board-sync
+add_job match-eval-sweep "0 2 * * *"    /api/public/match-eval-sweep
 add_job sync-candidates  "0 * * * *"    /api/public/sync-candidates
 ```
 

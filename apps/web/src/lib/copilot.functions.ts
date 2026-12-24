@@ -6,6 +6,7 @@ import { db } from "../server/db";
 import { copilotMessages } from "@db/schema";
 import { requireOrg } from "./auth.middleware";
 import { manualFor } from "@/lib/user-manual";
+import type { CopilotReview } from "@/lib/match-review";
 import { NAV_GROUPS } from "@/components/nav-config";
 
 /** Every page in the menu, from the same source as the sidebar so the list cannot drift. */
@@ -26,6 +27,8 @@ export type CopilotMessage = {
   handoff: { goal: string; summary: string } | null;
   /** A follow-up question about a search: the replies offered as buttons. */
   followUp?: { options: string[] } | null;
+  /** Match results to rate in chat, or a review Aditi filled in to check and save. */
+  review?: CopilotReview | null;
   createdAt: string;
 };
 
@@ -40,6 +43,7 @@ export const copilotHistory = createServerFn({ method: "GET" })
         content: copilotMessages.content,
         handoff: copilotMessages.handoff,
         followUp: copilotMessages.followUp,
+        review: copilotMessages.review,
         createdAt: copilotMessages.createdAt,
       })
       .from(copilotMessages)
@@ -54,6 +58,7 @@ export const copilotHistory = createServerFn({ method: "GET" })
       content: r.content,
       handoff: r.handoff ?? null,
       followUp: r.followUp ?? null,
+      review: r.review ?? null,
       createdAt: r.createdAt.toISOString(),
     }));
   });
@@ -112,9 +117,12 @@ USER MANUAL (authoritative product documentation):
 ${manualFor(question)}`;
 
 export type CopilotAnswer = {
+  /** The stored answer, so a review Aditi filled in can be linked when it is saved. */
+  messageId: string;
   answer: string;
   handoff: { goal: string; summary: string } | null;
   followUp: { options: string[] } | null;
+  review: CopilotReview | null;
 };
 
 export const askCopilot = createServerFn({ method: "POST" })
@@ -161,19 +169,26 @@ export const askCopilot = createServerFn({ method: "POST" })
       ? `I could not complete that: ${result.failed}`
       : result.answer || "I could not produce an answer for that.";
 
-    await db.insert(copilotMessages).values({
-      userId: context.userId,
-      orgId: context.orgId,
-      role: "assistant",
-      content: answer,
-      handoff: result.handoff,
-      followUp: result.failed ? null : (result.followUp ?? null),
-    });
+    const review = result.failed ? null : (result.review ?? null);
+    const [stored] = await db
+      .insert(copilotMessages)
+      .values({
+        userId: context.userId,
+        orgId: context.orgId,
+        role: "assistant",
+        content: answer,
+        handoff: result.handoff,
+        followUp: result.failed ? null : (result.followUp ?? null),
+        review,
+      })
+      .returning({ id: copilotMessages.id });
 
     return {
+      messageId: stored!.id,
       answer,
       handoff: result.handoff,
       followUp: result.failed ? null : (result.followUp ?? null),
+      review,
     };
   });
 

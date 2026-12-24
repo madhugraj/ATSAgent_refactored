@@ -307,7 +307,7 @@
   "nodeImports": false
  },
  "src/components/Copilot.tsx": {
-  "lines": 406,
+  "lines": 418,
   "deps": [
    "src/lib/copilot.functions.ts",
    "src/lib/user-manual.ts",
@@ -316,6 +316,7 @@
    "src/hooks/useOrg.ts",
    "src/components/AditiMark.tsx",
    "src/components/AgentMarkdown.tsx",
+   "src/components/match-review/MatchReview.tsx",
    "src/components/ui/button.tsx"
   ],
   "ext": [
@@ -1496,6 +1497,65 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/components/match-review/MatchFixes.tsx": {
+  "lines": 581,
+  "deps": [
+   "src/components/ui/badge.tsx",
+   "src/components/ui/button.tsx",
+   "src/components/ui/checkbox.tsx",
+   "src/components/ui/select.tsx",
+   "src/hooks/useOrg.ts",
+   "src/lib/match-fixes.ts",
+   "src/lib/match-eval.functions.ts"
+  ],
+  "ext": [
+   "@tanstack/react-query",
+   "@tanstack/react-start",
+   "react",
+   "sonner"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/components/match-review/MatchReview.tsx": {
+  "lines": 693,
+  "deps": [
+   "src/components/ui/button.tsx",
+   "src/components/ui/input.tsx",
+   "src/components/ui/label.tsx",
+   "src/components/ui/select.tsx",
+   "src/components/ui/sheet.tsx",
+   "src/lib/match-confidence.ts",
+   "src/lib/match-review.ts",
+   "src/lib/match-review.functions.ts",
+   "src/components/match-review/use-match-review.ts"
+  ],
+  "ext": [
+   "@tanstack/react-query",
+   "@tanstack/react-start",
+   "lucide-react",
+   "react",
+   "sonner"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/components/match-review/use-match-review.ts": {
+  "lines": 68,
+  "deps": [
+   "src/hooks/useOrg.ts",
+   "src/lib/match-review.ts",
+   "src/lib/match-confidence.ts",
+   "src/lib/match-review.functions.ts"
+  ],
+  "ext": [
+   "@tanstack/react-query",
+   "@tanstack/react-start",
+   "react"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/components/merge-review.tsx": {
   "lines": 71,
   "deps": [
@@ -1509,7 +1569,7 @@
   "nodeImports": false
  },
  "src/components/nav-config.ts": {
-  "lines": 500,
+  "lines": 510,
   "deps": [
    "src/lib/capabilities.ts",
    "src/hooks/useNavCtx.ts"
@@ -2548,7 +2608,7 @@
   "nodeImports": false
  },
  "src/lib/capabilities.ts": {
-  "lines": 423,
+  "lines": 426,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -2756,12 +2816,13 @@
   "nodeImports": false
  },
  "src/lib/copilot.functions.ts": {
-  "lines": 326,
+  "lines": 341,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/auth.middleware.ts",
    "src/lib/user-manual.ts",
+   "src/lib/match-review.ts",
    "src/components/nav-config.ts",
    "src/server/copilot/data.server.ts",
    "src/server/copilot/copilot.server.ts",
@@ -4361,6 +4422,53 @@
   "serverFn": true,
   "nodeImports": false
  },
+ "src/lib/match-confidence.ts": {
+  "lines": 655,
+  "deps": [
+   "src/lib/match-review.ts"
+  ],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/match-eval.functions.ts": {
+  "lines": 293,
+  "deps": [
+   "src/lib/auth.middleware.ts",
+   "src/lib/capabilities.server.ts",
+   "src/server/match-eval/workbench.server.ts",
+   "src/server/guards.ts",
+   "src/server/audit.ts",
+   "src/server/db.ts",
+   "drizzle/schema.ts",
+   "src/server/match-eval/fixes.server.ts",
+   "src/server/match-eval/calibration.server.ts",
+   "src/server/match-eval/reviewers.server.ts"
+  ],
+  "ext": [
+   "@tanstack/react-start",
+   "zod",
+   "drizzle-orm"
+  ],
+  "serverFn": true,
+  "nodeImports": false
+ },
+ "src/lib/match-fairness.ts": {
+  "lines": 200,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/match-fixes.ts": {
+  "lines": 376,
+  "deps": [
+   "src/lib/match-review.ts"
+  ],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/match-persist.server.ts": {
   "lines": 339,
   "deps": [
@@ -4393,8 +4501,35 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/lib/match-review.functions.ts": {
+  "lines": 173,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/server/db.ts",
+   "src/lib/match-review.ts",
+   "src/lib/auth.middleware.ts",
+   "src/lib/capabilities.server.ts",
+   "src/server/guards.ts",
+   "src/server/match-eval/reviews.server.ts",
+   "src/server/match-eval/confidence.server.ts"
+  ],
+  "ext": [
+   "@tanstack/react-start",
+   "drizzle-orm",
+   "zod"
+  ],
+  "serverFn": true,
+  "nodeImports": false
+ },
+ "src/lib/match-review.ts": {
+  "lines": 420,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/matching.functions.ts": {
-  "lines": 928,
+  "lines": 945,
   "deps": [
    "src/lib/ai-timeouts.ts",
    "src/server/db.ts",
@@ -4415,7 +4550,9 @@
    "src/lib/match-persist.server.ts",
    "src/lib/score-reuse.server.ts",
    "src/lib/intake.server.ts",
-   "src/server/audit.ts"
+   "src/server/audit.ts",
+   "src/server/match-eval/reviews.server.ts",
+   "src/lib/match-review.ts"
   ],
   "ext": [
    "drizzle-orm",
@@ -6182,7 +6319,7 @@
   "nodeImports": false
  },
  "src/lib/shortlist.server.ts": {
-  "lines": 516,
+  "lines": 513,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -6192,7 +6329,8 @@
    "src/server/guards.ts",
    "src/lib/pipeline.server.ts",
    "src/server/audit.ts",
-   "src/server/training/capture.server.ts"
+   "src/server/match-eval/reviews.server.ts",
+   "src/lib/match-review.ts"
   ],
   "ext": [
    "drizzle-orm",
@@ -6387,7 +6525,7 @@
   "nodeImports": false
  },
  "src/lib/user-manual.ts": {
-  "lines": 803,
+  "lines": 809,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -6519,7 +6657,7 @@
   "nodeImports": false
  },
  "src/routeTree.gen.ts": {
-  "lines": 1954,
+  "lines": 1996,
   "deps": [
    "src/routes/__root.tsx",
    "src/routes/index.tsx",
@@ -6538,6 +6676,7 @@
    "src/routes/integrations.tsx",
    "src/routes/jd-import.tsx",
    "src/routes/masters.tsx",
+   "src/routes/match-quality.tsx",
    "src/routes/matching.tsx",
    "src/routes/offers.tsx",
    "src/routes/org-profile.tsx",
@@ -6602,6 +6741,7 @@
    "src/routes/api/public/distribution.ts",
    "src/routes/api/public/inbound-email.ts",
    "src/routes/api/public/inbox-sync.ts",
+   "src/routes/api/public/match-eval-sweep.ts",
    "src/routes/api/public/process-email-outbox.ts",
    "src/routes/api/public/screening-prep.ts",
    "src/routes/api/public/sync-candidates.ts",
@@ -7103,6 +7243,20 @@
    "src/server/crypto.ts",
    "src/server/db.ts",
    "drizzle/schema.ts"
+  ],
+  "ext": [
+   "@tanstack/react-router"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/routes/api/public/match-eval-sweep.ts": {
+  "lines": 37,
+  "deps": [
+   "src/server/cron-auth.ts",
+   "src/server/match-eval/fixes.server.ts",
+   "src/server/org-scope.ts",
+   "src/server/log.ts"
   ],
   "ext": [
    "@tanstack/react-router"
@@ -7865,8 +8019,37 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/routes/match-quality.tsx": {
+  "lines": 541,
+  "deps": [
+   "src/components/ats.tsx",
+   "src/components/match-review/MatchReview.tsx",
+   "src/components/match-review/use-match-review.ts",
+   "src/components/match-review/MatchFixes.tsx",
+   "src/components/ui/badge.tsx",
+   "src/components/ui/button.tsx",
+   "src/components/ui/input.tsx",
+   "src/components/ui/label.tsx",
+   "src/components/ui/switch.tsx",
+   "src/hooks/useOrg.ts",
+   "src/lib/match-eval.functions.ts",
+   "src/lib/match-review.functions.ts",
+   "src/lib/match-review.ts",
+   "src/lib/route-guard.ts"
+  ],
+  "ext": [
+   "@tanstack/react-router",
+   "@tanstack/react-query",
+   "@tanstack/react-start",
+   "react",
+   "sonner",
+   "zod"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/routes/matching.tsx": {
-  "lines": 1941,
+  "lines": 1982,
   "deps": [
    "src/lib/year-band.ts",
    "src/lib/route-guard.ts",
@@ -7881,6 +8064,8 @@
    "src/lib/integrations.functions.ts",
    "src/lib/shortlist.ts",
    "src/lib/pool.functions.ts",
+   "src/components/match-review/MatchReview.tsx",
+   "src/components/match-review/use-match-review.ts",
    "src/lib/shortlist.functions.ts",
    "src/components/ui/dropdown-menu.tsx",
    "src/components/WeightGrid.tsx",
@@ -8447,7 +8632,7 @@
   "nodeImports": false
  },
  "src/routes/shortlists.$requisitionId.tsx": {
-  "lines": 587,
+  "lines": 639,
   "deps": [
    "src/components/ats.tsx",
    "src/components/CvPreview.tsx",
@@ -8459,7 +8644,11 @@
    "src/lib/route-guard.ts",
    "src/components/ShortlistCvExport.tsx",
    "src/lib/shortlist.ts",
-   "src/components/MatchFunnel.tsx"
+   "src/components/MatchFunnel.tsx",
+   "src/components/match-review/MatchReview.tsx",
+   "src/components/match-review/use-match-review.ts",
+   "src/lib/match-confidence.ts",
+   "src/lib/match-review.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -9677,7 +9866,7 @@
   "nodeImports": false
  },
  "src/server/ai-usage.ts": {
-  "lines": 213,
+  "lines": 216,
   "deps": [
    "src/server/agents/context.ts",
    "src/server/db.ts",
@@ -10006,9 +10195,10 @@
   "nodeImports": false
  },
  "src/server/candidates/profile-match.server.ts": {
-  "lines": 1600,
+  "lines": 1711,
   "deps": [
    "src/lib/year-band.ts",
+   "src/lib/match-review.ts",
    "src/server/candidates/cv-facts.server.ts",
    "drizzle/schema.ts",
    "src/lib/jd-requirements.ts",
@@ -10071,13 +10261,14 @@
   "nodeImports": false
  },
  "src/server/candidates/versions.server.ts": {
-  "lines": 712,
+  "lines": 715,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
    "src/server/log.ts",
    "src/lib/ai-gateway.server.ts",
    "src/server/agents/context.ts",
+   "src/server/match-eval/confidence.server.ts",
    "src/server/ai-spend-cap.ts",
    "src/server/candidates/profile-match.server.ts"
   ],
@@ -10110,7 +10301,7 @@
   "nodeImports": false
  },
  "src/server/copilot/copilot.server.ts": {
-  "lines": 499,
+  "lines": 559,
   "deps": [
    "src/lib/copilot-scope.ts",
    "src/lib/ai-gateway.server.ts",
@@ -10120,6 +10311,8 @@
    "src/server/candidates/cv-language.server.ts",
    "src/server/candidates/candidate-profiles.server.ts",
    "src/server/thesaurus/pool-search.server.ts",
+   "src/lib/match-review.ts",
+   "src/server/copilot/match-review-tools.ts",
    "src/server/copilot/follow-up.ts",
    "src/server/copilot/data.server.ts"
   ],
@@ -10155,6 +10348,25 @@
   "lines": 83,
   "deps": [],
   "ext": [
+   "zod"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/copilot/match-review-tools.ts": {
+  "lines": 220,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/copilot-scope.ts",
+   "src/lib/match-review.ts",
+   "src/server/db.ts",
+   "src/server/copilot/data.server.ts",
+   "src/lib/capabilities.server.ts",
+   "src/server/match-eval/quality.server.ts",
+   "src/server/match-eval/reviews.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm",
    "zod"
   ],
   "serverFn": false,
@@ -10498,6 +10710,143 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/server/match-eval/calibration.server.ts": {
+  "lines": 219,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/match-confidence.ts",
+   "src/lib/match-review.ts",
+   "src/server/db.ts",
+   "src/server/match-eval/reviewers.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/match-eval/confidence.server.ts": {
+  "lines": 341,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/match-confidence.ts",
+   "src/lib/match-review.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/server/match-eval/fixes.server.ts",
+   "src/server/match-eval/calibration.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/match-eval/fairness.server.ts": {
+  "lines": 107,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/match-fairness.ts",
+   "src/server/db.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/match-eval/fixes.server.ts": {
+  "lines": 957,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/match-fixes.ts",
+   "src/lib/match-review.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/server/training/capture.server.ts",
+   "src/server/match-eval/reviewers.server.ts",
+   "src/server/audit.ts",
+   "src/server/match-eval/fairness.server.ts",
+   "src/server/thesaurus/thesaurus.server.ts",
+   "src/lib/term-norm.ts",
+   "src/server/match-eval/calibration.server.ts",
+   "src/lib/requisitions.server.ts",
+   "src/server/candidates/profile-match.server.ts",
+   "src/lib/match-confidence.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/match-eval/quality.server.ts": {
+  "lines": 229,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/match-review.ts",
+   "src/server/db.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/match-eval/reviewers.server.ts": {
+  "lines": 342,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/match-confidence.ts",
+   "src/lib/match-fixes.ts",
+   "src/lib/match-review.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/server/match-eval/reviews.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/match-eval/reviews.server.ts": {
+  "lines": 740,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/match-review.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/server/match-eval/confidence.server.ts",
+   "src/lib/match-confidence.ts",
+   "src/server/match-eval/workbench.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/match-eval/workbench.server.ts": {
+  "lines": 690,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/match-confidence.ts",
+   "src/lib/match-review.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/server/match-eval/confidence.server.ts",
+   "src/server/ai-spend-cap.ts",
+   "src/server/candidates/profile-match.server.ts",
+   "src/server/match-eval/reviewers.server.ts",
+   "src/server/match-eval/quality.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/server/ontology/concept-ontology.server.ts": {
   "lines": 415,
   "deps": [
@@ -10785,7 +11134,7 @@
   "nodeImports": true
  },
  "src/server/rls-tables.ts": {
-  "lines": 150,
+  "lines": 160,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -11730,7 +12079,7 @@
   "nodeImports": false
  },
  "drizzle/schema.ts": {
-  "lines": 6286,
+  "lines": 6727,
   "deps": [
    "src/server/crypto.ts",
    "src/lib/interview-plan.ts",

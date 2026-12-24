@@ -87,6 +87,9 @@ src/components/home/RequisitionPipelines.tsx,web/src,web,planned,apps/web/src/co
 src/components/interviews/ConfirmLine.tsx,web/src,web,planned,apps/web/src/components/interviews/ConfirmLine.tsx
 src/components/interviews/PanelChanges.tsx,web/src,web,planned,apps/web/src/components/interviews/PanelChanges.tsx
 src/components/job-card.tsx,web/src,web,planned,apps/web/src/components/job-card.tsx
+src/components/match-review/MatchFixes.tsx,web/src,web,planned,apps/web/src/components/match-review/MatchFixes.tsx
+src/components/match-review/MatchReview.tsx,web/src,web,planned,apps/web/src/components/match-review/MatchReview.tsx
+src/components/match-review/use-match-review.ts,web/src,web,planned,apps/web/src/components/match-review/use-match-review.ts
 src/components/merge-review.tsx,web/src,web,planned,apps/web/src/components/merge-review.tsx
 src/components/nav-config.ts,web/src,web,planned,apps/web/src/components/nav-config.ts
 src/components/ops-layout.tsx,web/src,web,planned,apps/web/src/components/ops-layout.tsx
@@ -293,8 +296,14 @@ src/lib/manual-export.ts,desk,shared,planned,apps/web/src/lib/manual-export.ts
 src/lib/market.functions.ts,web/server-fn,web,planned,apps/web/src/lib/market.functions.ts
 src/lib/market.server.ts,offers,server,moved,packages/offers/src/server/market.server.ts
 src/lib/master.functions.ts,web/server-fn,web,planned,apps/web/src/lib/master.functions.ts
+src/lib/match-confidence.ts,matching,shared,planned,apps/web/src/lib/match-confidence.ts
+src/lib/match-eval.functions.ts,web/server-fn,web,planned,apps/web/src/lib/match-eval.functions.ts
+src/lib/match-fairness.ts,matching,shared,planned,apps/web/src/lib/match-fairness.ts
+src/lib/match-fixes.ts,matching,shared,planned,apps/web/src/lib/match-fixes.ts
 src/lib/match-persist.server.ts,matching,server,planned,apps/web/src/lib/match-persist.server.ts
 src/lib/match-persist.ts,matching,shared,planned,apps/web/src/lib/match-persist.ts
+src/lib/match-review.functions.ts,web/server-fn,web,planned,apps/web/src/lib/match-review.functions.ts
+src/lib/match-review.ts,matching,shared,planned,apps/web/src/lib/match-review.ts
 src/lib/matching.functions.ts,web/server-fn,web,planned,apps/web/src/lib/matching.functions.ts
 src/lib/matching.server.ts,matching,server,moved,packages/matching/src/server/matching.server.ts
 src/lib/meeting-ref.ts,std,shared,moved,packages/std/src/shared/meeting-ref.ts
@@ -476,6 +485,7 @@ src/routes/api/public/integrations/google/callback.ts,web/src,web,planned,apps/w
 src/routes/api/public/integrations/microsoft/callback.ts,web/src,web,planned,apps/web/src/routes/api/public/integrations/microsoft/callback.ts
 src/routes/api/public/integrations/zoom/callback.ts,web/src,web,planned,apps/web/src/routes/api/public/integrations/zoom/callback.ts
 src/routes/api/public/linkedin/callback.ts,web/src,web,planned,apps/web/src/routes/api/public/linkedin/callback.ts
+src/routes/api/public/match-eval-sweep.ts,web/src,web,planned,apps/web/src/routes/api/public/match-eval-sweep.ts
 src/routes/api/public/process-email-outbox.ts,web/src,web,planned,apps/web/src/routes/api/public/process-email-outbox.ts
 src/routes/api/public/screening-prep.ts,web/src,web,planned,apps/web/src/routes/api/public/screening-prep.ts
 src/routes/api/public/sync-candidates.ts,web/src,web,planned,apps/web/src/routes/api/public/sync-candidates.ts
@@ -507,6 +517,7 @@ src/routes/interviews.index.tsx,web/src,web,planned,apps/web/src/routes/intervie
 src/routes/interviews.mine.tsx,web/src,web,planned,apps/web/src/routes/interviews.mine.tsx
 src/routes/jd-import.tsx,web/src,web,planned,apps/web/src/routes/jd-import.tsx
 src/routes/masters.tsx,web/src,web,planned,apps/web/src/routes/masters.tsx
+src/routes/match-quality.tsx,web/src,web,planned,apps/web/src/routes/match-quality.tsx
 src/routes/matching.tsx,web/src,web,planned,apps/web/src/routes/matching.tsx
 src/routes/negotiate.$token.tsx,web/src,web,planned,apps/web/src/routes/negotiate.$token.tsx
 src/routes/offer.$token.tsx,web/src,web,planned,apps/web/src/routes/offer.$token.tsx
@@ -635,6 +646,7 @@ src/server/compress.ts,platform-http,server,planned,apps/web/src/server/compress
 src/server/copilot/copilot.server.ts,desk,server,planned,apps/web/src/server/copilot/copilot.server.ts
 src/server/copilot/data.server.ts,desk,server,planned,apps/web/src/server/copilot/data.server.ts
 src/server/copilot/follow-up.ts,desk,server,planned,apps/web/src/server/copilot/follow-up.ts
+src/server/copilot/match-review-tools.ts,desk,server,planned,apps/web/src/server/copilot/match-review-tools.ts
 src/server/cron-auth.ts,platform-http,server,moved,packages/platform-http/src/server/cron-auth.ts
 src/server/crypto.ts,security,server,moved,packages/security/src/server/crypto.ts
 src/server/db.ts,db,server,moved,packages/db/src/server/db.ts
@@ -658,6 +670,14 @@ src/server/insights.server.ts,analytics,server,planned,apps/web/src/server/insig
 src/server/integration-seeds.server.ts,org,server,planned,apps/web/src/server/integration-seeds.server.ts
 src/server/link-scope.ts,db,server,planned,apps/web/src/server/link-scope.ts
 src/server/log.ts,observability,server,moved,packages/observability/src/server/log.ts
+src/server/match-eval/calibration.server.ts,matching,server,planned,apps/web/src/server/match-eval/calibration.server.ts
+src/server/match-eval/confidence.server.ts,matching,server,planned,apps/web/src/server/match-eval/confidence.server.ts
+src/server/match-eval/fairness.server.ts,matching,server,planned,apps/web/src/server/match-eval/fairness.server.ts
+src/server/match-eval/fixes.server.ts,matching,server,planned,apps/web/src/server/match-eval/fixes.server.ts
+src/server/match-eval/quality.server.ts,matching,server,planned,apps/web/src/server/match-eval/quality.server.ts
+src/server/match-eval/reviewers.server.ts,matching,server,planned,apps/web/src/server/match-eval/reviewers.server.ts
+src/server/match-eval/reviews.server.ts,matching,server,planned,apps/web/src/server/match-eval/reviews.server.ts
+src/server/match-eval/workbench.server.ts,matching,server,planned,apps/web/src/server/match-eval/workbench.server.ts
 src/server/ontology/concept-ontology.server.ts,analytics,server,planned,apps/web/src/server/ontology/concept-ontology.server.ts
 src/server/ontology/requirement-supply.server.ts,analytics,server,planned,apps/web/src/server/ontology/requirement-supply.server.ts
 src/server/org-agreements.server.ts,legal,server,moved,packages/legal/src/server/org-agreements.server.ts

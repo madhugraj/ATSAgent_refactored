@@ -559,6 +559,23 @@ export const requisitions = pgTable(
     weightImpact: integer("weight_impact").notNull().default(10),
     weightEducation: integer("weight_education").notNull().default(10),
     weightSocial: integer("weight_social").notNull().default(15),
+    /**
+     * Requirement rules accepted from match reviews (migration 0151; plan §9):
+     * the pool ranking holds "strict" (met only when shown in the work) or
+     * "lenient" (a listed skill counts as met) for that requirement.
+     */
+    requirementRules: jsonb("requirement_rules")
+      .$type<
+        {
+          key: string;
+          requirement: string;
+          rule: "strict" | "lenient";
+          by: string;
+          at: string;
+        }[]
+      >()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     /** Organisation-specific scoring dimensions (label + scoring hint + weight). */
     customWeights: jsonb("custom_weights")
       .$type<{ key: string; label: string; hint: string; weight: number }[]>()
@@ -1005,6 +1022,15 @@ export const candidateCvVersions = pgTable(
       .default("pending"),
     extractionAttempts: integer("extraction_attempts").notNull().default(0),
     extractionLeaseUntil: timestamp("extraction_lease_until", { withTimezone: true }),
+    /**
+     * How sure the CV read is, 0–1 (migration 0147, src/lib/match-confidence.ts):
+     * text quality, cross-checks and grounding, with each check and the rule
+     * version that computed it.
+     */
+    parseConfidence: numeric("parse_confidence", { precision: 4, scale: 3 }),
+    parseChecks:
+      jsonb("parse_checks").$type<{ key: string; ok: boolean; score: number; detail: string }[]>(),
+    parseConfidenceVersion: text("parse_confidence_version"),
     submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -2234,6 +2260,26 @@ export const emailSettings = pgTable(
   (t) => [uniqueIndex("email_settings_org_key").on(t.orgId)],
 );
 
+type CopilotReviewRef = {
+  requisitionId: string;
+  candidateId: string;
+  subjectKind: "pipeline_score" | "pool_rank" | "unsurfaced";
+};
+/** Mirrors CopilotReview in src/lib/match-review.ts. */
+export type CopilotMessageReview = {
+  targets?: (CopilotReviewRef & { label: string })[];
+  draft?: CopilotReviewRef & {
+    candidateLabel: string;
+    answers: {
+      layer: "parse" | "retrieval" | "scoring" | "rank";
+      key: string;
+      answer: string;
+      reasonCode?: string | null | undefined;
+      claimId?: string | null | undefined;
+    }[];
+  };
+};
+
 export const copilotMessages = pgTable("copilot_messages", {
   id: uuid("id").primaryKey().defaultRandom(),
   orgId: uuid("org_id").references(() => organizations.id, { onDelete: "cascade" }),
@@ -2252,6 +2298,12 @@ export const copilotMessages = pgTable("copilot_messages", {
    * cap Aditi at two in a row (src/server/copilot/follow-up.ts).
    */
   followUp: jsonb("follow_up").$type<{ options: string[] }>(),
+  /**
+   * Match reviews on this answer (migration 0146): the results Aditi listed,
+   * which the person can rate in chat, and a review she filled in for the
+   * person to check and save (src/lib/match-review.ts, CopilotReview).
+   */
+  review: jsonb("review").$type<CopilotMessageReview>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -4455,10 +4507,28 @@ export const trainingSettings = pgTable(
     consentedBy: uuid("consented_by").references(() => users.id, { onDelete: "set null" }),
     consentedAt: timestamp("consented_at", { withTimezone: true }),
     retentionDays: integer("retention_days").notNull().default(730),
+    /**
+     * AI reviews of CVs never shown, per match-evaluation run (migration 0148;
+     * docs/match-evaluation-plan.md §7.3): 0 turns the probe off. Owner-set.
+     */
+    probeBudget: integer("probe_budget").notNull().default(20),
+    /**
+     * When match-review answers are gathered into a batch for an admin to check
+     * (migration 0149; plan §10): dynamic = 100 new answers or 7 days.
+     */
+    reviewCheckCadence: text("review_check_cadence")
+      .$type<"dynamic" | "weekly" | "fortnightly">()
+      .notNull()
+      .default("weekly"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     check("training_settings_retention_days_check", sql`${t.retentionDays} between 30 and 3650`),
+    check("training_settings_probe_budget_check", sql`${t.probeBudget} between 0 and 100`),
+    check(
+      "training_settings_review_cadence_check",
+      sql`${t.reviewCheckCadence} in ('dynamic','weekly','fortnightly')`,
+    ),
   ],
 );
 
@@ -6215,6 +6285,377 @@ export const profileMatchScores = pgTable(
       "profile_match_scores_decision_check",
       sql`${t.decision} is null or ${t.decision} in ('shortlisted','rejected','held')`,
     ),
+  ],
+);
+
+/**
+ * A person's review of one matching result (docs/match-evaluation-plan.md §4):
+ * thumbs up or down on a scored row, the short "What's wrong?" form, a CV the
+ * agents never showed, or a hiring decision recorded as a verdict. It judges
+ * the AI only — it never moves a candidate. `snapshot` is what the reviewer
+ * saw, read on the server (no model or vendor names).
+ */
+export type MatchReviewSubject = "pipeline_score" | "pool_rank" | "unsurfaced";
+export type MatchReviewEntry = "thumb" | "missing" | "decision" | "workbench" | "spot_check";
+export type EvalStratum = "top" | "cutoff" | "low_confidence" | "spot_check" | "never_shown";
+
+/**
+ * One evaluation of one role's matching (migration 0148; plan §7.3): a sample
+ * of its results by stratum, reviewed until the stop rule, with the role's
+ * measured agreement before and after.
+ */
+export const matchEvalRuns = pgTable(
+  "match_eval_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    requisitionId: uuid("requisition_id")
+      .notNull()
+      .references(() => requisitions.id, { onDelete: "cascade" }),
+    status: text("status").$type<"open" | "done">().notNull().default("open"),
+    confidenceBefore: jsonb("confidence_before").$type<Record<string, unknown>>(),
+    confidenceAfter: jsonb("confidence_after").$type<Record<string, unknown>>(),
+    /** The role's measured agreement after each answer (for the stop rule). */
+    progress: jsonb("progress")
+      .$type<{ at: string; answers: number; value: number }[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    probe: jsonb("probe").$type<{
+      budget: number;
+      judged: number;
+      likelyMissed: number;
+      skipped: string | null;
+    }>(),
+    stopReason: text("stop_reason"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("match_eval_runs_org_req_idx").on(t.orgId, t.requisitionId, t.createdAt),
+    check("match_eval_runs_status_check", sql`${t.status} in ('open','done')`),
+  ],
+);
+
+/** One sampled result in an evaluation run; cascades with the candidate. */
+export const matchEvalItems = pgTable(
+  "match_eval_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => matchEvalRuns.id, { onDelete: "cascade" }),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    subjectKind: text("subject_kind").$type<MatchReviewSubject>().notNull(),
+    stratum: text("stratum").$type<EvalStratum>().notNull(),
+    confidence: numeric("confidence", { precision: 4, scale: 3 }),
+    impact: numeric("impact", { precision: 3, scale: 2 }).notNull().default("0.5"),
+    /** The probe's AI score for a CV never shown, when probed. */
+    probeScore: integer("probe_score"),
+    /** Also shown to a second reviewer, to measure agreement (20% of items). */
+    overlap: boolean("overlap").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("match_eval_items_run_cand_idx").on(t.runId, t.candidateId, t.subjectKind),
+    index("match_eval_items_org_idx").on(t.orgId),
+    check(
+      "match_eval_items_subject_check",
+      sql`${t.subjectKind} in ('pipeline_score','pool_rank','unsurfaced')`,
+    ),
+    check(
+      "match_eval_items_stratum_check",
+      sql`${t.stratum} in ('top','cutoff','low_confidence','spot_check','never_shown')`,
+    ),
+  ],
+);
+
+export type MatchFixKind = "glossary_term" | "requirement_rule" | "weight_change" | "parse_issue";
+
+/**
+ * A change the reviews suggest (migration 0149; plan §9). Nothing applies
+ * without a person; a weight change stays locked. Holds counts and terms only.
+ */
+export const matchFixProposals = pgTable(
+  "match_fix_proposals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    requisitionId: uuid("requisition_id").references(() => requisitions.id, {
+      onDelete: "cascade",
+    }),
+    kind: text("kind").$type<MatchFixKind>().notNull(),
+    status: text("status")
+      .$type<"open" | "locked" | "accepted" | "dismissed">()
+      .notNull()
+      .default("open"),
+    dedupeKey: text("dedupe_key").notNull(),
+    title: text("title").notNull(),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+    evidence: jsonb("evidence").$type<Record<string, unknown>>().notNull().default({}),
+    decidedBy: uuid("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("match_fix_proposals_key_idx").on(t.orgId, t.kind, t.dedupeKey),
+    check(
+      "match_fix_proposals_kind_check",
+      sql`${t.kind} in ('glossary_term','requirement_rule','weight_change','parse_issue')`,
+    ),
+    check(
+      "match_fix_proposals_status_check",
+      sql`${t.status} in ('open','locked','accepted','dismissed')`,
+    ),
+  ],
+);
+
+/**
+ * Review answers gathered on the organisation's cadence for an admin to check
+ * before any is copied to training data (migration 0149; plan §10).
+ */
+export const matchReviewBatches = pgTable(
+  "match_review_batches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    status: text("status").$type<"ready" | "approved" | "rejected">().notNull().default("ready"),
+    periodStart: timestamp("period_start", { withTimezone: true }),
+    periodEnd: timestamp("period_end", { withTimezone: true }).notNull().defaultNow(),
+    answers: integer("answers").notNull().default(0),
+    stats: jsonb("stats").$type<Record<string, unknown>>().notNull().default({}),
+    /** Answers copied to training_feedback on approval (0 without consent). */
+    released: integer("released").notNull().default(0),
+    decidedBy: uuid("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("match_review_batches_org_idx").on(t.orgId, t.createdAt),
+    check("match_review_batches_status_check", sql`${t.status} in ('ready','approved','rejected')`),
+  ],
+);
+
+/**
+ * An organisation's calibration of "% sure" for one layer (migration 0150;
+ * plan §6): an isotonic map from shown confidence to how often reviewers
+ * agreed, fitted from 200+ counted answers.
+ */
+export const matchCalibrations = pgTable(
+  "match_calibrations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    layer: text("layer").$type<"parse" | "retrieval" | "scoring">().notNull(),
+    /** Step points: up to `x` shown, reviewers agreed `y` of the time. */
+    points: jsonb("points")
+      .$type<{ x: number; y: number }[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    answers: integer("answers").notNull().default(0),
+    version: text("version").notNull(),
+    fittedAt: timestamp("fitted_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("match_calibrations_org_layer_idx").on(t.orgId, t.layer),
+    check("match_calibrations_layer_check", sql`${t.layer} in ('parse','retrieval','scoring')`),
+  ],
+);
+
+/** A reviewer's weight from agreement with others and with outcomes (migration 0151). */
+export const matchReviewerWeights = pgTable(
+  "match_reviewer_weights",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    overlaps: integer("overlaps").notNull().default(0),
+    kappa: numeric("kappa", { precision: 4, scale: 3 }),
+    outcomes: integer("outcomes").notNull().default(0),
+    outcomeAgreement: numeric("outcome_agreement", { precision: 4, scale: 3 }),
+    weight: numeric("weight", { precision: 3, scale: 2 }).notNull().default("1"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("match_reviewer_weights_org_user_idx").on(t.orgId, t.userId),
+    check("match_reviewer_weights_weight_check", sql`${t.weight} between 0 and 1`),
+  ],
+);
+
+/** One correction from an approved batch: the organisation's regression set (migration 0151). */
+export const matchEvalCases = pgTable(
+  "match_eval_cases",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    requisitionId: uuid("requisition_id")
+      .notNull()
+      .references(() => requisitions.id, { onDelete: "cascade" }),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    subjectKind: text("subject_kind").$type<MatchReviewSubject>().notNull(),
+    layer: text("layer").notNull(),
+    itemKey: text("item_key").notNull(),
+    expected: text("expected").notNull(),
+    aiAtReview: text("ai_at_review"),
+    sourceAnswerId: uuid("source_answer_id").references(() => matchReviewAnswers.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("match_eval_cases_org_idx").on(t.orgId)],
+);
+
+/** How many regression cases the system gets right, per nightly run (migration 0151). */
+export const matchEvalRegressions = pgTable(
+  "match_eval_regressions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    cases: integer("cases").notNull().default(0),
+    passing: integer("passing").notNull().default(0),
+    checked: integer("checked").notNull().default(0),
+    byLayer: jsonb("by_layer")
+      .$type<Record<string, { cases: number; passing: number }>>()
+      .notNull()
+      .default({}),
+    runAt: timestamp("run_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("match_eval_regressions_org_idx").on(t.orgId, t.runAt)],
+);
+
+export const matchReviews = pgTable(
+  "match_reviews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    requisitionId: uuid("requisition_id")
+      .notNull()
+      .references(() => requisitions.id, { onDelete: "cascade" }),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    applicationId: uuid("application_id").references(() => applications.id, {
+      onDelete: "set null",
+    }),
+    subjectKind: text("subject_kind").$type<MatchReviewSubject>().notNull(),
+    /** match_scores.id or profile_match_scores.id; null for a CV never shown. */
+    subjectId: uuid("subject_id"),
+    /** When the judged score was computed: a later re-score makes this review stale. */
+    subjectComputedAt: timestamp("subject_computed_at", { withTimezone: true }),
+    snapshot: jsonb("snapshot").notNull(),
+    entry: text("entry").$type<MatchReviewEntry>().notNull(),
+    verdict: text("verdict").$type<"up" | "down">(),
+    reviewerUserId: uuid("reviewer_user_id").references(() => users.id, { onDelete: "set null" }),
+    durationMs: integer("duration_ms"),
+    /**
+     * The answers Aditi proposed from the person's chat message (migration
+     * 0146), when the review started there; null otherwise. Kept beside the
+     * saved answers to measure how well she understood the person.
+     */
+    prefill: jsonb("prefill").$type<{ layer: string; key: string; answer: string }[]>(),
+    /** The evaluation run this review was given in (migration 0148). */
+    evalRunId: uuid("eval_run_id").references(() => matchEvalRuns.id, { onDelete: "set null" }),
+    staleAt: timestamp("stale_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("match_reviews_req_idx").on(t.orgId, t.requisitionId, t.createdAt),
+    index("match_reviews_candidate_idx").on(t.orgId, t.candidateId),
+    index("match_reviews_reviewer_idx").on(t.orgId, t.reviewerUserId, t.requisitionId),
+    check(
+      "match_reviews_subject_check",
+      sql`${t.subjectKind} in ('pipeline_score','pool_rank','unsurfaced')`,
+    ),
+    check(
+      "match_reviews_entry_check",
+      sql`${t.entry} in ('thumb','missing','decision','workbench','spot_check')`,
+    ),
+    check(
+      "match_reviews_verdict_check",
+      sql`${t.verdict} is null or ${t.verdict} in ('up','down')`,
+    ),
+  ],
+);
+
+export type MatchReviewLayer = "parse" | "retrieval" | "scoring" | "rank";
+/** One fixed answer to one question of a review (§4.2 of the plan). */
+export const matchReviewAnswers = pgTable(
+  "match_review_answers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    reviewId: uuid("review_id")
+      .notNull()
+      .references(() => matchReviews.id, { onDelete: "cascade" }),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    layer: text("layer").$type<MatchReviewLayer>().notNull(),
+    itemKey: text("item_key").notNull(),
+    answer: text("answer").notNull(),
+    aiValue: jsonb("ai_value"),
+    correctedValue: jsonb("corrected_value"),
+    /** The CV claim the reviewer pointed at; checked to be this candidate's. */
+    citedClaimId: uuid("cited_claim_id").references(() => candidateClaims.id, {
+      onDelete: "set null",
+    }),
+    reasonCode: text("reason_code"),
+    /** 0–1: how much the answer counts (no citation where one is needed → 0). */
+    weight: numeric("weight", { precision: 3, scale: 2 }).notNull().default("1"),
+    note: text("note"),
+    /** The check batch this answer was gathered into (migration 0149). */
+    batchId: uuid("batch_id").references(() => matchReviewBatches.id, { onDelete: "set null" }),
+    /** Left out of training by the admin who checked the batch. */
+    excluded: boolean("excluded").notNull().default(false),
+    /** When it was copied to training_feedback (approved batch, consent on). */
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+    /** The confidence shown for this question when it was answered (migration 0150). */
+    confidence: numeric("confidence", { precision: 4, scale: 3 }),
+    /** "shown" at answer time, or "reconstructed" from the unchanged score (migration 0151). */
+    confidenceKind: text("confidence_kind").$type<"shown" | "reconstructed">(),
+    /** Says a requirement is missing although the AI cited this candidate's CV line. */
+    contradicts: boolean("contradicts").notNull().default(false),
+    /** When an admin upheld a contradicting answer. */
+    contradictionResolvedAt: timestamp("contradiction_resolved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("match_review_answers_item_key").on(t.reviewId, t.layer, t.itemKey),
+    index("match_review_answers_org_idx").on(t.orgId, t.layer, t.createdAt),
+    check(
+      "match_review_answers_layer_check",
+      sql`${t.layer} in ('parse','retrieval','scoring','rank')`,
+    ),
+    check("match_review_answers_weight_check", sql`${t.weight} between 0 and 1`),
   ],
 );
 
