@@ -6,8 +6,13 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 
-const { configuredServiceOrigins, isBlockedServiceAddress, safeFetch, serviceFetch } =
-  await import("@ats/security/server");
+const {
+  bufferedWithCap,
+  configuredServiceOrigins,
+  isBlockedServiceAddress,
+  safeFetch,
+  serviceFetch,
+} = await import("@ats/security/server");
 
 const VARS = ["PARSER_SHADOW_URL", "MATCHING_SHADOW_URL", "ANALYTICS_SHADOW_URL"] as const;
 
@@ -27,6 +32,14 @@ describe("serviceFetch allow-list", () => {
       OTHER_URL: "http://10.0.0.9",
     });
     expect([...origins]).toEqual(["http://parser-py.internal:8080"]);
+  });
+
+  test("with no service env var set, every URL is refused (an empty allow-list denies all)", async () => {
+    for (const url of [`${PRIVATE}/parse`, "http://10.0.0.1:8080/score", "https://example.com/x"]) {
+      await expect(serviceFetch(url, { timeoutMs: 300 })).rejects.toThrow(
+        /Not a configured service origin/,
+      );
+    }
   });
 
   test("an allow-listed private host is dialled (fails at connect, not at the guard)", async () => {
@@ -93,5 +106,58 @@ describe("safeFetch is unaffected by the service allow-list", () => {
     await expect(safeFetch(`${PRIVATE}/parse`, { timeoutMs: 300 })).rejects.toThrow(
       /Blocked address/,
     );
+  });
+});
+
+describe("serviceFetch reads the body inside the timeout, with a size cap", () => {
+  const streamOf = (chunks: number[]) =>
+    new ReadableStream<Uint8Array>({
+      start(c) {
+        for (const n of chunks) c.enqueue(new Uint8Array(n).fill(97));
+        c.close();
+      },
+    });
+
+  test("under the cap: same status, headers and bytes, readable as JSON", async () => {
+    const body = JSON.stringify({ text: "ok" });
+    const res = await bufferedWithCap(
+      new Response(body, { status: 200, headers: { "content-type": "application/json" } }),
+      1_000,
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/json");
+    expect(await res.json()).toEqual({ text: "ok" });
+  });
+
+  test("over the cap: refused, so the caller falls back", async () => {
+    await expect(bufferedWithCap(new Response(streamOf([600, 600])), 1_000)).rejects.toThrow(
+      /exceeded 1000 bytes/,
+    );
+  });
+
+  test("a declared content-length over the cap is refused before the body is read", async () => {
+    let pulled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(c) {
+        pulled = true;
+        c.enqueue(new Uint8Array(10));
+        c.close();
+      },
+    });
+    const res = new Response(body, { headers: { "content-length": "5000" } });
+    await expect(bufferedWithCap(res, 1_000)).rejects.toThrow(/exceeded 1000 bytes/);
+    expect(pulled).toBe(false);
+  });
+
+  test("a body larger than its declared length is still capped by the bytes read", async () => {
+    const res = new Response(streamOf([800, 800]), { headers: { "content-length": "10" } });
+    await expect(bufferedWithCap(res, 1_000)).rejects.toThrow(/exceeded 1000 bytes/);
+  });
+
+  test("an error status keeps its status; a 204 keeps a null body", async () => {
+    expect((await bufferedWithCap(new Response("{}", { status: 500 }), 1_000)).status).toBe(500);
+    const empty = await bufferedWithCap(new Response(null, { status: 204 }), 1_000);
+    expect(empty.status).toBe(204);
+    expect(empty.body).toBeNull();
   });
 });

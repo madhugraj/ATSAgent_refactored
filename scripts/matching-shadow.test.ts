@@ -322,6 +322,8 @@ describe("served scores per mode (scoreCandidate with the app's hooks)", () => {
       "contract",
     ],
     ["score out of range", async () => new Response(JSON.stringify(pyBody(140))), "contract"],
+    // The score columns are integers: a fractional score would fail the write.
+    ["fractional score", async () => new Response(JSON.stringify(pyBody(72.5))), "contract"],
   ];
   for (const [name, answer, reason] of failures) {
     test(`on, ${name}: TS scores served and the fallback logged`, async () => {
