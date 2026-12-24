@@ -85,7 +85,6 @@ export const matchFunnels = createServerOnlyFn(async function matchFunnels(
   requisitionIds: string[],
 ): Promise<Map<string, MatchFunnel>> {
   if (!requisitionIds.length) return new Map();
-  const judged = sql`${profileMatchScores.reviewStage} = 'judged'`;
   // The same score every shortlist row shows: pipeline score wins.
   const pipe = pipelineScore(orgId);
   const score = effectiveScore(pipe);
@@ -95,8 +94,10 @@ export const matchFunnels = createServerOnlyFn(async function matchFunnels(
       requisitionId: profileMatchScores.requisitionId,
       scanned: sql<number>`max(${profileMatchRuns.poolSize})::int`,
       keyword: sql<number>`count(*) filter (where ${profileMatchScores.likelyMatch})::int`,
-      checked: sql<number>`count(*) filter (where ${judged})::int`,
-      waiting: sql<number>`count(*) filter (where not ${judged} and (${profileMatchScores.likelyMatch} or ${profileMatchScores.coarseRank} <= ${profileMatchRuns.reviewReach}))::int`,
+      // Checked = has a checked score (the pipeline score or the AI review), the
+      // same test Strong / Probable / Best use, so the counters agree.
+      checked: sql<number>`count(*) filter (where ${checked})::int`,
+      waiting: sql<number>`count(*) filter (where not ${checked} and (${profileMatchScores.likelyMatch} or ${profileMatchScores.coarseRank} <= ${profileMatchRuns.reviewReach}))::int`,
       strong: sql<number>`count(*) filter (where ${checked} and ${score} >= ${STRONG_FIT})::int`,
       probable: sql<number>`count(*) filter (where ${checked} and ${score} >= ${PROBABLE_FIT})::int`,
       probableInPipeline: sql<number>`count(*) filter (where ${checked} and ${score} >= ${PROBABLE_FIT} and exists (
@@ -296,7 +297,12 @@ export const loadShortlist = createServerOnlyFn(async function loadShortlist(
     .leftJoinLateral(pipe, sql`true`)
     .where(and(...where, eq(candidates.orgId, orgId)))
     // Checked scores first, highest first; then the rest in quick-scan order.
-    .orderBy(sql`${checked} desc`, sql`${score} desc`, asc(profileMatchScores.coarseRank))
+    .orderBy(
+      sql`${checked} desc`,
+      sql`${score} desc`,
+      asc(profileMatchScores.coarseRank),
+      asc(profileMatchScores.candidateId),
+    )
     .limit(limit);
   const out: ShortlistRow[] = rows.map((r, i) => ({
     candidateId: r.s.candidateId,
@@ -432,13 +438,24 @@ export const recordShortlistDecision = createServerOnlyFn(async function recordS
   const { assertRequisitionInOrg } = await import("../server/guards");
   await assertRequisitionInOrg(data.requisitionId, context.orgId);
   const decision = data.decision === "clear" ? null : data.decision;
-  // A shortlisted person joins the role's pipeline the way pool matches do
-  // (default stage, no message); an existing application is left exactly as
-  // it is. The join goes through addApplicationsCore (stage-writers §11, N2)
-  // and runs BEFORE the decision is recorded, so its refusals (a role_only
-  // portal CV offered to another role, a candidate outside the org) leave
-  // nothing half-applied.
+  // Shortlisting adds the person to the role's pipeline: a closed role takes
+  // nobody new (the same rule as Add to pipeline).
   if (decision === "shortlisted") {
+    const [req] = await db
+      .select({ status: requisitions.status })
+      .from(requisitions)
+      .where(and(eq(requisitions.id, data.requisitionId), eq(requisitions.orgId, context.orgId)))
+      .limit(1);
+    if (req?.status === "closed") {
+      const { CLOSED_ROLE_ADD_MESSAGE } = await import("./pipeline.server");
+      throw new Error(CLOSED_ROLE_ADD_MESSAGE);
+    }
+    // A shortlisted person joins the role's pipeline the way pool matches do
+    // (default stage, no message); an existing application is left exactly as
+    // it is. The join goes through addApplicationsCore (stage-writers §11, N2)
+    // and runs BEFORE the decision is recorded, so its refusals (a role_only
+    // portal CV offered to another role, a candidate outside the org) leave
+    // nothing half-applied.
     const [ranked] = await db
       .select({ id: profileMatchScores.id })
       .from(profileMatchScores)
@@ -500,7 +517,13 @@ export const recordShortlistDecision = createServerOnlyFn(async function recordS
     action: `shortlist.${data.decision}`,
     entityType: "requisition",
     entityId: data.requisitionId,
-    detail: { candidateId: data.candidateId, score: row.overallScore },
+    // The pool ranking's score and, for a hold, its reason (Undo clears the
+    // reason from the row; the trail keeps it).
+    detail: {
+      candidateId: data.candidateId,
+      poolScore: row.overallScore,
+      ...(decision === "held" ? { reason: data.note ?? null } : {}),
+    },
   });
   if (decision) {
     const { captureFeedback } = await import("../server/training/capture.server");

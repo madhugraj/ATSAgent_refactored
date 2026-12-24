@@ -9,7 +9,7 @@
  * blocks the row for long), and cleared when the run ends. Works across pods
  * because the claim is one conditional UPDATE in Postgres.
  */
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 
 import { applications, db } from "@ats/db/server";
 
@@ -65,4 +65,28 @@ export async function withScoringClaim<T>(
   } finally {
     await releaseScoring(orgId, applicationId);
   }
+}
+
+/**
+ * How many of a requisition's applications a scoring run holds right now
+ * (claim younger than the lease).
+ */
+export async function scoringInProgressFor(
+  orgId: string,
+  requisitionId: string,
+): Promise<{ count: number; applicationIds: string[] }> {
+  const rows = await db
+    .select({ id: applications.id })
+    .from(applications)
+    .where(
+      and(
+        eq(applications.orgId, orgId),
+        eq(applications.requisitionId, requisitionId),
+        gt(
+          applications.scoringStartedAt,
+          sql`now() - interval '${sql.raw(String(SCORING_LEASE_MINUTES))} minutes'`,
+        ),
+      ),
+    );
+  return { count: rows.length, applicationIds: rows.map((r) => r.id) };
 }
