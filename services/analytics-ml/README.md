@@ -1,22 +1,67 @@
-# `services/analytics-ml` — Phase 9b analytics shadow (from the shared scaffold)
+# `services/analytics-ml`: the analytics computations, in Python
 
 Phase 9 of the refactor ([plan §9](../../docs/refactor/02-implementation-plan.md)) adds Python
-services **next to** the TypeScript app, not instead of it. TS keeps auth, tenancy
-(`requireOrg`), the database, the lifecycle cores, agent governance and the AI gateway; Python
-takes compute-, ML- and media-heavy work. This directory is the starting point for every
-service (`parser`, `matching-ml`, `analytics-ml`, `voice`) — copy it, rename, and delete what
-you do not need. The template itself is never deployed.
+services **next to** the TypeScript app, not instead of it. This service is the Python port of
+three deterministic, AI-free, advisory computations. Nothing automated acts on their numbers.
 
-## Stack
+| Route                    | TypeScript reference (the answer)                                                                   |
+| ------------------------ | --------------------------------------------------------------------------------------------------- |
+| `POST /selection-parity` | `packages/matching/src/server/bias.server.ts` `selectionParity` (four-fifths rule by intake source) |
+| `POST /pool-coverage`    | `apps/web/src/lib/pool-coverage.ts` `computeCoverage` and `summariseCoverage`                       |
+| `POST /demand-outlook`   | `apps/web/src/lib/demand-outlook.ts` `roleTrends`, `historyQuarters` and `rankOutlook`              |
+| `GET /healthz`           | open liveness check                                                                                 |
 
-Python 3.12, FastAPI + Uvicorn, Pydantic v2, `uv` (lockfile committed), `pytest`, `ruff`,
-`mypy --strict`. Each service ships its own Dockerfile and runs as its own Cloud Run service
-on internal ingress (never reachable by browsers).
+The payload carries the input rows; the service reads no database and stores nothing. The
+market signal in the demand outlook comes from AI/web research on the TS side and arrives as
+labelled input.
 
-## Commands
+## How it is called
+
+The TS caller is `apps/web/src/server/analytics/shadow.ts`, switched per computation by the
+service mode (`off | shadow | on`, `apps/web/src/server/service-mode.ts`):
+
+- **off**: TS only.
+- **shadow**: TS answers; the service gets the same request in the background and the
+  differences are logged as counts and numeric deltas only.
+- **on**: the service answers; any error, timeout or invalid reply falls back to the TS result.
+
+## Parity: same numbers as TypeScript
+
+Pass mark (switchover plan §5): exactly the same numbers as TypeScript on a fixed snapshot.
+`scripts/parity/analytics-ml.ts` runs one fixed synthetic snapshot, edge cases and seeded
+generated cases through the **real** TS functions, and through this service in-process
+(FastAPI `TestClient`, via `scripts/parity/analytics-ml.py`: no network, no listening port).
+It compares every served field exactly and exits non-zero on any difference. It prints counts
+and deltas only. Selection parity reads applications, so its synthetic rows go into a throwaway
+organisation in a **local** test database and are deleted afterwards.
 
 ```sh
-uv lock && uv sync          # deps (lockfile is committed and CI-checked)
+# from the repo root, with a local migrated test database
+DATABASE_URL=postgres://…@127.0.0.1:…/<test db> SESSION_SECRET=… bun scripts/parity/analytics-ml.ts
+bun scripts/parity/analytics-ml.ts --seed 7 --cases 300   # more generated cases
+```
+
+Re-run it whenever the TS modules above change (for example after a live sync). The JavaScript
+behaviour the port has to copy, pinned in `tests/test_js_semantics.py`:
+
+- `Math.round` rounds halves up (`js_round`; `floor(x + 0.5)` is wrong at the edges);
+- quarters are counted from UTC year and month;
+- a demand whose skills are all blank divides by zero in TS (`NaN`), so every person counts as a
+  partial fit;
+- when two trends share a role key, the later one names the role (`Map.set`);
+- score ties are broken by `localeCompare` with no locale (ICU root order, `locale_key`), measured
+  for printable ASCII. Role names outside ASCII fall back to code-point order and could differ.
+
+`tests/test_analytics_parity.py` and `tests/golden/` are the older hand-quoted fixtures. They
+stay as fast unit tests; the parity script is the check against real TS output.
+
+## Stack and commands
+
+Python 3.12, FastAPI + Uvicorn, Pydantic v2, `uv` (lockfile committed), `pytest`, `ruff`,
+`mypy --strict`.
+
+```sh
+uv sync --locked            # deps
 uv run pytest -q            # tests
 uv run ruff check app tests
 uv run mypy app             # strict
@@ -28,60 +73,34 @@ CI (`.github/workflows/ci.yml`, job `python-services`) runs all of the above.
 ## Layout
 
 ```
-pyproject.toml       project + ruff/mypy(strict)/pytest config; uv.lock is committed
-app/main.py          FastAPI app: /healthz (open) + demo route (token-gated)
-app/auth.py          service-token dependency (SERVICE_TOKENS, constant-time compare)
-app/ai_client.py     typed client for the TS internal AI callback endpoint
-app/contracts_gen/   GENERATED Pydantic models — do not edit
-contracts/*.ts       the zod source of every contract (plan Phase 9 rule 5)
-tests/               pytest; golden contract fixtures shared with the TS side
-Dockerfile           uv base, non-root user, EXPOSE 8080, /healthz healthcheck
+app/main.py               FastAPI app: the three routes + /healthz
+app/analytics.py          the computations and the JS semantics they copy
+app/auth.py               service-token dependency (SERVICE_TOKENS, constant-time compare)
+app/request_identity.py   x-org-id / x-request-id: required, logged on every line
+app/contracts_gen/        GENERATED Pydantic models from the zod contracts; do not edit
+tests/                    pytest; golden contract fixtures shared with the TS side
+Dockerfile                uv base, non-root user, EXPOSE 8080, /healthz healthcheck
 ```
 
-## The non-negotiable rules (plan §9 — review and CI enforce them)
+The request and response contracts are authored in zod
+(`apps/web/src/lib/analytics-shadow.contract.ts`, `apps/web/src/lib/service-identity.contract.ts`)
+and generated here by `tools/contracts/generate.mjs`. CI fails on drift. A request outside its
+contract gets a generic 422 that echoes nothing.
+
+## Rules (plan §9; review and CI enforce them)
 
 1. **No database access.** TS sends the data; the service stores nothing.
-2. **Called only from TS server code**, through `safeFetch`, with a per-service token.
+2. **Called only from TS server code**, with this service's own token.
 3. **Every request carries `x-org-id` (a UUID) and `x-request-id`** (1–128 of
-   `A-Z a-z 0-9 . _ : -`). Every route but `GET /healthz` answers a generic 400 without both,
-   and both end every log line written for the request (`app/request_identity.py`; the header
-   rules are generated from `apps/web/src/lib/service-identity.contract.ts`).
-4. **No AI provider keys in Python.** LLM calls go back through the TS internal endpoint
-   (`POST /api/internal/ai`) via `app/ai_client.py` — the gateway ledger, spend caps, consent,
-   training capture and vendor stripping all still apply on the TS side.
-5. **Contracts come from zod.** Author the schema in `contracts/*.ts`, add it to
-   `tools/contracts/manifest.json`, run `bun tools/contracts/generate.mjs`, and commit the
-   generated models plus a golden fixture under `tests/golden/`. CI fails on drift.
-6. **Agents never call Python directly** — agent tools call TS cores, which may call services.
-7. **Erasure:** hold no candidate data at rest; delete temp files per request.
+   `A-Z a-z 0-9 . _ : -`). Every route but `GET /healthz` answers a generic 400 without both, and
+   both end every log line written for the request.
+4. **No AI provider keys and no AI calls.** These computations need none.
+5. **Contracts come from zod** (above).
+6. **Agents never call Python directly.** Agent tools call TS cores, which may call services.
+7. **No candidate data at rest**, and logs carry counts only.
 
 ## Service tokens
 
 `app/auth.py` checks `Authorization: Bearer <token>` against the **`SERVICE_TOKENS`** env var
-(comma-separated list) with a constant-time compare and a generic 401. The env list is the
-per-service _bootstrap_; the durable store is the TS `encryptSecret` credential store, tokens
-are **rotated per service** there (through `writeAudit`), and the new list is pushed to the
-service at deploy. An empty `SERVICE_TOKENS` fails closed. A TS caller presents
-the `analytics-ml` row of `service_tokens` (`serviceTokenFor`), its own per-service credential.
-
-## The AI callback
-
-`app/ai_client.py` posts `{feature, input: {system, prompt, orgId}}` to the TS app's
-`/api/internal/ai` and validates the reply against the generated `AiCallbackOk` contract
-(optional `data` validation via `response_model=`). Non-200 replies raise `AiCallbackError`
-with the status. The route is rate-limited on the TS side (`/api/internal` prefix, kept
-stable — the limiter keys on it) and never returns vendor or model names.
-
-## Turborepo: deliberately not wired in (decision, 9a)
-
-Plan §9 mentions Turorepo running Python tasks through `package.json` shims. That would put a
-`package.json` under `services/*`, which bun workspaces would then try to install with bun.
-For now Python quality is owned entirely by the dedicated `python-services` CI job; revisit
-only if a service genuinely needs to join a turbo pipeline.
-
-## Copying the template
-
-```sh
-cp -R services/_template services/<name>
-# rename in pyproject.toml, set SERVICE_NAME, prune the demo route, keep the rules
-```
+(comma-separated) with a constant-time compare and a generic 401. An empty `SERVICE_TOKENS` fails
+closed. The TS caller presents the `analytics-ml` row of `service_tokens` (`serviceTokenFor`).
