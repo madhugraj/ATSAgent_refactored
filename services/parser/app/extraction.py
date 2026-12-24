@@ -11,17 +11,20 @@ restores the two facts pdfminer's layout does not carry by itself:
 - render mode (``Tr``): ``do_Tr`` is registered on the interpreter (pdfminer
   dispatches any operator with a ``do_<name>`` method) and stamped onto every
   ``LTChar`` the aggregator creates from then on (render_char override);
-- painted background: every filled path/image on the page counts toward the
-  page's ``painted_background`` flag (pdf.js semantics: once a non-white
-  shape or an image is painted, white text is treated as visible — a scanned
-  CV's white OCR layer stays).
-
-Known parity gaps vs pdf.js, tracked for the §9 parity report:
-- pdf.js evaluates ``painted_background`` at each show-text op in stream
-  order; here it is a per-page aggregate (text drawn before the background
-  shape is still treated as covered). The hidden-text fixtures do not draw a
-  background after hidden text, so they are unaffected; real corpora diffs
-  will size the gap.
+- what was painted before each character, in stream order: the aggregator
+  keeps two running page flags, as the TS classifier (``classifyRuns`` in
+  ``packages/security/src/shared/document-hidden-text.ts``) does at each
+  show-text op, and stamps them onto every character when it is drawn:
+  - ``painted_background``: a non-white (or unknown-colour) filled shape or
+    an image was drawn earlier on the page. White text is visible only then
+    (a scanned CV's white OCR layer over its page image stays);
+  - ``painted_image``: an image was drawn earlier on the page. Invisible
+    render-mode text (Tr 3/7) is visible only then (the OCR layer of a scan);
+    a filled shape does not make invisible text visible.
+  Text drawn before the shape or image stays hidden, as in pdf.js.
+- off-page text: a glyph whose origin is outside the page box is dropped
+  with no marker (pdf.js leaves it out of the text content); one more than
+  5 points outside counts as hidden (TS ``pdfPageVisibleText``).
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 from pdfminer.converter import PDFPageAggregator
-from pdfminer.layout import LAParams, LTChar, LTImage, LTTextLine
+from pdfminer.layout import LAParams, LTChar, LTTextLine
 from pdfminer.pdfcolor import PDFColorSpace
 from pdfminer.pdffont import PDFFont
 from pdfminer.pdfinterp import (
@@ -57,6 +60,8 @@ from app.hidden_text import (
 )
 
 MAX_PAGES = 30
+# Text whose origin lies further than this outside the page box is off the page (TS: 5).
+OFF_PAGE_PT = 5
 MAX_DOCX_XML_BYTES = 20_000_000
 _WS = re.compile(r"\s+")
 
@@ -98,9 +103,12 @@ def _docx_text(content: bytes) -> str:
 
 
 class _ShadowLTChar(LTChar):
-    """LTChar plus the render mode (Tr) active when it was drawn."""
+    """LTChar plus the render mode (Tr) active when it was drawn, and what had
+    been painted on the page before it (stream order)."""
 
     rendermode: int = 0
+    after_background: bool = False
+    after_image: bool = False
 
 
 class ShadowPageAggregator(PDFPageAggregator):
@@ -109,6 +117,7 @@ class ShadowPageAggregator(PDFPageAggregator):
     def __init__(self, rsrcmgr: PDFResourceManager, laparams: LAParams | None = None) -> None:
         super().__init__(rsrcmgr, laparams=laparams)
         self._rendermode = 0
+        # Running page flags, in stream order (reset per page by the caller).
         self.painted_background = False
         self.painted_image = False
 
@@ -124,14 +133,16 @@ class ShadowPageAggregator(PDFPageAggregator):
         path: Sequence[PathSegment],
     ) -> None:
         super().paint_path(gstate, stroke, fill, evenodd, path)
-        # A filled, non-white shape makes white text on top of it visible.
+        # A filled shape that is not white makes white text drawn after it
+        # visible. An unknown fill colour counts, as in TS (fill === null).
         if fill:
             lum = _color_luminance(gstate.ncolor)
-            if lum is not None and lum < NEAR_WHITE:
+            if lum is None or lum < NEAR_WHITE:
                 self.painted_background = True
 
     def render_image(self, name: str, stream: PDFStream) -> None:
         self.painted_image = True
+        self.painted_background = True
         super().render_image(name, stream)
 
     def render_char(
@@ -165,6 +176,8 @@ class ShadowPageAggregator(PDFPageAggregator):
             graphicstate,
         )
         item.rendermode = self._rendermode
+        item.after_background = self.painted_background
+        item.after_image = self.painted_image
         self.cur_item.add(item)
         return item.adv
 
@@ -220,19 +233,12 @@ def _walk_lines(obj: Any, visit: Callable[[LTTextLine], None]) -> None:
         _walk_lines(child, visit)
 
 
-def _page_facts(page: object) -> tuple[dict[LTTextLine, list[_ShadowLTChar]], bool]:
+def _page_lines(page: object) -> dict[LTTextLine, list[_ShadowLTChar]]:
+    """Each text line on the page with its characters, in layout order."""
     lines: dict[LTTextLine, list[_ShadowLTChar]] = {}
-    images = False
 
     def visit(line: LTTextLine) -> None:
         chars: list[_ShadowLTChar] = []
-
-        def collect(obj: Any) -> None:
-            nonlocal images
-            if isinstance(obj, _ShadowLTChar):
-                chars.append(obj)
-            elif isinstance(obj, LTImage):
-                images = True
 
         def walk(obj: Any) -> None:
             try:
@@ -240,14 +246,15 @@ def _page_facts(page: object) -> tuple[dict[LTTextLine, list[_ShadowLTChar]], bo
             except TypeError:
                 return
             for child in children:
-                collect(child)
+                if isinstance(child, _ShadowLTChar):
+                    chars.append(child)
                 walk(child)
 
         walk(line)
         lines[line] = chars
 
     _walk_lines(page, visit)
-    return lines, images
+    return lines
 
 
 def _pdf_text(content: bytes) -> str:
@@ -273,8 +280,10 @@ def _pdf_text(content: bytes) -> str:
             device.painted_image = False
             interpreter.process_page(page)
             layout = device.get_result()
-            lines, images = _page_facts(layout)
-            painted_background = device.painted_background or device.painted_image or images
+            lines = _page_lines(layout)
+            # The page box in the layout's own space (pdfminer moves the box
+            # origin to 0,0 and applies the page rotation to text and box alike).
+            bx0, by0, bx1, by1 = layout.bbox
             visible_lines: list[str] = []
             for line, chars in lines.items():
                 if not chars:
@@ -285,13 +294,27 @@ def _pdf_text(content: bytes) -> str:
                     text = ch.get_text()
                     if not text.strip():
                         continue
-                    invisible = ch.rendermode in (3, 7) and not painted_background
-                    lum = _color_luminance(
-                        ch.graphicstate.ncolor if ch.graphicstate else None
-                    )
-                    white = lum is not None and lum >= NEAR_WHITE
+                    # Judged per character from the flags stamped when it was
+                    # drawn (pdf.js: at each show-text op, in stream order).
+                    invisible = ch.rendermode in (3, 7) and not ch.after_image
+                    lum = _color_luminance(ch.graphicstate.ncolor if ch.graphicstate else None)
+                    white = lum is not None and lum >= NEAR_WHITE and not ch.after_background
                     tiny = float(ch.size) < TINY_FONT_PT
-                    if invisible or white or tiny:
+                    ox, oy = ch.matrix[4], ch.matrix[5]
+                    # pdf.js leaves a glyph out of the text content altogether
+                    # when its origin is outside the page box (on the left, the
+                    # whole glyph): no text and no marker. Same here.
+                    if ox + (ch.x1 - ch.x0) < bx0 or ox > bx1 or oy < by0 or oy > by1:
+                        continue
+                    # TS then drops what lies more than 5 points outside the box
+                    # as hidden (pdfPageVisibleText, at the item's origin).
+                    off_page = (
+                        ox < bx0 - OFF_PAGE_PT
+                        or ox > bx1 + OFF_PAGE_PT
+                        or oy < by0 - OFF_PAGE_PT
+                        or oy > by1 + OFF_PAGE_PT
+                    )
+                    if invisible or white or tiny or off_page:
                         line_hidden.append(text)
                     else:
                         visible_chars.append(text)
