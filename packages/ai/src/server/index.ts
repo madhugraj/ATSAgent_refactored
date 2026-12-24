@@ -17,6 +17,7 @@ if (globalForAts.__atsPackageInstances?.["ai"]) {
 (globalForAts.__atsPackageInstances ??= {})["ai"] = Symbol("ats.ai");
 
 export * from "./ai-gateway.server";
+export { registerAiCorePort } from "./ai-core-client";
 export * from "./ai-usage";
 export * from "./ai-pricing";
 export * from "./ai-spend-cap";

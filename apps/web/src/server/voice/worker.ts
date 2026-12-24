@@ -30,6 +30,7 @@ import { wirePipelinePorts } from "../../pipeline-ports.server";
 import { wireLabourRulesPort } from "../../lib/labour-rules-port.server";
 import { wireVoicePorts } from "./voice-ports.server";
 import { wireMatchingPorts } from "../../matching-ports.server";
+import { wireAiCorePort } from "../../ai-core-port.server";
 import { wireStdPorts } from "../../std-ports.server";
 import { wiredNames } from "../../boot-wired";
 
@@ -40,6 +41,7 @@ wirePipelinePorts();
 wireLabourRulesPort();
 wireVoicePorts();
 wireMatchingPorts();
+wireAiCorePort();
 wireStdPorts();
 console.info(`boot.wired ${wiredNames().join(",")}`);
 

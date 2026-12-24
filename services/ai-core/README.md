@@ -3,8 +3,8 @@
 Sends one gateway call to one AI provider and reads the reply. It is stage 1 of moving AI work to
 Python (`docs/refactor/python-ai-migration-plan.md`).
 
-**Not connected yet.** The app still uses `packages/ai/src/server/ai-gateway.server.ts` for every AI
-call. Nothing calls this service, and it is not in the Helm chart.
+**Connected, and off by default.** `packages/ai/src/server/ai-core-client.ts` sends calls here only
+when the deployment asks for it. Nothing deploys this service yet: it is not in the Helm chart.
 
 ## Who does what
 
@@ -65,12 +65,37 @@ Four differences are deliberate:
 - **Broken characters** (half of an emoji, left by cutting text) are sent as `U+FFFD`.
 - **An unreadable embedding reply** is a failure here. In TypeScript it throws.
 
-## Before connecting it
+## Switching it on
 
-- The gateway's time limit for this service must be longer than `timeoutMs`. If it gives up first,
-  the provider's work is billed but not counted.
-- A call that may have reached a provider must not be repeated through the TypeScript path.
-- Never run both paths for the same live call: the customer would pay twice.
+Two settings on the app, and a token for `ai-core` in `service_tokens`:
+
+| Setting            | Value                                                               |
+| ------------------ | ------------------------------------------------------------------- |
+| `AI_CORE_URL`      | the service's address                                               |
+| `AI_CORE_FEATURES` | `AI_FEATURES` slugs separated by commas, or `all`; empty means none |
+
+`model_list` in that list is the settings page's list of models. Without either setting every call
+uses the TypeScript path, so removing a slug switches that feature back. Live voice never comes here.
+
+The organisation must not pay twice for one call, so:
+
+- **Nothing was sent** (no connection, no token, no organisation, or this service refused the call):
+  the TypeScript path makes the call, and the app logs `ai_core.fallback`.
+- **It may have been sent** (no reply, a 5xx, an unreadable reply): the call fails and is not repeated
+  through TypeScript. The app logs `ai_core.failed`, and the organisation's second provider takes
+  over as after any provider failure.
+- The app waits longer than this service's own time limit. The two paths never both run one call.
+
+`packages/ai/test/ai-core-gateway.test.ts` holds these rules. It also runs every recorded case with
+`ai-core` on, using this service's real answers (`tests/golden/service-replies.json`). Renew those
+after a deliberate change:
+
+```sh
+UPDATE_REPLIES=1 uv run pytest -q tests/test_gateway_parity.py
+```
+
+Still needed before go-live: the Helm chart entry, with network access to the AI providers only; a row
+for the token on the platform console; a security review; a successful call with a real key.
 
 ## Commands
 

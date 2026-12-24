@@ -19,6 +19,19 @@ import { z } from "zod";
 
 import { db, aiProviderCredentials, aiSettings, organizations } from "@ats/db/server";
 import { voiceDebug } from "@ats/observability/server";
+import { callAiCore, type AiCoreAttempt } from "./ai-core-client";
+import {
+  AiCoreAgentReply,
+  AiCoreEmbedReply,
+  AiCoreJsonReply,
+  AiCoreModelsReply,
+  AiCoreTranscribeReply,
+  type AiCoreAgentRequest,
+  type AiCoreEmbedRequest,
+  type AiCoreJsonRequest,
+  type AiCoreModelsRequest,
+  type AiCoreTranscribeRequest,
+} from "./providers.contract";
 import { resolveAiStub, STUB_ENGINE, stubFixture, warnStubActive } from "./ai-stub";
 
 const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
@@ -133,8 +146,10 @@ async function logUsage(
     status: "ok" | "error";
     attempt: number;
     startedAt: number;
+    /** When the time is already measured (ai-core); else it is counted from startedAt. */
+    durationMs?: number;
     usage: AiUsage | null;
-    grounded?: boolean;
+    grounded?: boolean | null;
     message?: string | null;
   },
 ) {
@@ -150,7 +165,7 @@ async function logUsage(
       completionTokens: data.usage?.completionTokens ?? 0,
       totalTokens: data.usage?.totalTokens ?? 0,
       attempt: data.attempt,
-      durationMs: Date.now() - data.startedAt,
+      durationMs: data.durationMs ?? Date.now() - data.startedAt,
       grounded: data.grounded ?? null,
       errorMessage: data.status === "error" ? (data.message ?? null) : null,
       servedByFallback: cfg.fallback ?? false,
@@ -356,6 +371,30 @@ async function platformAccessToken(): Promise<string> {
   if (!res.ok || !out.access_token) throw new Error(`cloud sign-in failed (${res.status})`);
   return out.access_token;
 }
+/** Text generation's location on Vertex AI (see googleTarget). */
+const generateLocation = () => process.env["VERTEX_GENERATE_LOCATION"]?.trim() || "global";
+
+/** The credential as ai-core receives it: for Vertex AI a short-lived token, never the account. */
+async function aiCoreConfig(
+  cfg: AiConfig,
+  location = generateLocation(),
+): Promise<z.input<typeof AiCoreJsonRequest>["config"]> {
+  const { provider, model, vertex: v } = cfg;
+  if (!v) return { provider, model, apiKey: cfg.apiKey, vertex: null };
+  const vertex = { project: v.project, location, accessToken: await vertexToken(v) };
+  return { provider, model, apiKey: null, vertex };
+}
+
+/** One ledger row per provider request ai-core reports, as the TypeScript path writes them. */
+async function logAiCoreAttempts(
+  feature: string,
+  cfg: AiConfig,
+  orgId: string | null | undefined,
+  attempts: AiCoreAttempt[],
+) {
+  for (const a of attempts) await logUsage(feature, cfg, orgId, { ...a, startedAt: 0 });
+}
+
 /** URL and auth headers for a Gemini call, by API key or through Vertex AI. */
 async function googleTarget(cfg: AiConfig, method: string) {
   const saved = cfg.vertex;
@@ -363,9 +402,7 @@ async function googleTarget(cfg: AiConfig, method: string) {
   // models are served; a stored account's own location is for live voice.
   // Embeddings pass their regional location themselves (embedLocation).
   const v =
-    saved && !method.includes("mbedContent")
-      ? { ...saved, location: process.env["VERTEX_GENERATE_LOCATION"]?.trim() || "global" }
-      : saved;
+    saved && !method.includes("mbedContent") ? { ...saved, location: generateLocation() } : saved;
   if (!v)
     return {
       url: `${GOOGLE_ENDPOINT}/${encodeURIComponent(cfg.model)}:${method}`,
@@ -533,6 +570,23 @@ const MODEL_LIST_TTL_MS = 60 * 60 * 1000;
 const NOT_CHAT =
   /embed|tts|transcri|whisper|audio|realtime|image|dall-e|vision-preview|moderation|search|computer-use|aqa|imagen|veo|lyria|robotics|live|native-audio|babbage|davinci|instruct/i;
 
+/** The provider's model list through ai-core; null when the TypeScript path should ask. */
+async function aiCoreModels(
+  provider: AiProvider,
+  apiKey: string,
+  orgId: string | null | undefined,
+) {
+  return callAiCore({
+    path: "/v1/models",
+    feature: "model_list",
+    orgId,
+    timeoutMs: 15_000,
+    body: async () => ({ provider, apiKey }) satisfies z.input<typeof AiCoreModelsRequest>,
+    // No tokens are spent on a list, so there is nothing for the ledger.
+    reply: AiCoreModelsReply.transform((r) => ({ ...r, status: 200, message: null, attempts: [] })),
+  });
+}
+
 /**
  * The models this key can use, newest first, read from the provider's own model
  * list (no tokens are spent, so there is no ledger row). Cached for an hour per
@@ -541,6 +595,7 @@ const NOT_CHAT =
 export async function listProviderModels(
   provider: AiProvider,
   apiKey: string | null,
+  orgId?: string | null,
 ): Promise<ProviderModel[]> {
   if (!apiKey) return [];
   const { createHash } = await import("node:crypto");
@@ -548,9 +603,12 @@ export async function listProviderModels(
   const hit = modelListCache.get(cacheKey);
   if (hit && Date.now() - hit.at < MODEL_LIST_TTL_MS) return hit.models;
   let models: ProviderModel[] = [];
+  const core = await aiCoreModels(provider, apiKey, orgId);
+  if (core && !core.ok) return [];
   try {
     const signal = AbortSignal.timeout(15_000);
-    if (provider === "anthropic") {
+    if (core) models = core.models;
+    else if (provider === "anthropic") {
       const res = await fetch("https://api.anthropic.com/v1/models?limit=100", {
         headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
         signal,
@@ -943,6 +1001,31 @@ async function aiJsonOnce<T>(
 
   const images = (opts.images ?? []).slice(0, 8);
   const docs = (opts.docs ?? []).slice(0, 2);
+  const core = await callAiCore({
+    path: "/v1/json",
+    feature: opts.feature,
+    orgId: opts.orgId,
+    timeoutMs: opts.timeoutMs ?? 120_000,
+    body: async () =>
+      ({
+        config: await aiCoreConfig(cfg),
+        system: opts.system,
+        prompt: opts.prompt,
+        images,
+        docs,
+        research: false,
+        timeoutMs: opts.timeoutMs ?? 120_000,
+      }) satisfies z.input<typeof AiCoreJsonRequest>,
+    reply: AiCoreJsonReply,
+  });
+  if (core) {
+    // The attempt number is ours: 2 is the second try after a reply that failed its schema.
+    const rows = core.attempts.map((a) => ({ ...a, attempt }));
+    await logAiCoreAttempts(opts.feature, cfg, opts.orgId, rows);
+    if (!core.ok) return { ok: false, status: core.status, message: core.message };
+    const usage = core.attempts.at(-1)?.usage ?? null;
+    return { ok: true, data: core.data as T, model: cfg.model, provider: cfg.provider, usage };
+  }
   const startedAt = Date.now();
 
   if (cfg.provider === "google") {
@@ -1359,6 +1442,37 @@ async function aiResearchJsonCall<T>(opts: {
   if (!cfg.apiKey) return NO_KEY_ERROR;
   const capped = await capRefusal(opts);
   if (capped) return capped;
+
+  const core = await callAiCore({
+    path: "/v1/json",
+    feature: opts.feature,
+    orgId: opts.orgId,
+    // Room for a second request when a model refuses live search, which it says at once.
+    timeoutMs: SLOW_CALL_TIMEOUT_MS,
+    body: async () =>
+      ({
+        config: await aiCoreConfig(cfg),
+        system: opts.system,
+        prompt: opts.prompt,
+        images: [],
+        docs: [],
+        research: true,
+        timeoutMs: RESEARCH_TIMEOUT_MS,
+      }) satisfies z.input<typeof AiCoreJsonRequest>,
+    reply: AiCoreJsonReply,
+  });
+  if (core) {
+    await logAiCoreAttempts(opts.feature, cfg, opts.orgId, core.attempts);
+    if (!core.ok) return { ok: false, status: core.status, message: core.message };
+    return {
+      ok: true,
+      data: core.data as T,
+      model: cfg.model,
+      provider: cfg.provider,
+      grounded: core.grounded ?? false,
+      usage: core.attempts.at(-1)?.usage ?? null,
+    };
+  }
 
   const startedAt = Date.now();
   const fail = async (attempt: number, usage: AiUsage | null, message: string, status = 502) => {
@@ -1915,6 +2029,53 @@ async function aiAgentStepCall(opts: {
   if (capped) return capped;
 
   const tools = opts.tools ?? [];
+  const core = await callAiCore({
+    path: "/v1/agent-step",
+    feature: opts.feature,
+    orgId: opts.orgId,
+    timeoutMs: AGENT_STEP_TIMEOUT_MS,
+    body: async () =>
+      ({
+        config: await aiCoreConfig(cfg),
+        system: opts.system,
+        messages: opts.messages.map((m) => ({
+          role: m.role,
+          content: m.content,
+          toolCalls:
+            m.role === "assistant" && m.toolCalls
+              ? m.toolCalls.map((c) => ({
+                  id: c.id,
+                  name: c.name,
+                  args: c.args ?? null,
+                  signature: c.signature ?? null,
+                }))
+              : null,
+          toolCallId: m.role === "tool" ? m.toolCallId : null,
+          name: m.role === "tool" ? m.name : null,
+          isError: m.role === "tool" ? (m.isError ?? false) : false,
+        })),
+        tools,
+        maxOutputTokens: opts.maxOutputTokens ?? null,
+        thinking: opts.thinking ?? null,
+        timeoutMs: AGENT_STEP_TIMEOUT_MS,
+      }) satisfies z.input<typeof AiCoreAgentRequest>,
+    reply: AiCoreAgentReply,
+  });
+  if (core) {
+    await logAiCoreAttempts(opts.feature, cfg, opts.orgId, core.attempts);
+    if (!core.ok) return { ok: false, status: core.status, message: core.message };
+    return {
+      ok: true,
+      text: core.text,
+      toolCalls: core.toolCalls.map(({ signature, ...call }) => ({
+        ...call,
+        args: call.args,
+        ...(signature == null ? {} : { signature }),
+      })),
+      stopReason: core.stopReason ?? "other",
+      usage: core.attempts.at(-1)?.usage ?? null,
+    };
+  }
   const startedAt = Date.now();
   const fail = async (status: number, message: string) => {
     await logUsage(opts.feature, cfg, opts.orgId, {
@@ -2790,6 +2951,11 @@ export async function aiVoiceSession(opts: {
 
 const OPENAI_TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe";
 const GEMINI_TRANSCRIBE_MODEL = "gemini-2.5-flash";
+/**
+ * ai-core's limit for a call the TypeScript path does not limit. The internal
+ * fetch gives up after 300 s without a reply, and must outlast the service.
+ */
+const SLOW_CALL_TIMEOUT_MS = 270_000;
 
 export type AiTranscribeResult =
   | { ok: true; transcript: string; engine: string; model: string; usage: AiUsage | null }
@@ -2893,6 +3059,29 @@ async function transcribeCall(
         ? cfg.model
         : GEMINI_TRANSCRIBE_MODEL
       : OPENAI_TRANSCRIBE_MODEL;
+
+  const core = await callAiCore({
+    path: "/v1/transcribe",
+    feature: "audio_transcribe",
+    orgId: opts.orgId,
+    timeoutMs: SLOW_CALL_TIMEOUT_MS,
+    body: async () =>
+      ({
+        config: await aiCoreConfig({ ...cfg, model }),
+        audioBase64: Buffer.from(opts.bytes).toString("base64"),
+        filename: opts.filename,
+        contentType: opts.contentType,
+        timeoutMs: SLOW_CALL_TIMEOUT_MS,
+      }) satisfies z.input<typeof AiCoreTranscribeRequest>,
+    reply: AiCoreTranscribeReply,
+  });
+  if (core) {
+    await logAiCoreAttempts("audio_transcribe", { ...cfg, model }, opts.orgId, core.attempts);
+    if (!core.ok) return { ok: false, status: core.status, message: core.message };
+    const usage = core.attempts.at(-1)?.usage ?? null;
+    const engine = `${cfg.provider} · ${model}`;
+    return { ok: true, transcript: core.transcript, engine, model, usage };
+  }
 
   const fail = async (
     message: string,
@@ -3115,12 +3304,17 @@ function embedLocation(v: NonNullable<AiConfig["vertex"]>): string {
 }
 
 /** The organisation's provider's embedding model (discovered from the provider's own list). */
-async function embeddingModel(cfg: AiConfig): Promise<string | null> {
+async function embeddingModel(cfg: AiConfig, orgId: string): Promise<string | null> {
   if (cfg.provider === "openai") return "text-embedding-3-small";
   if (cfg.provider === "google" && cfg.vertex) return VERTEX_EMBED_MODEL();
   if (cfg.provider !== "google" || !cfg.apiKey) return null;
   const cached = embedModels.get(cfg.apiKey);
   if (cached) return cached;
+  const core = await aiCoreModels(cfg.provider, cfg.apiKey, orgId);
+  if (core) {
+    if (core.ok && core.embeddingModel) embedModels.set(cfg.apiKey, core.embeddingModel);
+    return core.ok ? core.embeddingModel : null;
+  }
   const res = await fetch(`${GOOGLE_ENDPOINT}?pageSize=1000`, {
     headers: { "x-goog-api-key": cfg.apiKey },
   });
@@ -3159,7 +3353,7 @@ export async function aiEmbed(opts: {
   texts: string[];
 }): Promise<AiEmbedResult> {
   const run = async (cfg: AiConfig): Promise<AiEmbedResult & { provider?: string }> => {
-    const model = await embeddingModel(cfg);
+    const model = await embeddingModel(cfg, opts.orgId);
     if (!model || (!cfg.apiKey && !cfg.vertex))
       return { ok: false, message: "This provider has no embedding model." };
     const vectors: number[][] = [];
@@ -3167,6 +3361,25 @@ export async function aiEmbed(opts: {
       const batch = opts.texts.slice(i, i + EMBED_BATCH);
       const startedAt = Date.now();
       const embedCfg = { ...cfg, model };
+      const core = await callAiCore({
+        path: "/v1/embed",
+        feature: opts.feature,
+        orgId: opts.orgId,
+        timeoutMs: SLOW_CALL_TIMEOUT_MS,
+        body: async () =>
+          ({
+            config: await aiCoreConfig(embedCfg, cfg.vertex && embedLocation(cfg.vertex)),
+            texts: batch,
+            timeoutMs: SLOW_CALL_TIMEOUT_MS,
+          }) satisfies z.input<typeof AiCoreEmbedRequest>,
+        reply: AiCoreEmbedReply,
+      });
+      if (core) {
+        await logAiCoreAttempts(opts.feature, embedCfg, opts.orgId, core.attempts);
+        if (!core.ok) return { ok: false, message: core.message, status: core.status };
+        vectors.push(...core.vectors);
+        continue;
+      }
       let res: Response;
       try {
         const requests = batch.map((text) => ({
@@ -3244,17 +3457,17 @@ export async function aiEmbed(opts: {
   // Only providers whose vectors match the stored ones may answer, so the
   // chain moves on only to a provider with the same embedding model.
   const primary = await resolveAiConfig(opts.orgId);
-  const want = await embeddingModel(primary);
+  const want = await embeddingModel(primary, opts.orgId);
   const first = await run(primary);
   if (first.ok) return first;
   const fb = await resolveFallbackConfig(opts.orgId, primary);
   let last: AiEmbedResult = first;
-  if (fb && (await embeddingModel(fb)) === want) {
+  if (fb && (await embeddingModel(fb, opts.orgId)) === want) {
     last = await run({ ...fb, fallback: true });
     if (last.ok) return last;
   }
   const third = await resolveThirdConfig(opts.orgId, [primary, fb]);
-  if (third && !primary.vertex && (await embeddingModel(third)) === want) {
+  if (third && !primary.vertex && (await embeddingModel(third, opts.orgId)) === want) {
     const r = await run(third);
     if (r.ok) return r;
   }
