@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
-from app.contracts_gen import ai_core_contract as contract
+from app.contracts_gen import providers_contract as contract
 
 GOLDEN = Path(__file__).resolve().parent / "golden"
 MODELS = {

@@ -9,7 +9,7 @@
  * Every reply lists `attempts`, one per request the provider received or was
  * meant to receive, so the gateway can write one ledger row for each.
  *
- * Server-only: never re-export from `./index`, it names providers.
+ * Server-only, with the gateway's own files: it names providers.
  */
 import { z } from "zod";
 

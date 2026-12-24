@@ -23,7 +23,7 @@ import {
   AiCoreJsonRequest,
   AiCoreModelsRequest,
   AiCoreTranscribeRequest,
-} from "../src/shared/ai-core.contract";
+} from "../src/server/providers.contract";
 
 const FILE = new URL(
   "../../../services/ai-core/tests/golden/gateway-recordings.json",
@@ -325,8 +325,8 @@ async function recordJson() {
     });
     await record(name, "json", request, replies, () =>
       research
-        ? gateway.aiResearchJson({ ...base, config, feature: "test" })
-        : gateway.aiJson({ ...base, ...files, config, feature: "test" }),
+        ? gateway.aiResearchJson({ ...base, config, feature: "candidate_score" })
+        : gateway.aiJson({ ...base, ...files, config, feature: "candidate_score" }),
     );
   };
 
@@ -500,7 +500,7 @@ async function recordAgents() {
         messages: said,
         tools: given,
         config,
-        feature: "test",
+        feature: "agent_requisition",
         ...options,
       }),
     );
@@ -648,7 +648,7 @@ async function recordEmbeddings() {
       timeoutMs: 300_000,
     });
     await record(name, "embed", request, replies, () =>
-      gateway.aiEmbed({ orgId: ORG, feature: "test", texts }),
+      gateway.aiEmbed({ orgId: ORG, feature: "term_embed", texts }),
     );
   };
   const vectors = (kind: string, n: number) => {

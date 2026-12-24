@@ -19,7 +19,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app.contracts_gen import ai_core_contract as contract
+from app.contracts_gen import providers_contract as contract
 from tests.conftest import Service
 
 GOLDEN = Path(__file__).resolve().parent / "golden" / "gateway-recordings.json"

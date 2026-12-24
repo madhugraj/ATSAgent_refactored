@@ -22,7 +22,7 @@ from pydantic import BaseModel, ValidationError
 
 from app import calls, js, net
 from app.auth import require_service_token
-from app.contracts_gen.ai_core_contract import (
+from app.contracts_gen.providers_contract import (
     AiCoreAgentRequest,
     AiCoreEmbedRequest,
     AiCoreJsonRequest,

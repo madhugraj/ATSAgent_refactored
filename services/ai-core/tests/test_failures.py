@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from app import calls, net
-from app.contracts_gen.ai_core_contract import AiCoreAgentRequest, AiCoreJsonRequest
+from app.contracts_gen.providers_contract import AiCoreAgentRequest, AiCoreJsonRequest
 from tests.test_key_safety import CALLS, JSON_CALL
 
 FRAME = (

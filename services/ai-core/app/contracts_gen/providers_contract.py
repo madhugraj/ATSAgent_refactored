@@ -1,6 +1,6 @@
 """GENERATED — do not edit; run bun tools/contracts/generate.mjs.
 
-Source: packages/ai/src/shared/ai-core.contract.ts
+Source: packages/ai/src/server/providers.contract.ts
 Schemas: AiCoreJsonRequest, AiCoreJsonReply, AiCoreAgentRequest, AiCoreAgentReply, AiCoreEmbedRequest, AiCoreEmbedReply, AiCoreTranscribeRequest, AiCoreTranscribeReply, AiCoreModelsRequest, AiCoreModelsReply
 """
 

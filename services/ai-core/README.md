@@ -28,7 +28,7 @@ call. Nothing calls this service, and it is not in the Helm chart.
 | `GET /healthz`        | none                       |
 
 Every route but `/healthz` needs the service token, `x-org-id` and `x-request-id`, like the other
-services. The shapes come from `packages/ai/src/shared/ai-core.contract.ts`; the models in
+services. The shapes come from `packages/ai/src/server/providers.contract.ts`; the models in
 `app/contracts_gen/` are generated.
 
 A provider failure is a normal `200` answer with `ok: false`. `attempts` lists every provider

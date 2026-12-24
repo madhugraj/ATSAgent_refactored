@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 
 from app import js, net, providers
-from app.contracts_gen.ai_core_contract import (
+from app.contracts_gen.providers_contract import (
     AiCoreAgentRequest,
     AiCoreEmbedRequest,
     AiCoreJsonRequest,

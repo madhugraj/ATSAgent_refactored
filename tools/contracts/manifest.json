@@ -80,61 +80,61 @@
   {
     "id": "AiCoreJsonRequest",
     "service": "ai-core",
-    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "module": "packages/ai/src/server/providers.contract.ts",
     "export": "AiCoreJsonRequest"
   },
   {
     "id": "AiCoreJsonReply",
     "service": "ai-core",
-    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "module": "packages/ai/src/server/providers.contract.ts",
     "export": "AiCoreJsonReply"
   },
   {
     "id": "AiCoreAgentRequest",
     "service": "ai-core",
-    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "module": "packages/ai/src/server/providers.contract.ts",
     "export": "AiCoreAgentRequest"
   },
   {
     "id": "AiCoreAgentReply",
     "service": "ai-core",
-    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "module": "packages/ai/src/server/providers.contract.ts",
     "export": "AiCoreAgentReply"
   },
   {
     "id": "AiCoreEmbedRequest",
     "service": "ai-core",
-    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "module": "packages/ai/src/server/providers.contract.ts",
     "export": "AiCoreEmbedRequest"
   },
   {
     "id": "AiCoreEmbedReply",
     "service": "ai-core",
-    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "module": "packages/ai/src/server/providers.contract.ts",
     "export": "AiCoreEmbedReply"
   },
   {
     "id": "AiCoreTranscribeRequest",
     "service": "ai-core",
-    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "module": "packages/ai/src/server/providers.contract.ts",
     "export": "AiCoreTranscribeRequest"
   },
   {
     "id": "AiCoreTranscribeReply",
     "service": "ai-core",
-    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "module": "packages/ai/src/server/providers.contract.ts",
     "export": "AiCoreTranscribeReply"
   },
   {
     "id": "AiCoreModelsRequest",
     "service": "ai-core",
-    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "module": "packages/ai/src/server/providers.contract.ts",
     "export": "AiCoreModelsRequest"
   },
   {
     "id": "AiCoreModelsReply",
     "service": "ai-core",
-    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "module": "packages/ai/src/server/providers.contract.ts",
     "export": "AiCoreModelsReply"
   },
   {
