@@ -1015,7 +1015,7 @@
   "nodeImports": false
  },
  "src/components/RolePeek.tsx": {
-  "lines": 142,
+  "lines": 140,
   "deps": [
    "src/lib/data.ts",
    "src/components/ui/button.tsx",
@@ -5327,7 +5327,7 @@
   "nodeImports": false
  },
  "src/lib/pay-visibility.ts": {
-  "lines": 14,
+  "lines": 28,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -6125,7 +6125,7 @@
   "nodeImports": false
  },
  "src/lib/shortlist.functions.ts": {
-  "lines": 737,
+  "lines": 742,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -6149,7 +6149,7 @@
   "nodeImports": false
  },
  "src/lib/shortlist.ts": {
-  "lines": 140,
+  "lines": 182,
   "deps": [
    "src/lib/data.ts"
   ],
@@ -7569,7 +7569,7 @@
   "nodeImports": false
  },
  "src/routes/ijp.tsx": {
-  "lines": 273,
+  "lines": 272,
   "deps": [
    "src/lib/data.ts",
    "src/lib/route-guard.ts",
@@ -7796,7 +7796,7 @@
   "nodeImports": false
  },
  "src/routes/matching.tsx": {
-  "lines": 1780,
+  "lines": 1788,
   "deps": [
    "src/lib/route-guard.ts",
    "src/hooks/useNavCtx.ts",
@@ -8246,7 +8246,7 @@
   "nodeImports": false
  },
  "src/routes/requisitions.index.tsx": {
-  "lines": 1121,
+  "lines": 1127,
   "deps": [
    "src/lib/requisitions.functions.ts",
    "src/lib/route-guard.ts",
@@ -8267,6 +8267,7 @@
    "src/components/ui/dialog.tsx",
    "src/components/ui/select.tsx",
    "src/lib/meta-line.ts",
+   "src/lib/pay-visibility.ts",
    "src/lib/requisition-list.ts"
   ],
   "ext": [
@@ -8369,7 +8370,7 @@
   "nodeImports": false
  },
  "src/routes/shortlists.$requisitionId.tsx": {
-  "lines": 580,
+  "lines": 587,
   "deps": [
    "src/components/ats.tsx",
    "src/components/CvPreview.tsx",
@@ -9904,7 +9905,7 @@
   "nodeImports": false
  },
  "src/server/candidates/profile-match.server.ts": {
-  "lines": 1575,
+  "lines": 1588,
   "deps": [
    "src/server/candidates/cv-facts.server.ts",
    "drizzle/schema.ts",
