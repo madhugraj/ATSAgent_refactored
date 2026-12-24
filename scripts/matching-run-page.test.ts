@@ -96,7 +96,7 @@ describe("pool list and Add top N (TC-16, TC-17, TC-44)", () => {
 describe("weights (NEW-R10, TC-8) and kept overrides (TC-35)", () => {
   test("page weights are labelled and can be saved to the requisition", () => {
     expect(page).toContain(
-      "These weights apply to scoring runs on this page only; the requisition keeps its saved",
+      "Changes here apply to scoring runs on this page. To keep them for the role, change a",
     );
     expect(page).toContain("Save as this requisition's weights");
     expect(page).toContain("await saveRequisitionWeights({");

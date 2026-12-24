@@ -406,7 +406,7 @@ export const NAV_GROUPS: NavGroup[] = [
         to: "/platform",
         label: "Platform console",
         icon: Globe2,
-        show: (c) => c.isSuperUser || c.claimable,
+        show: (c) => c.isSuperUser,
       },
       {
         to: "/platform-ai-usage",

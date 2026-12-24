@@ -16,7 +16,9 @@ import { describe, expect, test } from "bun:test";
 
 import {
   injectionReason,
+  PERSONAL_DETAIL_PLACEHOLDER,
   redactIdentity,
+  redactPersonalDetails,
   SCORER_FAIRNESS_RULE,
   scorerCandidateInput,
   scorerPrompt,
@@ -118,6 +120,72 @@ describe("the scorer sees no identity (NEW-R3)", () => {
     );
     expect(src).toContain("SCORER_FAIRNESS_RULE +");
     expect(src).toContain("prompt: scorerPrompt(jd, candidate, organisationContext)");
+  });
+});
+
+describe("personal details never reach the scorers (NEW-R3 follow-up)", () => {
+  const P = PERSONAL_DETAIL_PLACEHOLDER;
+
+  test("labelled personal-details lines go; nationality and the work stay", () => {
+    const cv =
+      "PERSONAL DETAILS\nGender: Male\nDate of Birth: 12/03/1979\nMarital Status: Married\n" +
+      "• Father's Name : R. Kumar\n• Blood Group: O+\nNationality: Indian\nLanguages: English, Tamil";
+    expect(redactPersonalDetails(cv)).toBe(
+      `PERSONAL DETAILS\n${P}\n${P}\n${P}\n• ${P}\n• ${P}\nNationality: Indian\nLanguages: English, Tamil`,
+    );
+    expect(
+      redactPersonalDetails("DOB: 12-03-1979 | Gender : Female | Religion: Hindu | Skills: Java"),
+    ).toBe(`${P}| ${P}| ${P}| Skills: Java`);
+  });
+
+  test("gender, birth year, age and a graduation year written in prose go", () => {
+    expect(
+      redactPersonalDetails("Hans Müller, male, born 1979, graduated 2001. Built LTE networks."),
+    ).toBe(`Hans Müller, ${P}, ${P}, graduated. Built LTE networks.`);
+    expect(
+      redactPersonalDetails(
+        "Born on 12th March 1979 in Chennai. Aged 45. A 45 years old engineer.",
+      ),
+    ).toBe(`${P} in Chennai. ${P}. A ${P} engineer.`);
+    expect(redactPersonalDetails("Mrs. Priya Raman led a team of 12.")).toBe(
+      "Priya Raman led a team of 12.",
+    );
+  });
+
+  test("work evidence that only looks like a personal detail stays", () => {
+    for (const keep of [
+      "Installed male connectors and female sockets on RF feeders. Female-to-male adapters.",
+      "MS Office, Ms Excel, Ms Word",
+      "Managed age-related churn analysis; Agile delivery",
+      "Experience: 12 years in NOC operations. Average age of the fleet cut by 2 years.",
+      "Weighted scoring model; heightened alert handling",
+    ])
+      expect(redactPersonalDetails(keep)).toBe(keep);
+  });
+
+  test("two CVs that differ only in gender and birth year build the same scorer prompt", () => {
+    const base = candidate("Asha Iyer", "They", "a.i@mail.test", 2010);
+    const a = {
+      ...base,
+      resumeText: `${base.resumeText}\nGender: Female\nDate of Birth: 03/05/1996`,
+    };
+    const b = {
+      ...base,
+      resumeText: `${base.resumeText}\nGender: Male\nDate of Birth: 12/03/1979`,
+    };
+    expect(scorerPrompt(jd, a, null)).toBe(scorerPrompt(jd, b, null));
+    expect(JSON.stringify(scorerCandidateInput(a))).not.toMatch(/female|1996/i);
+  });
+
+  test("the pool-ranking judge reads the same redacted text and the same fairness rule", () => {
+    const src = readFileSync(
+      new URL("../apps/web/src/server/candidates/profile-match.server.ts", import.meta.url),
+      "utf8",
+    );
+    expect(src).toContain("redactIdentity(t, c.name)");
+    expect(src).toContain("clean(cl.passage.slice(0, 220))");
+    expect(src).toContain("clean(c.text.slice(0, 6000))");
+    expect(src).toMatch(/Fairness: ignore and never infer the candidate's name, gender, age/);
   });
 });
 

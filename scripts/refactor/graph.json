@@ -1919,7 +1919,7 @@
   "nodeImports": false
  },
  "src/hooks/useNavCtx.ts": {
-  "lines": 102,
+  "lines": 99,
   "deps": [
    "src/lib/capabilities.ts",
    "src/lib/capabilities.server.ts",
@@ -1955,7 +1955,7 @@
   "nodeImports": false
  },
  "src/hooks/usePlatform.ts": {
-  "lines": 26,
+  "lines": 25,
   "deps": [
    "src/lib/platform.functions.ts"
   ],
@@ -4426,7 +4426,7 @@
   "nodeImports": false
  },
  "src/lib/matching.server.ts": {
-  "lines": 800,
+  "lines": 880,
   "deps": [
    "src/server/agents/injection.ts",
    "src/lib/ai-gateway.server.ts",
@@ -5485,7 +5485,7 @@
   "nodeImports": false
  },
  "src/lib/platform.functions.ts": {
-  "lines": 821,
+  "lines": 804,
   "deps": [
    "src/server/db.ts",
    "src/server/audit.ts",
@@ -8209,7 +8209,7 @@
   "nodeImports": false
  },
  "src/routes/platform.tsx": {
-  "lines": 997,
+  "lines": 968,
   "deps": [
    "src/lib/platform.functions.ts",
    "src/hooks/usePlatform.ts",
@@ -10005,7 +10005,7 @@
   "nodeImports": false
  },
  "src/server/candidates/profile-match.server.ts": {
-  "lines": 1589,
+  "lines": 1600,
   "deps": [
    "src/lib/year-band.ts",
    "src/server/candidates/cv-facts.server.ts",
@@ -10014,6 +10014,7 @@
    "src/lib/term-norm.ts",
    "src/server/db.ts",
    "src/server/log.ts",
+   "src/lib/matching.server.ts",
    "src/lib/ai-gateway.server.ts",
    "src/server/agents/context.ts",
    "src/server/thesaurus/thesaurus.server.ts",

@@ -86,11 +86,14 @@ export type PlatformOrg = {
 
 export type PlatformState = {
   isSuperUser: boolean;
-  claimable: boolean;
   email: string | null;
 };
 
-/** Is the signed-in user a platform super user, and can super access still be claimed? */
+/**
+ * Is the signed-in user a platform super user? Super users are added by an
+ * existing one, or created out of band (scripts/bootstrap-org.ts,
+ * scripts/create-local-admin.ts) — there is no in-app self-claim.
+ */
 export const platformState = createServerFn({ method: "GET" })
   // A status probe must ANSWER, not throw: gating it behind requirePlatformAdmin
   // turned "not a super user" into a thrown error that every normal user's
@@ -98,33 +101,13 @@ export const platformState = createServerFn({ method: "GET" })
   .middleware([requireIdentityInOrg])
   .handler(async ({ context }): Promise<PlatformState> => {
     const email = (context.claims?.email as string | undefined)?.toLowerCase() ?? null;
-    if (!email) return { isSuperUser: false, claimable: false, email: null };
-    const [countRow] = await db.select({ n: sql<number>`count(*)::int` }).from(platformAdmins);
+    if (!email) return { isSuperUser: false, email: null };
     const [existing] = await db
       .select({ id: platformAdmins.id })
       .from(platformAdmins)
       .where(sameEmail(platformAdmins.email, email))
       .limit(1);
-    return {
-      isSuperUser: Boolean(existing),
-      claimable: (countRow?.n ?? 0) === 0,
-      email,
-    };
-  });
-
-/** One-time bootstrap: the first signed-in user to claim it becomes the product owner. */
-export const claimSuperUser = createServerFn({ method: "POST" })
-  .middleware([requirePlatformAdmin])
-  .handler(async ({ context }) => {
-    const [countRow] = await db.select({ n: sql<number>`count(*)::int` }).from(platformAdmins);
-    if ((countRow?.n ?? 0) > 0) throw new Error("Super-user access has already been claimed.");
-    await db.insert(platformAdmins).values({
-      email: context.email,
-      userId: context.userId,
-      note: "Bootstrapped product owner",
-      createdBy: context.userId,
-    });
-    return { ok: true };
+    return { isSuperUser: Boolean(existing), email };
   });
 
 export const listPlatformAdmins = createServerFn({ method: "GET" })

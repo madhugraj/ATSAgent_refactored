@@ -300,6 +300,8 @@ export const MATCHING = {
 
 export type PoolCandidate = {
   id: string;
+  /** Full name — only so the AI review can remove it from what it reads (redactIdentity). */
+  name?: string | null;
   experienceYears: number;
   location: string | null;
   text: string;
@@ -629,7 +631,10 @@ const JUDGE_SYSTEM =
   "dimension's description of what counts, and cite the supporting claim ids. " +
   "List knockouts only for location, right to work, language or experience clearly in conflict with the job. " +
   "rationale: 2–3 plain sentences a recruiter can read, naming the strongest evidence and the main gap. " +
-  "Judge only what the profile shows; never assume. Respond with JSON only, exactly in this shape: " +
+  "Judge only what the profile shows; never assume. " +
+  "Fairness: ignore and never infer the candidate's name, gender, age, nationality, ethnicity, religion, " +
+  "caste, marital or family status, photos or appearance; they must not change any verdict or the rationale. " +
+  "Respond with JSON only, exactly in this shape: " +
   '{"requirements":[{"id":"R1","verdict":"met","claimIds":["C3","C7"],"note":null}],' +
   '"dimensions":[{"id":"D1","verdict":"partial","claimIds":["C2"],"note":null}],' +
   '"knockouts":[{"kind":"location","detail":"…"}],"rationale":"…"} — at most 6 claim ids per item.';
@@ -740,14 +745,18 @@ async function judgeCandidate(
   ]
     .filter(Boolean)
     .join("\n");
+  // The same identity and personal-details redaction the matching scorer uses
+  // (NEW-R3): no name, contact details, gender, birth date or family details.
+  const { redactIdentity } = await import("@/lib/matching.server");
+  const clean = (t: string) => redactIdentity(t, c.name) ?? "";
   const profile = [
     `Experience years (parsed): ${c.experienceYears || "unknown"}`,
     `Location: ${c.location ?? "unknown"}`,
     ...claims.map(
       (cl, i) =>
-        `${stableId("C", i)} ${cl.type} "${cl.value}" (${cl.strength}): ${cl.passage.slice(0, 220)}`,
+        `${stableId("C", i)} ${cl.type} "${clean(cl.value)}" (${cl.strength}): ${clean(cl.passage.slice(0, 220))}`,
     ),
-    claims.length ? "" : `CV text: ${c.text.slice(0, 6000)}`,
+    claims.length ? "" : `CV text: ${clean(c.text.slice(0, 6000))}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -1000,6 +1009,7 @@ export async function loadPool(orgId: string, requisitionId: string): Promise<Po
   const rows = await db
     .select({
       id: candidates.id,
+      name: candidates.fullName,
       experienceYears: candidates.experienceYears,
       location: candidates.location,
       resumeText: candidates.resumeText,
@@ -1060,6 +1070,7 @@ export async function loadPool(orgId: string, requisitionId: string): Promise<Po
     const latest = cl.reduce((m, c) => Math.max(m, c.vAt.getTime()), 0);
     return {
       id: r.id,
+      name: r.name,
       experienceYears: Number(r.experienceYears) || 0,
       location: r.location,
       text: normTerm(`${(r.resumeText ?? "").slice(0, 30000)} ${(r.skills ?? []).join(" ")}`),

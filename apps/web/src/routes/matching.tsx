@@ -1430,8 +1430,8 @@ function Matching() {
           <section className="panel p-5">
             <h2 className="mb-1 font-semibold">Scoring weights</h2>
             <p className="mb-3 text-xs text-muted-foreground">
-              These weights apply to scoring runs on this page only; the requisition keeps its saved
-              weights.
+              Changes here apply to scoring runs on this page. To keep them for the role, change a
+              weight and press Save as this requisition&apos;s weights.
             </p>
             <div className="space-y-4">
               <WeightGrid
