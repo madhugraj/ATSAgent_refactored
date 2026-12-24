@@ -14,9 +14,15 @@ service holds no candidate data at rest — document bytes exist only inside
 one request handler.
 
 Engine: pdfminer.six with an interpreter/aggregator subclass restoring
-render mode (`Tr`) and painted-background/image flags for the hidden-text
-classification (see `app/extraction.py` header for the two known parity
-gaps vs pdf.js). DOCX/text paths are direct ports.
+render mode (`Tr`) and what was painted before each character, for the
+hidden-text classification. Like pdf.js, each character is judged by what was
+drawn earlier on its page, in stream order: white text is visible only after a
+non-white filled shape or an image; invisible render-mode text (`Tr 3/7`) only
+after an image. Text drawn before the shape or image stays hidden
+(`tests/test_stream_order_parity.py`). Text drawn off the page is dropped with
+no marker, as pdf.js leaves it out of the text content; text more than 5 points
+outside the page box counts as hidden, as in TS. DOCX/text paths are direct
+ports.
 
 Limits and isolation (9c B.7, B.8):
 
@@ -41,8 +47,15 @@ Known deviations (for the reviewer):
 
 - Auth fails closed even with no token configured (the worker allows
   unauthenticated local dev when `PARSER_TOKEN` is unset and undeployed).
-- PDF `painted_background` is a per-page aggregate (pdf.js evaluates it per
-  show-text op in stream order).
+
+Parity (9c C, pass mark: exact match): `bun scripts/parity/parser.mjs` runs the
+synthetic corpus of `scripts/parser-parity-corpus.mjs` through the TS extractor
+and through this service in-process (FastAPI `TestClient`: no network, no
+port), and prints counts per feature only. It exits 1 on any miss. Result at
+the time of writing: **251/251 exact** (the 200 base documents plus 33
+mixed-background and off-page PDFs and 18 Word hidden-run cases). Re-run it after any
+change to the parser, the hidden-text rules or a live sync. The real-corpus
+run (plan G) is still needed.
 
 Request identity (9c B.6, plan §9 rule 3): every call but `GET /healthz` must
 send `x-org-id` (a UUID) and `x-request-id` (1–128 of `A-Z a-z 0-9 . _ : -`),

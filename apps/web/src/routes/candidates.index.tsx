@@ -1,4 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { isPlaceholderEmail } from "@/lib/candidates/identity-normalise";
+import { candidateEmailProblem } from "@/lib/candidates/email";
 import { CvPreviewButton } from "@/components/CvPreview";
 import {
   keepPreviousData,
@@ -33,7 +35,14 @@ import {
   type PoolRow,
   type ViewId,
 } from "@/lib/pool-table";
-import { poolMatches, poolPage, POOL_PAGE_SIZE, type PoolMatch } from "@/lib/pool.functions";
+import {
+  poolMatches,
+  poolPage,
+  POOL_EXPORT_LIMIT,
+  POOL_PAGE_SIZE,
+  type PoolMatch,
+  type PoolPage,
+} from "@/lib/pool.functions";
 import { requireRouteCapability } from "@/lib/route-guard";
 import { parseResume } from "@/lib/matching.functions";
 import { verifyCandidates } from "@/lib/verification.functions";
@@ -75,6 +84,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { metaLine } from "@/lib/meta-line";
 
 export const Route = createFileRoute("/candidates/")({
   // ?q= opens the pool on a search (links from Aditi and the Talent Brain)
@@ -213,14 +223,72 @@ function educationLabel(raw: string | null | undefined) {
           .join(", "),
       )
       .filter((s) => s.length > 0);
-    return parts.join(" · ");
+    return metaLine(parts);
   } catch {
     return value;
   }
 }
 
+/** What each search notice tells the person (src/server/thesaurus/pool-search.server.ts). */
+const SEARCH_NOTICE_TEXT = {
+  understanding_unavailable:
+    "This search could not be read for its meaning right now, so its words were searched as one phrase. Some candidates may be missing; try again in a moment or search the key term alone.",
+  boolean_search_failed:
+    "Search by CV content is unavailable right now, so this AND / OR / NOT search could not be run and matched no one. Try again in a moment, or search a single word to match names, employers, places and skills.",
+  search_failed:
+    "Search by CV content is unavailable right now, so only names, employers, places and listed skills were matched. Some candidates may be missing.",
+  meaning_unavailable:
+    "Meaning search is unavailable right now, so only exact terms and thesaurus matches were found. Some candidates may be missing.",
+  thesaurus_unavailable:
+    "The thesaurus could not be read right now, so related terms were not included. Some candidates may be missing.",
+} as const;
+
+/**
+ * How a free-text search was read (query-understanding.server.ts): the terms
+ * with the other wordings searched for each, and the hard filters. Everything
+ * listed is required.
+ */
+function UnderstoodAs({
+  understood: u,
+}: {
+  understood: NonNullable<PoolPage["search"]>["understood"];
+}) {
+  if (!u) return null;
+  const parts: string[] = [
+    ...u.terms.map(
+      (t) =>
+        `${t.term}${t.means && t.means.toLowerCase() !== t.term.toLowerCase() ? ` (${t.means})` : ""}${
+          t.alternatives.length ? ` — also ${t.alternatives.join(", ")}` : ""
+        }`,
+    ),
+    ...u.spokenLanguages.map((l) => `speaks ${l}`),
+    ...(u.places.length ? [`in ${u.places.join(" or ")}`] : []),
+    ...(u.minYears != null && u.maxYears != null
+      ? [`${u.minYears}–${u.maxYears} yrs`]
+      : u.minYears != null
+        ? [`${u.minYears}+ yrs`]
+        : u.maxYears != null
+          ? [`up to ${u.maxYears} yrs`]
+          : []),
+  ];
+  if (!parts.length) return null;
+  return (
+    <p role="status" className="text-xs text-muted-foreground">
+      Understood as:{" "}
+      {parts.map((p, i) => (
+        <span key={p}>
+          {i ? " · " : ""}
+          <span className="font-medium text-foreground">{p}</span>
+        </span>
+      ))}
+    </p>
+  );
+}
+
 function Candidates() {
-  const { currency } = useOrg();
+  const { currency, roles: myRoles, isOwner } = useOrg();
+  // Mirrors deleteCandidates (candidates.functions.ts): HR head, CBO or the owner.
+  const canDelete = isOwner || myRoles.includes("hr_head") || myRoles.includes("president_cbo");
   const money = (v: number | null) => shortAmount(v, currency);
   const qc = useQueryClient();
   const reqs = useQuery(requisitionsQuery);
@@ -329,6 +397,7 @@ function Candidates() {
   );
   const total = firstPage?.total ?? 0;
   const matchedCount = firstPage?.matched ?? 0;
+  const roleOnlyCount = firstPage?.roleOnly ?? 0;
   // The full match list (bulk select across pages) loads only once a row is selected.
   const matchesQuery = {
     queryKey: ["candidates", "pool-matches", filters],
@@ -480,6 +549,11 @@ function Candidates() {
       toast.error("Name and email are required");
       return;
     }
+    const emailProblem = candidateEmailProblem(form.email);
+    if (emailProblem) {
+      toast.error(emailProblem);
+      return;
+    }
     setBusy(true);
     try {
       await createCandidate({
@@ -533,8 +607,17 @@ function Candidates() {
   async function exportCsv() {
     let all: PoolRow[];
     try {
-      const out = await fetchPoolPage({ data: { filters, offset: 0, limit: 10_000 } });
+      const out = await fetchPoolPage({ data: { filters, offset: 0, limit: POOL_EXPORT_LIMIT } });
       all = out.rows;
+      // Never cut a large export silently: say how many were left out and which were kept.
+      if (out.matched > out.rows.length)
+        toast.warning(
+          `Exported ${out.rows.length.toLocaleString()} of ${out.matched.toLocaleString()} candidates, the export limit. ${
+            out.search
+              ? "These are the most relevant to your search."
+              : "Narrow the filters to export the rest."
+          }`,
+        );
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Export failed");
       return;
@@ -547,7 +630,8 @@ function Candidates() {
       "Source",
       "Added",
       "Stage",
-      "Match score",
+      "Best match score",
+      "Best match role",
       "Authenticity",
       "Experience (yrs)",
       "Employer",
@@ -559,13 +643,14 @@ function Candidates() {
       const v = r.verification;
       return [
         c.full_name,
-        c.email,
+        isPlaceholderEmail(c.email) ? "" : c.email,
         c.phone ?? "",
         c.location ?? "",
         sourceLabel(c.source),
         new Date(c.created_at).toLocaleDateString(),
         r.stage ? STAGE_LABEL[canonical(r.stage)] : "Pool only",
         r.score ?? "",
+        r.scoreRole ?? "",
         v ? v.authenticity_score : "",
         c.experience_years,
         c.current_employer ?? "",
@@ -592,7 +677,7 @@ function Candidates() {
         title="Talent pool"
         description="Every candidate, their live pipeline state, next action, match score and authenticity verdict — one table that scales past thousands of rows."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" onClick={exportCsv} disabled={matchedCount === 0}>
               <Download className="size-4" /> Export CSV
             </Button>
@@ -803,6 +888,15 @@ function Candidates() {
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <span className="num text-muted-foreground">
           {matchedCount} of {total} candidates
+          {roleOnlyCount > 0 ? (
+            <span
+              title="A job portal's terms limit these CVs to the role they came for. They are listed here, but Aditi's counts and matching for other roles leave them out."
+              className="cursor-help underline decoration-dotted"
+            >
+              {` · ${roleOnlyCount} role only`}
+            </span>
+          ) : null}
+          {firstPage?.search ? " · ranked by relevance" : ""}
           {selectedIds.length > 0 ? ` · ${selectedIds.length} selected` : ""}
         </span>
         {selectedIds.length > 0 ? (
@@ -830,15 +924,17 @@ function Candidates() {
             <Button size="sm" variant="outline" onClick={resyncSelected} disabled={syncing}>
               <RefreshCw className={"size-4" + (syncing ? " animate-spin" : "")} /> Re-verify
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="text-destructive hover:text-destructive"
-              onClick={() => setDeleteOpen(true)}
-              title="Permanently delete the selected candidates"
-            >
-              <Trash2 className="size-4" /> Delete ({selectedIds.length})
-            </Button>
+            {canDelete ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="text-destructive hover:text-destructive"
+                onClick={() => setDeleteOpen(true)}
+                title="Permanently delete the selected candidates"
+              >
+                <Trash2 className="size-4" /> Delete ({selectedIds.length})
+              </Button>
+            ) : null}
             <select
               className="h-8 rounded-md border border-input bg-background px-2 text-xs"
               value=""
@@ -875,6 +971,24 @@ function Candidates() {
           </>
         ) : null}
       </div>
+
+      {firstPage?.search?.understood ? (
+        <UnderstoodAs understood={firstPage.search.understood} />
+      ) : null}
+
+      {firstPage?.search?.notices.length ? (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm"
+        >
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
+          <div className="space-y-0.5">
+            {firstPage.search.notices.map((n) => (
+              <p key={n}>{SEARCH_NOTICE_TEXT[n]}</p>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {pool.isError && !firstPage ? (
         <LoadError onRetry={() => pool.refetch()} />
@@ -923,7 +1037,7 @@ function Candidates() {
                   <SelectContent>
                     {["0", "50", "60", "70", "80"].map((s) => (
                       <SelectItem key={s} value={s}>
-                        {s === "0" ? "Any score" : `Score ${s}+`}
+                        {s === "0" ? "Any best match score" : `Best match ${s}+`}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1029,14 +1143,18 @@ function Candidates() {
                         <span className="truncate text-sm font-semibold">{c.full_name}</span>
                       </div>
                       {r.score !== null ? (
-                        <ScoreChip score={r.score} size="sm" />
+                        <span title={`Best match score${r.scoreRole ? ` · ${r.scoreRole}` : ""}`}>
+                          <ScoreChip score={r.score} size="sm" />
+                        </span>
                       ) : (
                         <span className="num text-xs text-muted-foreground">—</span>
                       )}
                     </div>
                     <div className="mt-0.5 truncate pl-6 text-xs text-muted-foreground">
-                      {c.current_employer || "employer unknown"} ·{" "}
-                      <span className="num">{c.experience_years} yrs</span>
+                      {metaLine([
+                        c.current_employer?.trim() || "employer unknown",
+                        c.experience_years != null ? `${c.experience_years} yrs` : null,
+                      ])}
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-6">
                       {r.stage ? (
@@ -1049,6 +1167,14 @@ function Candidates() {
                       <span className="text-[0.6875rem] text-muted-foreground">
                         {sourceLabel(c.source)}
                       </span>
+                      {c.pool_use === "role_only" ? (
+                        <span
+                          className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.625rem] font-medium text-amber-700 dark:text-amber-400"
+                          title="This CV may be used only for the role it came for, so Aditi's counts leave it out."
+                        >
+                          Role only
+                        </span>
+                      ) : null}
                       {v ? (
                         <span
                           className={
@@ -1122,7 +1248,10 @@ function Candidates() {
                       <div className="min-w-0">
                         <h2 className="text-2xl font-semibold tracking-tight">{c.full_name}</h2>
                         <p className="mt-1 text-sm text-muted-foreground">
-                          {history[0]?.title || "Role unknown"} · {c.location || "location unknown"}
+                          {metaLine([
+                            history[0]?.title?.trim() || "Role unknown",
+                            c.location?.trim() || "location unknown",
+                          ])}
                         </p>
                         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                           {linkedInUrl ? (
@@ -1214,16 +1343,24 @@ function Candidates() {
                       <div className="flex flex-col items-end gap-2">
                         <div className="flex items-center gap-2">
                           <span className="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-foreground">
-                            Match
+                            Best match
                           </span>
                           {activeRow.score !== null ? (
-                            <span className="num text-3xl font-bold text-primary">
+                            <span
+                              className="num text-3xl font-bold text-primary"
+                              title={activeRow.scoreRole ?? undefined}
+                            >
                               {activeRow.score}%
                             </span>
                           ) : (
                             <span className="text-sm text-muted-foreground">not scored</span>
                           )}
                         </div>
+                        {activeRow.scoreRole ? (
+                          <span className="text-xs text-muted-foreground">
+                            for {activeRow.scoreRole}
+                          </span>
+                        ) : null}
                         {v ? (
                           <span
                             className={
@@ -1260,7 +1397,10 @@ function Candidates() {
                                 className="border-l-2 border-border pl-3"
                               >
                                 <div className="text-sm font-medium">
-                                  {h.title || "role"} · {h.company || "employer"}
+                                  {metaLine([
+                                    h.title?.trim() || "role",
+                                    h.company?.trim() || "employer",
+                                  ])}
                                 </div>
                                 <div className="num text-xs text-muted-foreground">
                                   {h.start ?? "?"} – {h.end ?? "present"}
@@ -1310,9 +1450,9 @@ function Candidates() {
                         <p className="mt-3 text-sm text-muted-foreground">
                           {educationLabel(c.education) || "education unknown"}
                         </p>
-                        {(c.preferred_locations ?? []).length ? (
+                        {metaLine(c.preferred_locations ?? []) ? (
                           <p className="mt-2 text-xs text-muted-foreground">
-                            Prefers: {(c.preferred_locations ?? []).join(" · ")}
+                            Prefers: {metaLine(c.preferred_locations ?? [])}
                           </p>
                         ) : null}
                       </section>
@@ -1369,7 +1509,7 @@ function Candidates() {
                           Contact &amp; record
                         </h3>
                         <div className="space-y-1.5 text-sm">
-                          {c.email ? (
+                          {c.email && !isPlaceholderEmail(c.email) ? (
                             <a
                               href={`mailto:${c.email}`}
                               className="block break-all hover:underline"

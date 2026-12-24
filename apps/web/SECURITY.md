@@ -28,12 +28,17 @@ We credit reporters in release notes on request.
   account menu hides the option and the change/reset endpoints refuse it.
 - Authorization contract: every tenant-scoped server function uses `requireOrg`, `requireRole`,
   `requireOrgOwner` or `requirePlatformAdmin`, and every query carries an explicit `orgId`
-  predicate. Server middleware and query scope are the mandatory tenant boundary. Row-level
+  predicate.
+- Identity lookups are exact: platform-admin, member, careers-address and inbound-inbox lookups
+  compare `lower(column) = lower(value)` (`sameEmail`, src/server/same-email.ts), never
+  `ilike(column, value)`, so an `_` or `%` in an address cannot match someone else's address or
+  another organisation's inbox. User search text inside ILIKE is escaped (`escapeLike`,
+  src/lib/search-text.ts). Server middleware and query scope are the mandatory tenant boundary. Row-level
   security is being added as a fail-closed backstop (`docs/security/rls-design.md`): the tenant
   middleware runs each handler inside `withOrg` (`src/server/org-scope.ts`), and every statement
   then runs in a short transaction that sets the transaction-local `app.org_id`. Database roles
   `atsiq_app` (tenant, subject to RLS), `atsiq_system` (cross-organisation workers, bypasses RLS,
-  `DATABASE_URL_SYSTEM`) and `atsiq_readonly` exist from migration 0138. Policies are generated
+  `DATABASE_URL_SYSTEM`) and `atsiq_readonly` are created by migration 0138 where the migrating role has CREATEROLE; otherwise `atsiq_app` is created by the database operator at the cutover. Policies are generated
   from the schema (`scripts/gen-rls-policies.ts` → `drizzle/rls/enforce.sql`) and CI proves they
   isolate tenants for `atsiq_app`, and every entry point runs inside `withOrg` or an allow-listed `withSystem` scope
   (`docs/security/rls-design.md` §2b, enforced in CI by `scripts/check-system-scope.ts`); public
@@ -57,6 +62,13 @@ We credit reporters in release notes on request.
   offered to the model, so a prompt cannot widen access. Candidate names from pool lookups are
   fenced as untrusted. A proposed agent hand-off is stored server-side and started only by the
   person's click (claimed once); the client never supplies the goal.
+  Follow-up questions (`ask_follow_up`, `src/server/copilot/follow-up.ts`) are bounded on the
+  server, not by the prompt: only for people with pool access, one per turn (asking ends the turn
+  and no other tool call of that step runs), at most two in a row counted from stored messages
+  (never from the client) — after that the tool is not offered — plain one-line text with no
+  links, markup, code or addresses, and the person's reply is read as search criteria only; the
+  tools offered stay filtered by scope whatever the conversation says. A free-text pool search is
+  read by AI only inside `untrusted(...)` with `INJECTION_RULES` and a zod schema.
 - Microsoft 365 careers mailbox: the normal connect is a sign-in as the mailbox with ATSIQ's
   Microsoft app and delegated `Mail.Read` (it can read only the account that signed in). It is
   started by the HR head only, the signed connect state names the mailbox purpose, the account must
@@ -186,7 +198,8 @@ We credit reporters in release notes on request.
   with `propose_panel`, a proposal tool that always opens a person's decision), stand-ins for one
   candidate's round (`round_substitute.approved`, same deciders, proposed with `propose_substitute`)
   and interviewers saying they cannot make a round (`interview.interviewer_unavailable`, only
-  someone on that round, before it starts).
+  someone on that round, before it starts), and recruiter overrides of a match score
+  (`match_score.override`, a reason of at least 10 characters required by the server).
 - Observability data: request logs, metrics and SLO tables hold ids, route templates (ids replaced
   by `:id`), status, durations and counts only — never request bodies, candidate content, prompts,
   tokens from URLs or vendor/model names. Metric labels are a fixed low-cardinality set
@@ -195,6 +208,10 @@ We credit reporters in release notes on request.
   The Service health page and its server function are platform-admin only; SLO alert webhooks are
   HMAC-signed and sent through `safeFetch`; SLO alert notifications are audited. Incoming
   `traceparent` headers are validated and only their ids are reused.
+- SOC 2 readiness is tracked in `docs/security/soc2-status.md`. Platform → SOC 2 status
+  (`/platform-soc2`) shows that document, as built into the running release, to platform super
+  admins only: it is bundled on the server and returned by a `requirePlatformAdmin` server
+  function, never shipped in the browser bundle.
 - AI safety (full reference: `docs/guardrails.md`): untrusted CV, JD, profile and mail text is
   fenced with `untrusted()` before prompting, and every fence look-alike (any case, spacing,
   attributes, full-width brackets, invisible characters) is stripped so the fence cannot be closed
@@ -506,6 +523,12 @@ drafted JD. Such versions carry `requires_review`, so a later one-level requisit
 sweeps them up. The approver's edited text passes the same internal-line check. Only bulk import
 under the organisation's explicit, audited auto-approve policy skips the review.
 
+## Requisition pay visibility and roster access
+
+- Budget CTC and the CTC band of a requisition leave the server only for its creator (`created_by`), its hiring manager (`hiring_manager_member_id`), department heads, HR heads, the CBO and owners. `listRequisitions` / `getRequisition` (`src/lib/queries.functions.ts`) pass every row through `redactPay` (`src/server/pay-visibility.server.ts`), which nulls those fields and sets `pay_hidden`. `updateRequisitionCompensation` and band edits in `editRequisitionInApprovalCore` refuse anyone who may not see the role's pay. Server-side logic keeps reading the band from the database.
+- The team roster (`listMembers`, names, e-mails and roles) is for the owner, HR head and CBO only (`assertRole`). The same holds for the Integrations page's reads: `listSourceIntegrations`, `getAiSettings` and `captureSetup` (which returns the organisation's capture token).
+- The creator of a requisition may correct it while it is `pending_dh` and no approval was recorded since it was last sent back (`creatorMayCorrect`, `src/lib/requisition-correction.ts`); the trail entry is built server-side (`by: "creator"`) and audited as `requisition.edited_in_approval` with the changed fields. Approval transitions are unchanged.
+
 ## Bulk JD import
 
 `/jd-import` (`src/lib/jd-import.functions.ts`, every function `requireOrg` + `requireCapability("pipeline.requisitions")`;
@@ -620,6 +643,64 @@ released letter prints that photo and the ID masked to its last four characters
 - A verdict counts only through citations that resolve to the candidate's own stored
   claims; anything else is treated as missing evidence. The score is computed in code.
 - Matching never changes a stage, rejects or contacts anyone; it only ranks.
+
+## Match reviews (migration 0145)
+
+- `match_reviews` and `match_review_answers` are org-scoped with row-level security and
+  cascade with the candidate. The server functions (`src/lib/match-review.functions.ts`)
+  need `matching.pool` and a recruiter, HR head or CBO role (or owner) and check the
+  requisition's organisation; hiring managers are not asked.
+- The review form is rebuilt on the server from the stored score; only its questions and
+  fixed choices are saved, and a cited CV line must be the candidate's own claim. The
+  stored snapshot never includes the model or vendor name.
+- Aditi (the HR copilot) only reads reviews and proposes answers: her review tools are
+  offered to the same roles, never write a review, and her proposed answers are checked
+  against the server-built form. The draft a person saves is read from their own stored
+  chat message, never from the client.
+- Reviews never move a candidate. They are not training data: nothing is copied to
+  `training_feedback` until a checked batch is approved by an admin (planned phase 4).
+
+## Matching quality workbench (migration 0148)
+
+- `match_eval_runs` and `match_eval_items` are org-scoped with row-level security; items
+  name a candidate and cascade with them. The server functions
+  (`src/lib/match-eval.functions.ts`) need `matching.shortlist` and a recruiter, HR head
+  or CBO role (or owner); starting a run checks the requisition's organisation and is
+  audited. A review given in a run must be for a result that run sampled, and the run
+  must be open.
+- The probe of CVs never shown runs the ranking's own AI review through the gateway as
+  `match_eval_probe` (redacted profile, `untrusted(...)`, zod-validated), is capped per
+  run by `training_settings.probe_budget` (owners only, 0–100, audited) and is skipped
+  when the organisation is over its AI spend cap. It writes nothing to the ranking.
+
+## Match fixes and review batches (migration 0149)
+
+- `match_fix_proposals` and `match_review_batches` are org-scoped with row-level security
+  and hold counts and terms only. Reading proposals needs a reviewer role; accepting or
+  dismissing a proposal, and reading, editing or deciding a batch, need the HR head or
+  CBO (or owner); the check cadence is owner-only. Every decision is audited
+  (`match_fix.*`, `match_review_batch.*`, `match_eval.review_cadence_changed`).
+- Nothing reaches `training_feedback` unless an admin approves the batch **and** the
+  organisation's training consent is on; left-out and weight-0 answers are never copied.
+  Copies name the candidate, so erasure cascades.
+- Accepting a glossary proposal adds approved labels through the glossary's own core;
+  a requirement rule changes only that role's pool ranking; a CV-reading fix writes a
+  reviewer's correction only where the record still holds the value they saw, audited
+  per candidate; a weight proposal can be accepted only while the adverse-impact check
+  passes (re-run on accept) and is saved through the audited weights path with its
+  HR head / CBO rule. Contradicting answers weigh 0 until a decider upholds them
+  (audited). `match_reviewer_weights`, `match_eval_cases` and `match_eval_regressions`
+  are org-scoped with row-level security (migration 0151); cases name the candidate and
+  are erased with them.
+- The nightly sweep (`/api/public/match-eval-sweep`) is cron-secret gated, lists
+  organisations in the route's system scope and runs each one in `withOrg`.
+
+## Match calibration (migration 0150)
+
+- `match_calibrations` is org-scoped with row-level security and holds only step points
+  and counts; it is fitted per organisation in the nightly sweep's `withOrg` and read only
+  for that organisation. The trend (`matchQualityTrend`) needs `matching.shortlist` and the
+  HR head or CBO role (or owner) and reports aggregates, no candidate.
 
 ## AI fallback provider (migration 0101)
 

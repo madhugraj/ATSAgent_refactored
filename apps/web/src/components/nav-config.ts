@@ -207,6 +207,16 @@ export const NAV_GROUPS: NavGroup[] = [
         cap: "matching.shortlist",
         mode: "manual",
       },
+      // The evaluation workbench (docs/match-evaluation-plan.md §7.3): reviewers only.
+      {
+        to: "/match-quality",
+        label: "Matching quality",
+        icon: Gauge,
+        show: (c) =>
+          c.recruiterView && (!c.capabilities || c.capabilities.includes("matching.shortlist")),
+        cap: "matching.shortlist",
+        mode: "manual",
+      },
       // Matching is a hiring-team tool: recruiters run it, hiring managers and
       // department heads review the results for their own requisitions.
       {
@@ -406,7 +416,7 @@ export const NAV_GROUPS: NavGroup[] = [
         to: "/platform",
         label: "Platform console",
         icon: Globe2,
-        show: (c) => c.isSuperUser || c.claimable,
+        show: (c) => c.isSuperUser,
       },
       {
         to: "/platform-ai-usage",
@@ -442,6 +452,12 @@ export const NAV_GROUPS: NavGroup[] = [
         to: "/platform/service-tokens",
         label: "Service tokens",
         icon: KeyRound,
+        show: (c) => c.isSuperUser,
+      },
+      {
+        to: "/platform-soc2",
+        label: "SOC 2 status",
+        icon: ShieldCheck,
         show: (c) => c.isSuperUser,
       },
       {

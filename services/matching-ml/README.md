@@ -1,88 +1,111 @@
-# `services/_template` — the shared Python service scaffold
+# `services/matching-ml`: the matching scorer's arithmetic in Python
 
-Phase 9 of the refactor ([plan §9](../../docs/refactor/02-implementation-plan.md)) adds Python
-services **next to** the TypeScript app, not instead of it. TS keeps auth, tenancy
-(`requireOrg`), the database, the lifecycle cores, agent governance and the AI gateway; Python
-takes compute-, ML- and media-heavy work. This directory is the starting point for every
-service (`parser`, `matching-ml`, `analytics-ml`, `voice`) — copy it, rename, and delete what
-you do not need. The template itself is never deployed.
+Computes the numeric half of a CV-to-requisition match. The TypeScript scorer
+(`scoreCandidate` in `packages/matching/src/server/matching.server.ts`) makes the AI call, then sends
+the extracted numbers here. This service returns seven whole-number scores from 0 to 100.
 
-## Stack
+**TypeScript is the reference.** When the two disagree, fix the Python, or raise the TypeScript
+behaviour as a question. Never change the TypeScript scoring to match this service.
 
-Python 3.12, FastAPI + Uvicorn, Pydantic v2, `uv` (lockfile committed), `pytest`, `ruff`,
-`mypy --strict`. Each service ships its own Dockerfile and runs as its own Cloud Run service
-on internal ingress (never reachable by browsers).
+## What it computes
 
-## Commands
+| Score               | Rule                                                                                                 |
+| ------------------- | ---------------------------------------------------------------------------------------------------- |
+| `experience`        | 100 inside the band, minus 22 points per year outside it on either side; no maximum means open-ended |
+| `career`            | penalties for short tenures, gaps, job changes, no progression and stale skills (`app/career.py`)    |
+| `impact_innovation` | 60% impact, 40% innovation                                                                           |
+| `skills`            | the AI's score, passed through                                                                       |
+| `education`         | the AI's score, passed through                                                                       |
+| `social`            | the blended social score, passed through                                                             |
+| `overall`           | the weighted sum of the six and the organisation's own dimensions                                    |
 
-```sh
-uv lock && uv sync          # deps (lockfile is committed and CI-checked)
-uv run pytest -q            # tests
-uv run ruff check app tests
-uv run mypy app             # strict
-bun tools/contracts/generate.mjs --check   # from the repo root (needs bun)
-```
+It never returns a recommendation. The gates, holds, risk flags and shortlist stay in TypeScript, so
+this service cannot select, reject or hold anyone.
 
-CI (`.github/workflows/ci.yml`, job `python-services`) runs all of the above.
+## API
+
+| Route          | Auth                      | Answer                                                           |
+| -------------- | ------------------------- | ---------------------------------------------------------------- |
+| `GET /healthz` | none                      | `{"ok": true}`                                                   |
+| `POST /score`  | bearer token and identity | the scores, career flags and metrics, and weighted contributions |
+
+- **Token:** `Authorization: Bearer <token>`, checked in constant time against `SERVICE_TOKENS`
+  (comma-separated). An empty list refuses everything. A missing or wrong token gets a generic 401.
+- **Identity:** `x-org-id` (a UUID) and `x-request-id`. Without both, every route but `/healthz`
+  answers a generic 400. Both ids end every log line written for the request.
+- **`now`** in the payload is the scoring time, so both engines measure the same durations.
+- A payload that cannot be scored gets a generic 422.
+
+The request and response shapes come from `apps/web/src/lib/matching-shadow.contract.ts`. The models
+in `app/contracts_gen/` are generated: edit the zod schema and run `bun tools/contracts/generate.mjs`.
+
+## How the app uses it
+
+`apps/web/src/server/matching/shadow.ts` is the only caller. `MATCHING_SERVICE_MODE` decides what
+happens to the answer:
+
+| Mode     | Served to users                                                                  |
+| -------- | -------------------------------------------------------------------------------- |
+| `off`    | TypeScript scores; this service is not called                                    |
+| `shadow` | TypeScript scores; the differences are logged as numbers                         |
+| `on`     | this service's scores; TypeScript scores on any error, timeout or invalid answer |
+
+## Rules
+
+- No database, no AI provider keys, no outbound calls, nothing written to disk.
+- No CV text, names or links in the payload. Employment rows (company, title, dates) are included,
+  because the career score needs them; never log them.
+- Logs hold timings and numbers only.
 
 ## Layout
 
 ```
-pyproject.toml       project + ruff/mypy(strict)/pytest config; uv.lock is committed
-app/main.py          FastAPI app: /healthz (open) + demo route (token-gated)
-app/auth.py          service-token dependency (SERVICE_TOKENS, constant-time compare)
-app/ai_client.py     typed client for the TS internal AI callback endpoint
-app/contracts_gen/   GENERATED Pydantic models — do not edit
-contracts/*.ts       the zod source of every contract (plan Phase 9 rule 5)
-tests/               pytest; golden contract fixtures shared with the TS side
-Dockerfile           uv base, non-root user, EXPOSE 8080, /healthz healthcheck
+app/main.py              FastAPI app and routes
+app/scoring.py           experience band, blend, custom dimensions, weighted sum
+app/career.py            career metrics and penalties; JavaScript rounding and addition
+app/auth.py              service-token check
+app/request_identity.py  x-org-id and x-request-id
+app/contracts_gen/       generated models, do not edit
+tests/                   unit tests; golden request headers shared with TypeScript
 ```
 
-## The non-negotiable rules (plan §9 — review and CI enforce them)
+## Checks
 
-1. **No database access.** TS sends the data; the service stores nothing.
-2. **Called only from TS server code**, through `safeFetch`, with a per-service token.
-3. **Every request carries `x-org-id` (a UUID) and `x-request-id`** (1–128 of
-   `A-Z a-z 0-9 . _ : -`). Every route but `GET /healthz` answers a generic 400 without both,
-   and both end every log line written for the request (`app/request_identity.py`; the header
-   rules are generated from `apps/web/src/lib/service-identity.contract.ts`).
-4. **No AI provider keys in Python.** LLM calls go back through the TS internal endpoint
-   (`POST /api/internal/ai`) via `app/ai_client.py` — the gateway ledger, spend caps, consent,
-   training capture and vendor stripping all still apply on the TS side.
-5. **Contracts come from zod.** Author the schema in `contracts/*.ts`, add it to
-   `tools/contracts/manifest.json`, run `bun tools/contracts/generate.mjs`, and commit the
-   generated models plus a golden fixture under `tests/golden/`. CI fails on drift.
-6. **Agents never call Python directly** — agent tools call TS cores, which may call services.
-7. **Erasure:** hold no candidate data at rest; delete temp files per request.
-
-## Service tokens
-
-`app/auth.py` checks `Authorization: Bearer <token>` against the **`SERVICE_TOKENS`** env var
-(comma-separated list) with a constant-time compare and a generic 401. The env list is the
-per-service _bootstrap_; the durable store is the TS `encryptSecret` credential store, tokens
-are **rotated per service** there (through `writeAudit`), and the new list is pushed to the
-service at deploy. An empty `SERVICE_TOKENS` fails closed. The TS caller
-(`apps/web/src/server/matching/shadow.ts`) presents the `matching-ml` row of `service_tokens`
-(`serviceTokenFor`), its own per-service credential — not the TS inbound `SERVICE_TOKENS` list.
-
-## The AI callback
-
-`app/ai_client.py` posts `{feature, input: {system, prompt, orgId}}` to the TS app's
-`/api/internal/ai` and validates the reply against the generated `AiCallbackOk` contract
-(optional `data` validation via `response_model=`). Non-200 replies raise `AiCallbackError`
-with the status. The route is rate-limited on the TS side (`/api/internal` prefix, kept
-stable — the limiter keys on it) and never returns vendor or model names.
-
-## Turborepo: deliberately not wired in (decision, 9a)
-
-Plan §9 mentions Turorepo running Python tasks through `package.json` shims. That would put a
-`package.json` under `services/*`, which bun workspaces would then try to install with bun.
-For now Python quality is owned entirely by the dedicated `python-services` CI job; revisit
-only if a service genuinely needs to join a turbo pipeline.
-
-## Copying the template
+From this directory (CI runs these in the `python-services` job):
 
 ```sh
-cp -R services/_template services/<name>
-# rename in pyproject.toml, set SERVICE_NAME, prune the demo route, keep the rules
+uv sync --locked
+uv run ruff check app tests
+uv run mypy app
+uv run pytest -q
 ```
+
+From the repo root:
+
+```sh
+bun tools/contracts/generate.mjs --check
+bun scripts/parity/matching-ml.ts
+```
+
+## Parity with TypeScript
+
+`scripts/parity/matching-ml.ts` runs the real TypeScript scorer and this service on the same inputs:
+the `eval:matching` scenarios and about 10,000 seeded synthetic candidates. It needs `uv sync` and
+`bun install` first, takes under a minute, and uses no network, port, database or AI call. CI does not
+run it. **Run it after any change to the scorer, `packages/matching/src/shared/career.ts`, the payload
+or this service.** `--seed=2` gives a different set and `--requisitions=1000` a larger one.
+
+It exits 1 unless every pass mark in `docs/refactor/phase9c-switchover-plan.md` §5a is met:
+
+- each score equal in at least 99% of cases and never more than 1 point apart;
+- Spearman of `overall` at least 0.99 in every requisition with 10 or more candidates;
+- no change to the auto-shortlist or to any requisition's top 10;
+- every `eval:matching` scenario passes with this service's scores.
+
+The scenarios use stand-in model answers kept in `scripts/parity/matching-ml.cases.ts`; a new scenario
+needs one. `bun run eval:matching` tests the live model.
+
+Things that have broken parity before: JavaScript regexes treat only ASCII as letters and digits,
+`Math.round` sends halves up, and Python's `sum()` corrects float error where JavaScript does not. The
+TypeScript scorer reads CV dates in the process's time zone and this service uses UTC, so they agree
+only while the app runs in UTC.

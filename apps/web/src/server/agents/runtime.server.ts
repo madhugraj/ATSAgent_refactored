@@ -125,8 +125,29 @@ export const RUN_LIMITS = {
   maxTokensPerLeg: 1_000_000,
   minTokensPerLeg: 20_000,
 } as const;
-import { CEILING_MESSAGE, LEG_LIMIT_MESSAGE } from "./run-messages";
-export { CEILING_MESSAGE, LEG_LIMIT_MESSAGE };
+import { CEILING_MESSAGE, LEG_LIMIT_MESSAGE, LOOP_LIMITS, LOOP_MESSAGE } from "./run-messages";
+export { CEILING_MESSAGE, LEG_LIMIT_MESSAGE, LOOP_LIMITS, LOOP_MESSAGE };
+
+/** Is the run going round in circles (pure; unit-tested)? Returns the tool it is stuck on. */
+export function stuckOn(transcript: AgentMessage[]): string | null {
+  const errors = new Map<string, number>();
+  const calls = new Map<string, number>();
+  for (const m of transcript) {
+    if (m.role === "tool" && m.isError && m.name) {
+      const n = (errors.get(m.name) ?? 0) + 1;
+      errors.set(m.name, n);
+      if (n >= LOOP_LIMITS.toolErrors) return m.name;
+    }
+    if (m.role === "assistant")
+      for (const c of m.toolCalls ?? []) {
+        const key = `${c.name}\u0000${JSON.stringify(c.args ?? {})}`;
+        const n = (calls.get(key) ?? 0) + 1;
+        calls.set(key, n);
+        if (n >= LOOP_LIMITS.sameCall) return c.name;
+      }
+  }
+  return null;
+}
 
 /** Messages of things that broke rather than rules that said no (pure; unit-tested). */
 const BROKEN =
@@ -2298,6 +2319,21 @@ async function driveRun(run: AgentRun): Promise<"done" | "awaiting" | "yielded" 
         await finish(run, "done", `Handed off: ${outcome.reason}`, null);
         return "done";
       }
+    }
+
+    // A turn that asked a person waits for them; otherwise stop a run that is
+    // going round in circles before it burns its whole budget.
+    const stuck = pending.length ? null : stuckOn(transcript);
+    if (stuck) {
+      await recordStep(run, seq++, {
+        kind: "model",
+        status: "error",
+        output: { error: LOOP_MESSAGE, tool: stuck },
+        durationMs: 0,
+      });
+      await save(run, transcript, null, stepCount, tokensUsed);
+      await finish(run, "failed", null, LOOP_MESSAGE);
+      return "failed";
     }
 
     if (pending.length) {

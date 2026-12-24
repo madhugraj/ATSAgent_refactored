@@ -1,3 +1,4 @@
+import { yearBandLabel } from "@/lib/year-band";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
@@ -48,6 +49,9 @@ import {
   sendBackRequisition,
 } from "@/lib/requisitions.functions";
 import { getRequisition } from "@/lib/queries.functions";
+import { errorToastMessage } from "@/lib/errors";
+import { titleProblem } from "@/components/RequisitionCorrectCard";
+import { PAY_HIDDEN_NOTE, payHidden } from "@/lib/pay-visibility";
 import {
   deskWorkflows,
   orgWorkflowApp,
@@ -66,6 +70,15 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { AGENT_READY_STATUSES } from "@/lib/desk-agent-ready";
+import { requisitionsQuery } from "@/lib/data";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -79,6 +92,9 @@ import { getInterviewPlan } from "@/lib/interview-plan.functions";
 import { RolePanelsEditor } from "@/components/RolePanelsEditor";
 import { getPanelChoices } from "@/lib/panels.functions";
 import { AGENT_LABEL, stepDisplayName } from "@/lib/agents.catalog";
+
+/** A requisition status as the approval server function takes it. */
+type ReqStatusValue = import("@/lib/requisitions.server").ReqStatus;
 import {
   AboutChip,
   CandidateFilter,
@@ -97,6 +113,7 @@ import { RejectionBatch } from "@/components/agents/RejectionBatch";
 import { ShortlistBatch } from "@/components/agents/ShortlistBatch";
 import { CandidatePick, pickedArgs } from "@/components/agents/CandidatePick";
 import { extractResumeText } from "@/lib/cv-extract";
+import { metaLine } from "@/lib/meta-line";
 import {
   acceptDeskProposal,
   attachDeskJd,
@@ -124,6 +141,7 @@ import {
   addDeskPoolCandidates,
   sendDeskMessage,
   startDeskConversation,
+  startDeskFromRequisition,
   type DeskCardView,
   type DeskConversationSummary,
   type DeskConversationView,
@@ -470,7 +488,7 @@ function DeskWorkflowStart({
       await qc.invalidateQueries({ queryKey: ["workflow_app", workflowId] });
       onStarted(runId);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not start");
+      toast.error(errorToastMessage(e, "Could not start"));
     } finally {
       setBusy(false);
     }
@@ -577,6 +595,7 @@ function DeskWorkflowRun({ workflowId, runId }: { workflowId: string; runId: str
           from?: string;
           actor?: string;
           decision?: string;
+          by?: string;
           comment?: string | null;
         }[])
       : []
@@ -590,7 +609,9 @@ function DeskWorkflowRun({ workflowId, runId }: { workflowId: string; runId: str
     const by = t.actor ? ` (${t.actor})` : "";
     const note = t.comment ? ` — “${t.comment}”` : "";
     if (t.decision === "edited")
-      return `Corrected by ${WHO[t.from ?? ""] ?? "a person"}${by}${note}`;
+      return t.by === "creator"
+        ? `Corrected by the person who raised it${by}${note}`
+        : `Corrected by ${WHO[t.from ?? ""] ?? "a person"}${by}${note}`;
     if (t.decision === "reopened") return `Reopened with changes${by}${note}`;
     if (t.to === "rejected")
       return `Declined by the ${WHO[t.from ?? ""] ?? "approver"}${by}${note}`;
@@ -724,7 +745,7 @@ function DeskWorkflowRun({ workflowId, runId }: { workflowId: string; runId: str
               void qc.invalidateQueries({ queryKey: ["desk_workflows"] });
               void navigateDesk({ search: { workflow: workflowId } });
             } catch (e) {
-              toast.error(e instanceof Error ? e.message : "Could not delete the run");
+              toast.error(errorToastMessage(e, "Could not delete the run"));
             }
           }}
         >
@@ -843,7 +864,7 @@ function DeskWorkflowRun({ workflowId, runId }: { workflowId: string; runId: str
                   void qc.invalidateQueries({ queryKey: ["desk_workflows"] });
                   void navigateDesk({ search: { workflow: workflowId } });
                 } catch (e) {
-                  toast.error(e instanceof Error ? e.message : "Could not delete the run");
+                  toast.error(errorToastMessage(e, "Could not delete the run"));
                 }
               }}
             >
@@ -979,12 +1000,23 @@ function RequisitionApprovalCard({
       ["Type", str(q["req_type"]).replace(/_/g, " ")],
       ["Openings", str(q["openings"])],
       ["Location", [str(q["location"]), str(q["work_mode"])].filter(Boolean).join(" · ")],
-      ["Experience", `${str(q["experience_min"])}–${str(q["experience_max"])} yrs`],
+      [
+        "Experience",
+        str(q["experience_min"]) === ""
+          ? "—"
+          : yearBandLabel(
+              Number(q["experience_min"]) || 0,
+              Number(q["experience_max"]) || 0,
+              "yrs",
+            ),
+      ],
       [
         "CTC band",
-        q["ctc_band_min"] || q["ctc_band_max"]
-          ? `${money(q["ctc_band_min"])} – ${money(q["ctc_band_max"])} ${str(q["pay_currency"]) || "INR"}${q["pay_basis"] ? ` · ${str(q["pay_basis"])}` : ""}`
-          : "",
+        payHidden(q)
+          ? PAY_HIDDEN_NOTE
+          : q["ctc_band_min"] || q["ctc_band_max"]
+            ? `${money(q["ctc_band_min"])} – ${money(q["ctc_band_max"])} ${str(q["pay_currency"]) || "INR"}${q["pay_basis"] ? ` · ${str(q["pay_basis"])}` : ""}`
+            : "",
       ],
       ["Hiring manager", str(q["hiring_manager"])],
       ["Needed by", q["needed_by"] ? new Date(String(q["needed_by"])).toLocaleDateString() : ""],
@@ -1031,7 +1063,9 @@ function RequisitionApprovalCard({
       setMode("view");
       refresh();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not save");
+      toast.error(errorToastMessage(e, "Could not save"));
+      // The card may be out of date (another tab or person acted): show the live state.
+      refresh();
     } finally {
       setBusy(false);
     }
@@ -1042,13 +1076,23 @@ function RequisitionApprovalCard({
       .map((x) => x.trim())
       .filter(Boolean);
   const num = (v: string | undefined) => (v && v.trim() ? Number(v) : null);
-  const saveEdit = () =>
-    run(
+  const saveEdit = () => {
+    const title = (f["title"] ?? "").trim();
+    const problem = titleProblem(title);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    // A band withheld from this person is never sent, so saving cannot blank it.
+    const band = payHidden(q)
+      ? {}
+      : { ctcBandMin: num(f["ctcBandMin"]), ctcBandMax: num(f["ctcBandMax"]) };
+    return run(
       () =>
         editRequisitionInApproval({
           data: {
             id: requisition.id,
-            title: f["title"]!,
+            title,
             openings: Number(f["openings"]) || 1,
             location: f["location"] ?? "",
             ...(f["workMode"] === "onsite" ||
@@ -1058,8 +1102,7 @@ function RequisitionApprovalCard({
               : {}),
             experienceMin: Number(f["experienceMin"]) || 0,
             experienceMax: Number(f["experienceMax"]) || 0,
-            ctcBandMin: num(f["ctcBandMin"]),
-            ctcBandMax: num(f["ctcBandMax"]),
+            ...band,
             mustHaveSkills: list(f["mustHaveSkills"]),
             goodToHaveSkills: list(f["goodToHaveSkills"]),
             responsibilities: f["responsibilities"] ?? "",
@@ -1067,6 +1110,7 @@ function RequisitionApprovalCard({
         }),
       "Requisition corrected",
     );
+  };
   const field = (k: string, label: string, opts?: { type?: string; long?: boolean }) => (
     <label className="grid gap-1 text-xs">
       <span className="text-muted-foreground">{label}</span>
@@ -1120,12 +1164,18 @@ function RequisitionApprovalCard({
           </label>
           {field("experienceMin", "Experience from (yrs)", { type: "number" })}
           {field("experienceMax", "Experience to (yrs)", { type: "number" })}
-          {field("ctcBandMin", `CTC band from (${str(q["pay_currency"]) || "INR"})`, {
-            type: "number",
-          })}
-          {field("ctcBandMax", `CTC band to (${str(q["pay_currency"]) || "INR"})`, {
-            type: "number",
-          })}
+          {payHidden(q) ? (
+            <p className="text-xs text-muted-foreground sm:col-span-2">{PAY_HIDDEN_NOTE}.</p>
+          ) : (
+            <>
+              {field("ctcBandMin", `CTC band from (${str(q["pay_currency"]) || "INR"})`, {
+                type: "number",
+              })}
+              {field("ctcBandMax", `CTC band to (${str(q["pay_currency"]) || "INR"})`, {
+                type: "number",
+              })}
+            </>
+          )}
           <div className="sm:col-span-2">{field("mustHaveSkills", "Must-have skills")}</div>
           <div className="sm:col-span-2">{field("goodToHaveSkills", "Good to have")}</div>
           <div className="sm:col-span-2">
@@ -1231,7 +1281,12 @@ function RequisitionApprovalCard({
                 void run(
                   () =>
                     advanceRequisition({
-                      data: { id: requisition.id, status: "pending_dh", comment: null },
+                      data: {
+                        id: requisition.id,
+                        status: "pending_dh",
+                        comment: null,
+                        seen: requisition.status as ReqStatusValue,
+                      },
                     }),
                   "Resubmitted for approval",
                 )
@@ -1253,6 +1308,7 @@ function RequisitionApprovalCard({
                         id: requisition.id,
                         status: step.next,
                         comment: comment.trim() || null,
+                        seen: requisition.status as ReqStatusValue,
                       },
                     }),
                   // The server decides the hop (one-level approval): say where it landed.
@@ -1395,7 +1451,21 @@ function NewThread({ onStarted }: { onStarted: (id: string) => void }) {
       qc.invalidateQueries({ queryKey: ["desk_list"] });
       onStarted(id);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not start the conversation");
+      toast.error(errorToastMessage(e, "Could not start the conversation"));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const reqs = useQuery(requisitionsQuery);
+  const openReqs = (reqs.data ?? []).filter((r) => AGENT_READY_STATUSES.includes(r.status));
+  async function fromRequisition(requisitionId: string) {
+    setBusy(true);
+    try {
+      const { id } = await startDeskFromRequisition({ data: { requisitionId } });
+      qc.invalidateQueries({ queryKey: ["desk_list"] });
+      onStarted(id);
+    } catch (e) {
+      toast.error(errorToastMessage(e, "Could not hand the role to the agents."));
     } finally {
       setBusy(false);
     }
@@ -1417,6 +1487,20 @@ function NewThread({ onStarted }: { onStarted: (id: string) => void }) {
         ))}
       </div>
       <Composer value={text} onChange={setText} busy={busy} onSend={() => start(text)} />
+      {openReqs.length > 0 && (
+        <Select value="" onValueChange={(v) => void fromRequisition(v)} disabled={busy}>
+          <SelectTrigger className="w-full max-w-md">
+            <SelectValue placeholder="Or start from an existing requisition" />
+          </SelectTrigger>
+          <SelectContent>
+            {openReqs.map((r) => (
+              <SelectItem key={r.id} value={r.id}>
+                {r.code} · {r.title} · {r.location}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
     </section>
   );
 }
@@ -1762,7 +1846,7 @@ function RecentlyDeleted({ onRestored }: { onRestored: (id: string) => void }) {
       void qc.invalidateQueries({ queryKey: ["desk_list"] });
       onRestored(id);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not restore");
+      toast.error(errorToastMessage(e, "Could not restore"));
     } finally {
       setBusy(null);
     }
@@ -1842,7 +1926,7 @@ function DeleteThreadButton({
         scope === "split" ? others.filter((t) => !keptTitles.has(t.title)).map((t) => t.id) : [],
       );
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not delete");
+      toast.error(errorToastMessage(e, "Could not delete"));
     } finally {
       setBusy(false);
     }
@@ -2027,7 +2111,7 @@ function Thread({
       refresh();
       return true;
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not attach the job description");
+      toast.error(errorToastMessage(e, "Could not attach the job description"));
       return false;
     } finally {
       setPending(null);
@@ -2045,7 +2129,7 @@ function Thread({
       jdText = (await extractResumeText(file)).trim();
     } catch (e) {
       setPending(null);
-      toast.error(e instanceof Error ? e.message : "Could not read that file");
+      toast.error(errorToastMessage(e, "Could not read that file"));
       return;
     }
     setPending(null);
@@ -2084,7 +2168,7 @@ function Thread({
       refresh();
     } catch (e) {
       setText(message);
-      toast.error(e instanceof Error ? e.message : "Could not send");
+      toast.error(errorToastMessage(e, "Could not send"));
     } finally {
       setPending(null);
     }
@@ -2648,7 +2732,7 @@ function SimilarRolesCard({
       await chooseDeskRole({ data: { id: conv.id, choice } });
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not continue");
+      toast.error(errorToastMessage(e, "Could not continue"));
     } finally {
       setBusy(false);
     }
@@ -2752,7 +2836,7 @@ function PoolMatchesCard({
       setDone(true);
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not add the candidates");
+      toast.error(errorToastMessage(e, "Could not add the candidates"));
     } finally {
       setBusy(false);
     }
@@ -2835,7 +2919,7 @@ function RankedCard({
       setPicked([]);
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not start screening");
+      toast.error(errorToastMessage(e, "Could not start screening"));
     } finally {
       setBusy(false);
     }
@@ -2882,8 +2966,11 @@ function RankedCard({
                   <td className="px-2 py-2">
                     <p className="font-medium">{r.name}</p>
                     <p className="text-xs text-muted-foreground">
-                      {r.experienceYears} yrs{r.location ? ` · ${r.location}` : ""} ·{" "}
-                      {r.stage.replace(/_/g, " ")}
+                      {metaLine([
+                        `${r.experienceYears} yrs`,
+                        r.location,
+                        r.stage.replace(/_/g, " "),
+                      ])}
                     </p>
                   </td>
                   <td className="num px-2 py-2 text-right font-semibold">{r.score ?? "—"}</td>
@@ -3044,7 +3131,7 @@ function TaskCard({
       if (res.noLongerRelevant) toast.info(res.noLongerRelevant);
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not record the decision");
+      toast.error(errorToastMessage(e, "Could not record the decision"));
     } finally {
       setBusy(false);
     }
@@ -3821,7 +3908,7 @@ function RetryButton({
       await retryDeskRun({ data: { id: conv.id, runId } });
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not try again");
+      toast.error(errorToastMessage(e, "Could not try again"));
     } finally {
       setBusy(false);
     }
@@ -4133,7 +4220,7 @@ function StartButton({
       await startDeskStage({ data: { id: conv.id } });
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not start");
+      toast.error(errorToastMessage(e, "Could not start"));
     } finally {
       setBusy(false);
     }
@@ -4240,7 +4327,7 @@ function BringCandidatesCard({
       toast.success(`${r.scored} ${r.scored === 1 ? "candidate" : "candidates"} scored`);
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not add the CVs");
+      toast.error(errorToastMessage(e, "Could not add the CVs"));
     } finally {
       setBusy(null);
       setProgress(null);
@@ -4254,7 +4341,7 @@ function BringCandidatesCard({
       await publishDeskRole({ data: { id: conv.id } });
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not publish");
+      toast.error(errorToastMessage(e, "Could not publish"));
     } finally {
       setBusy(null);
     }
@@ -4266,7 +4353,7 @@ function BringCandidatesCard({
       await startDeskDistribution({ data: { id: conv.id } });
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not start the Distribution agent");
+      toast.error(errorToastMessage(e, "Could not start the Distribution agent"));
     } finally {
       setBusy(null);
     }
@@ -4278,7 +4365,7 @@ function BringCandidatesCard({
       await startDeskSourcing({ data: { id: conv.id } });
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not start sourcing");
+      toast.error(errorToastMessage(e, "Could not start sourcing"));
     } finally {
       setBusy(null);
     }
@@ -4380,7 +4467,7 @@ function CloseRoleCard({
       toast.success(`${String(card["code"])}: done`);
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not complete this");
+      toast.error(errorToastMessage(e, "Could not complete this"));
     } finally {
       setBusy(false);
     }
@@ -4494,7 +4581,7 @@ function Thinking({
       await researchDeskRole({ data: { id: conv.id, fields: target.fields } });
       onChanged?.();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not research this");
+      toast.error(errorToastMessage(e, "Could not research this"));
     } finally {
       setBusy(false);
     }
@@ -4506,7 +4593,7 @@ function Thinking({
       await sendDeskMessage({ data: { id: conv.id, message: "research it" } });
       onChanged?.();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not draft");
+      toast.error(errorToastMessage(e, "Could not draft"));
     } finally {
       setBusy(false);
     }
@@ -4577,7 +4664,7 @@ function HiringManagerOptionsCard({
       await chooseHiringManagerOption({ data: { id: conv.id, memberId } });
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not set the hiring manager");
+      toast.error(errorToastMessage(e, "Could not set the hiring manager"));
     } finally {
       setBusy(false);
     }
@@ -4665,7 +4752,7 @@ function ProposalCard({
       await acceptDeskProposal({ data: { id: conv.id } });
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not apply this");
+      toast.error(errorToastMessage(e, "Could not apply this"));
     } finally {
       setBusy(false);
     }
@@ -4779,7 +4866,7 @@ function BudgetPaused({
       );
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not raise the budget");
+      toast.error(errorToastMessage(e, "Could not raise the budget"));
     } finally {
       setBusy(false);
     }
@@ -4831,7 +4918,7 @@ function ExpertInterviewAction({
       await startDeskExpertInterview({ data: { id: conv.id } });
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not start the interview");
+      toast.error(errorToastMessage(e, "Could not start the interview"));
     } finally {
       setBusy(false);
     }
@@ -4888,7 +4975,7 @@ function InterviewPlanThreadCard({
       setFull(false);
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not confirm the hiring plan.");
+      toast.error(errorToastMessage(e, "Could not confirm the hiring plan."));
     } finally {
       setBusy(false);
     }
@@ -5025,7 +5112,7 @@ function NextStepsCard({
       setTurnedOn((s) => new Set(s).add(agentType));
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not switch it on");
+      toast.error(errorToastMessage(e, "Could not switch it on"));
     } finally {
       setBusy(null);
     }
@@ -5090,7 +5177,7 @@ function RescoreCard({
       toast.success(`${r.scored} ${r.scored === 1 ? "candidate" : "candidates"} re-scored`);
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not re-score");
+      toast.error(errorToastMessage(e, "Could not re-score"));
     } finally {
       setBusy(false);
     }

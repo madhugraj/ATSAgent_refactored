@@ -44,8 +44,8 @@ run as written once the placeholders in §1 are filled in.
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Cluster             | `yavar-studio-cluster` (GKE Autopilot, asia-south1), GCP project `yavar-studio`; images in `asia-south1-docker.pkg.dev/yavar-studio/yavar-platform/ats-agent`                                                                                                              |
 | Namespace / release | `ats-agent-prod` / Helm release `ats-agent`, chart `infra/helm/ats-agent`                                                                                                                                                                                                  |
-| Overrides           | `infra/helm/ats-agent/values-prod.yaml`. Keep it equal to `helm -n ats-agent-prod get values ats-agent`                                                                                                                                                                    |
-| Deployed code       | `dev/combined`, the one line. Every branch is kept equal to it: a release branch is cut from it and any release fix goes straight back the same day; `main` is moved to match after each release. On 2026-12-07 the live image is `4dc3d2f`.                               |
+| Overrides           | `infra/helm/ats-agent/values-prod.yaml`. Keep it equal to `helm -n ats-agent-prod get values ats-agent` (checked equal 2026-12-21). Vertex settings live in secret `ats-agent-env`, never under `env.plain`                                                                |
+| Deployed code       | `dev/combined`, the one line. Every branch is kept equal to it: a release branch is cut from it and any release fix goes straight back the same day; `main` is moved to match after each release. On 2026-12-21 the live image is `d319d25` (Helm revision 116).           |
 | Database            | CloudNativePG cluster `ats-agent-db`, 2 instances, database `scouts`, pgvector. Memory 2Gi (live since 2026-12-07); 512Mi crashed the primary during an insight rebuild on 2026-12-07.                                                                                     |
 | Files               | In-cluster MinIO `ats-agent-minio` (20Gi PVC), not in the chart; `S3_*` keys in secret `ats-agent-env`                                                                                                                                                                     |
 | Email               | Resend SMTP (`SMTP_URL`), sender "Scouts"; Microsoft Graph mail is the fallback when `SMTP_URL` is empty                                                                                                                                                                   |
@@ -565,6 +565,7 @@ essential** — without it the hiring agents never advance.
 | Screening-kit preparation                                          | `/api/public/screening-prep`       | `*/5 * * * *`              |
 | HRMS employee sync                                                 | `/api/public/sync-hrms`            | `*/15 * * * *`             |
 | Job-board application sync                                         | `/api/public/board-sync`           | `*/15 * * * *`             |
+| Match-review check and fix proposals                               | `/api/public/match-eval-sweep`     | `0 2 * * *`                |
 | Candidate re-sync and scoring                                      | `/api/public/sync-candidates`      | `0 * * * *`                |
 
 ```bash
@@ -582,6 +583,7 @@ add_job inbox-sync       "*/10 * * * *" /api/public/inbox-sync
 add_job screening-prep   "*/5 * * * *"  /api/public/screening-prep
 add_job sync-hrms        "*/15 * * * *" /api/public/sync-hrms
 add_job board-sync       "*/15 * * * *" /api/public/board-sync
+add_job match-eval-sweep "0 2 * * *"    /api/public/match-eval-sweep
 add_job sync-candidates  "0 * * * *"    /api/public/sync-candidates
 ```
 

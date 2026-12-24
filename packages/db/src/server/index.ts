@@ -31,3 +31,5 @@ export * from "./org-scoped-client";
 export * from "./rls-shadow";
 export * from "./rls-tables";
 export * from "./link-scope";
+// Case-insensitive exact e-mail match (live #285; moved with the leaf rule of map §11 ruling 16).
+export * from "./same-email";

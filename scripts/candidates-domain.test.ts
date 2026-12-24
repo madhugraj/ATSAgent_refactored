@@ -353,6 +353,22 @@ describe("role checks", () => {
     ).resolves.toBeUndefined();
   });
 
+  test("deleting candidates is on the audit trail with ids and a count, never names (TC-65)", () => {
+    const src = readFileSync(
+      join(import.meta.dir, "..", "apps/web/src/lib/candidates.functions.ts"),
+      "utf8",
+    );
+    const fn = src.slice(
+      src.indexOf("export const deleteCandidates"),
+      src.indexOf("export const attachApplication"),
+    );
+    expect(fn).toContain('action: "candidate.delete"');
+    expect(fn).toContain("candidateIds: found.map((r) => r.id)");
+    expect(
+      fn.slice(fn.indexOf("writeAudit({"), fn.indexOf("});", fn.indexOf("writeAudit({"))),
+    ).not.toContain("fullName");
+  });
+
   test("the role gates survive a package move (source lockdown)", () => {
     const roots = ["apps/web/src", "packages"]
       .map((d) => join(import.meta.dir, "..", d))

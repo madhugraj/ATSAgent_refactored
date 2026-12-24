@@ -480,14 +480,18 @@ describe("recordStageTransition", () => {
     }
   });
 
-  test("AI transitions only email on shortlisted", async () => {
+  test("AI transitions never email the candidate; a person's move does", async () => {
     const aiL1 = await application("shortlisted");
     await move(aiL1.appId, "l1", { source: "ai", reason: "Cleared screening" });
     expect((await stageEmailsOf(aiL1.appId)).length).toBe(0);
 
     const aiShortlist = await application("applied");
     await move(aiShortlist.appId, "shortlisted", { source: "ai" });
-    expect((await stageEmailsOf(aiShortlist.appId)).length).toBe(1);
+    expect((await stageEmailsOf(aiShortlist.appId)).length).toBe(0);
+
+    const personShortlist = await application("applied");
+    await move(personShortlist.appId, "shortlisted");
+    expect((await stageEmailsOf(personShortlist.appId)).length).toBe(1);
   });
 
   test("scheduling an interview stays silent (the invite email covers it)", async () => {
@@ -534,7 +538,10 @@ describe("recordStageTransition", () => {
  *  - pipeline.server.ts       moveStageCore / recordOfferStageCore updates
  *  - stage-events.server.ts   the stage_events trail (brief-listed, not the column itself)
  *  - (autoscore.server.ts: switched onto moveStageCore with source "ai" — removed)
- *  - matching.functions.ts    shortlist writer
+ *  - match-persist.server.ts  shortlist writer (live #281 moved it out of matching.functions.ts).
+ *    TEMPORARY: it keeps live's atomic "still on applied" guard (one UPDATE ... WHERE stage = 'applied'
+ *    RETURNING, journal once), which moveStageCore lacks. Repoint after the cut-over in a change PR that
+ *    gives moveStageCore an expected-from stage, then remove this entry.
  *  - interviews.functions.ts  round-scheduled and AI-screen-completion writers
  *  - (offer-response.server.ts: switched onto recordOfferStageCore — removed)
  *  - lifecycle.functions.ts   bulk stage move (found by this grep)
@@ -566,6 +573,8 @@ const KNOWN_STAGE_WRITERS = [
   // from scripts/training-data.test.ts — scripts/ is not a scan root, so it
   // only appears here now that it lives under packages/.
   "training-data.test.ts",
+  // TEMPORARY (live #281): live's match-persist shortlist writer; see the doc comment above.
+  "match-persist.server.ts",
 ];
 
 /** `.set({ stage: ...` — with stage first or later inside the object. */

@@ -293,9 +293,21 @@ export async function updateRequisitionDraftCore(
     .where(and(eq(requisitions.id, id), eq(requisitions.orgId, actor.orgId)));
 }
 
+/** Where a requisition stands, in words, for a person whose screen is out of date. */
+const STANDS: Record<ReqStatus, string> = {
+  draft: "a draft",
+  pending_dh: "waiting for the department head",
+  pending_hr: "waiting for the HR head",
+  pending_cbo: "waiting for the CBO",
+  approved: "approved",
+  rejected: "rejected",
+  on_hold: "on hold",
+  closed: "closed",
+};
+
 export async function advanceRequisitionCore(
   actor: LifecycleActor,
-  input: { id: string; status: ReqStatus; comment?: string | null },
+  input: { id: string; status: ReqStatus; comment?: string | null; seen?: ReqStatus | undefined },
 ): Promise<{ from: ReqStatus; to: ReqStatus }> {
   const [current] = await db
     .select({ status: requisitions.status, approvalTrail: requisitions.approvalTrail })
@@ -303,6 +315,13 @@ export async function advanceRequisitionCore(
     .where(and(eq(requisitions.id, input.id), eq(requisitions.orgId, actor.orgId)))
     .limit(1);
   if (!current) throw new Error("Requisition not found.");
+  // A second tab, or a colleague, already moved it: say so plainly instead of
+  // judging the old step against the new status (TC-46).
+  if (input.seen && input.seen !== current.status) {
+    throw new Error(
+      `This requisition changed since you opened it — it is now ${STANDS[current.status] ?? current.status.replace(/_/g, " ")}. Nothing was changed; the page now shows where it stands.`,
+    );
+  }
 
   // One-level organisations: the department head's approval is final. The
   // server decides the hop — a client asking for the next step of the
@@ -950,14 +969,19 @@ export async function editRequisitionInApprovalCore(
   const returned = from === "draft" || from === "rejected" || from === "on_hold";
   if (!IN_APPROVAL.includes(from) && !returned)
     throw new Error("Only a requisition in approval or sent back can be corrected here.");
-  if (IN_APPROVAL.includes(from))
-    await assertRole(
-      actor.userId,
-      actor.orgId,
-      APPROVER_ROLE[from]!,
-      "Only the approver at this step can correct it.",
-    );
-  else if (current.createdBy !== actor.userId)
+  // The person who raised it may still fix it while it waits for the
+  // department head and nobody has approved it yet (e.g. a JD import).
+  const { creatorMayCorrect } = await import("../shared/requisition-correction");
+  const byCreator = IN_APPROVAL.includes(from) && creatorMayCorrect(current, actor.userId);
+  if (IN_APPROVAL.includes(from)) {
+    if (!byCreator)
+      await assertRole(
+        actor.userId,
+        actor.orgId,
+        APPROVER_ROLE[from]!,
+        "Only the approver at this step can correct it (or the person who raised it, before anyone approves it).",
+      );
+  } else if (current.createdBy !== actor.userId)
     await assertRole(
       actor.userId,
       actor.orgId,
@@ -968,6 +992,12 @@ export async function editRequisitionInApprovalCore(
     (patch.experienceMin ?? current.experienceMin) > (patch.experienceMax ?? current.experienceMax)
   )
     throw new Error("Minimum experience is above the maximum.");
+  if (patch.ctcBandMin !== undefined || patch.ctcBandMax !== undefined) {
+    const { canSeePay, payViewerOf } = await import("./pay-visibility.server");
+    const viewer = await payViewerOf({ orgId: actor.orgId, userId: actor.userId });
+    if (!canSeePay(viewer, current))
+      throw new Error("Only the role's owner and its approvers can change its pay band.");
+  }
   const set: Record<string, unknown> = {};
   const changed: string[] = [];
   const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -1004,6 +1034,7 @@ export async function editRequisitionInApprovalCore(
       to: from,
       actor: actor.memberEmail,
       decision: "edited",
+      ...(byCreator ? { by: "creator" } : {}),
       comment: `Corrected ${words.join(", ")}.`,
       at: new Date().toISOString(),
     },
@@ -1028,7 +1059,7 @@ export async function editRequisitionInApprovalCore(
     action: "requisition.edited_in_approval",
     entityType: "requisition",
     entityId: id,
-    detail: { code: current.code, at: from, fields: words },
+    detail: { code: current.code, at: from, fields: words, byCreator },
   });
   return { changed: words };
 }

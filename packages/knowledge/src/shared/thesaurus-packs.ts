@@ -24,7 +24,7 @@ export type PackConcept = {
 export type Pack = { sector: string; concepts: PackConcept[] };
 
 /** Bump when packs change so running servers reseed once. */
-export const PACKS_VERSION = 2;
+export const PACKS_VERSION = 3;
 
 export const PACKS: Pack[] = [
   {
@@ -209,6 +209,20 @@ export const PACKS: Pack[] = [
       { label: "Evolved Packet Core", abbr: ["EPC"] },
       { label: "Network Operations Centre", abbr: ["NOC"], syn: ["Network Operations Center"] },
       { label: "Drive testing", kind: "method", syn: ["drive test"] },
+      // Demo (2026-12): "site design engineer" found no one, while
+      // CVs say "detailed site design" or lead "the Site Design department".
+      {
+        label: "Site design",
+        kind: "method",
+        syn: [
+          "site design engineer",
+          "site design engineering",
+          "RF site design",
+          "cell site design",
+          "telecom site design",
+          "site survey and design",
+        ],
+      },
       { label: "eNodeB", abbr: ["eNB"] },
       { label: "gNodeB", abbr: ["gNB"] },
     ],

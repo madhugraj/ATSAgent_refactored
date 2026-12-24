@@ -1,3 +1,4 @@
+import { yearBandLabel } from "@/lib/year-band";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -14,6 +15,7 @@ import { requireRouteCapability } from "@/lib/route-guard";
 import { applyInternally } from "@/lib/requisitions.functions";
 import { EmptyState, PageHeader, SkillPills, money } from "@/components/ats";
 import { Button } from "@/components/ui/button";
+import { budgetLabel, PAY_HIDDEN_NOTE, payHidden } from "@/lib/pay-visibility";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -148,9 +150,13 @@ function Ijp() {
                     <p className="num text-xs text-muted-foreground">{r.code}</p>
                     <h3 className="truncate font-semibold">{r.title}</h3>
                     <p className="num text-xs text-muted-foreground">
-                      {dept?.name ?? "Unassigned"} · {r.location ?? "—"} · {r.experience_min}–
-                      {r.experience_max} yrs ·{" "}
-                      {money(Number(r.budget_ctc), (r as { pay_currency?: string }).pay_currency)}
+                      {dept?.name ?? "Unassigned"} · {r.location ?? "—"} ·{" "}
+                      {yearBandLabel(r.experience_min, r.experience_max, "yrs")} ·{" "}
+                      {payHidden(r)
+                        ? PAY_HIDDEN_NOTE
+                        : budgetLabel(r, (n) =>
+                            money(n, (r as { pay_currency?: string }).pay_currency),
+                          ).replace(/^Not set$/, "Budget not set")}
                     </p>
                   </div>
                   <Button size="sm" onClick={() => setOpenReq(r.id)}>

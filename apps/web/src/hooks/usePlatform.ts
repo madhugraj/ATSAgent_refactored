@@ -17,7 +17,6 @@ export function usePlatform() {
   });
   return {
     isSuperUser: Boolean(q.data?.isSuperUser),
-    claimable: Boolean(q.data?.claimable),
     email: q.data?.email ?? null,
     isLoading: q.isLoading,
     refetch: q.refetch,

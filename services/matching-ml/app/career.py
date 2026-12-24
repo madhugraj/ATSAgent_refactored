@@ -14,29 +14,35 @@ from __future__ import annotations
 
 import math
 import re
-from datetime import UTC, datetime
+from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 YEAR_MS = 365.25 * 86_400_000
 MONTH = YEAR_MS / 12
 
+# JavaScript's \b, \w and \d are ASCII-only; Python's are Unicode unless told otherwise.
+_JS = re.IGNORECASE | re.ASCII
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
 LEVELS: list[tuple[re.Pattern[str], int]] = [
-    (re.compile(r"\b(intern|trainee|graduate)\b", re.IGNORECASE), 0),
-    (re.compile(r"\b(junior|associate|jr\.?)\b", re.IGNORECASE), 1),
-    (re.compile(r"\b(engineer|developer|analyst|designer|consultant|specialist|executive)\b", re.IGNORECASE), 2),
-    (re.compile(r"\b(senior|sr\.?|sde ?(?:ii|iii|3|2))\b", re.IGNORECASE), 3),
-    (re.compile(r"\b(lead|principal|staff|architect|manager|supervisor)\b", re.IGNORECASE), 4),
-    (re.compile(r"\b(head|director|senior manager|group manager)\b", re.IGNORECASE), 5),
-    (re.compile(r"\b(vp|vice president|cto|ceo|cxo|chief|founder|partner)\b", re.IGNORECASE), 6),
+    (re.compile(r"\b(intern|trainee|graduate)\b", _JS), 0),
+    (re.compile(r"\b(junior|associate|jr\.?)\b", _JS), 1),
+    (re.compile(r"\b(engineer|developer|analyst|designer|consultant|specialist|executive)\b", _JS), 2),
+    (re.compile(r"\b(senior|sr\.?|sde ?(?:ii|iii|3|2))\b", _JS), 3),
+    (re.compile(r"\b(lead|principal|staff|architect|manager|supervisor)\b", _JS), 4),
+    (re.compile(r"\b(head|director|senior manager|group manager)\b", _JS), 5),
+    (re.compile(r"\b(vp|vice president|cto|ceo|cxo|chief|founder|partner)\b", _JS), 6),
 ]
 
 _MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
-_ONGOING = re.compile(r"present|current|till date|to date|now", re.IGNORECASE)
-_YEAR = re.compile(r"(19|20)\d{2}")
-_MONTH_NAME = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b", re.IGNORECASE)
-_ISO = re.compile(r"(?:19|20)\d{2}[-/.](\d{1,2})\b")
-_US = re.compile(r"\b(\d{1,2})[-/.](?:19|20)\d{2}")
-_COMPANY_SUFFIX = re.compile(r"\b(private|pvt|limited|ltd|llp|inc|corp|corporation|co|company|plc|gmbh)\b\.?", re.IGNORECASE)
+_ONGOING = re.compile(r"present|current|till date|to date|now", _JS)
+_YEAR = re.compile(r"(19|20)\d{2}", re.ASCII)
+_MONTH_NAME = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b", _JS)
+_ISO = re.compile(r"(?:19|20)\d{2}[-/.](\d{1,2})\b", re.ASCII)
+_US = re.compile(r"\b(\d{1,2})[-/.](?:19|20)\d{2}", re.ASCII)
+_COMPANY_SUFFIX = re.compile(r"\b(private|pvt|limited|ltd|llp|inc|corp|corporation|co|company|plc|gmbh)\b\.?", _JS)
 
 Present = object()
 
@@ -81,14 +87,31 @@ def _to_date(value: str | None, now: datetime) -> datetime | None:
     return datetime(year, month + 1, 1, tzinfo=UTC)
 
 
-def _round1(n: float) -> float:
-    # JS Math.round: half away from zero for positives — floor(n*10 + 0.5)/10.
-    return math.floor(n * 10 + 0.5) / 10
+def _ms(d: datetime) -> int:
+    """Whole milliseconds since the epoch, as JS Date.getTime() gives them."""
+    return (d - _EPOCH) // timedelta(milliseconds=1)
+
+
+def js_sum(values: Iterable[float]) -> float:
+    """Left-to-right addition, as a JS reduce does it. Python's sum()
+    compensates floats (3.12+), which can land on the other side of a .5."""
+    total: float = 0
+    for value in values:
+        total += value
+    return total
 
 
 def js_round(n: float) -> int:
-    """JS Math.round semantics (Python round() is banker's rounding)."""
-    return math.floor(n + 0.5)
+    """JS Math.round semantics: halves go up (Python round() is banker's
+    rounding). Compares the fraction, because n + 0.5 can itself round up."""
+    floor = math.floor(n)
+    return floor + 1 if n - floor >= 0.5 else floor
+
+
+def _round1(n: float) -> float:
+    """One decimal; a whole number stays an int so it prints as JS prints it."""
+    tenths = js_round(n * 10)
+    return tenths // 10 if tenths % 10 == 0 else tenths / 10
 
 
 def clamp(n: float) -> int:
@@ -131,7 +154,7 @@ def compute_career_metrics(
             last
             and r["company"]
             and last["company"] == r["company"]
-            and (r["start"] - last["end"]).total_seconds() * 1000 < 3 * MONTH
+            and _ms(r["start"]) - _ms(last["end"]) < 3 * MONTH
         ):
             if r["end"] > last["end"]:
                 last["end"] = r["end"]
@@ -140,23 +163,22 @@ def compute_career_metrics(
             tenures.append(dict(r))
 
     def years(t: dict[str, Any]) -> float:
-        delta: float = (t["end"] - t["start"]).total_seconds() * 1000 / YEAR_MS
-        return delta
+        return (_ms(t["end"]) - _ms(t["start"])) / YEAR_MS
 
     lengths = [years(t) for t in tenures]
-    total_years = sum(lengths)
+    total_years = js_sum(lengths)
     finished = [years(t) for t in tenures if not t["ongoing"]]
 
     longest_gap = 0.0
     total_gap = 0.0
     for i in range(1, len(tenures)):
-        gap_months = (tenures[i]["start"] - tenures[i - 1]["end"]).total_seconds() * 1000 / MONTH
+        gap_months = (_ms(tenures[i]["start"]) - _ms(tenures[i - 1]["end"])) / MONTH
         if gap_months > 1:
             total_gap += gap_months
             longest_gap = max(longest_gap, gap_months)
 
-    five_years_ago = now.timestamp() * 1000 - 5 * YEAR_MS
-    recent = [t for t in tenures if t["end"].timestamp() * 1000 >= five_years_ago]
+    five_years_ago = _ms(now) - 5 * YEAR_MS
+    recent = [t for t in tenures if _ms(t["end"]) >= five_years_ago]
     jobs_last_5y = len({(t["company"] or f"#{i}") for i, t in enumerate(recent)})
 
     levels = [title_level(s["title"]) for s in roles]

@@ -1,12 +1,19 @@
 /**
- * Stage-writer re-point: persistMatchResult's applied → shortlisted promotion
- * goes through moveStageCore with source "ai" (stage-writers.md §4), not a
- * direct `applications.stage` update plus its own journal call.
+ * Stage-writer guard for the matching auto-shortlist (applied -> shortlisted).
  *
- * Structural: no column write or journal call left in the handler; the core
- * call comes AFTER the match_scores insert (ordering is load-bearing) and
- * keeps the `stage === "applied"` guard. Behavioural: the AI path journals
- * actor "ai" with the score reason and never needs a member session.
+ * Since live #281 the writer lives in match-persist.server.ts (live moved it out of
+ * matching.functions.ts) and keeps live's atomic guard: ONE conditional UPDATE ... WHERE
+ * stage = 'applied' RETURNING, journalled once. moveStageCore has no expected-from stage, so
+ * routing through it would bring back the double-journal race live fixed. It is therefore a
+ * TEMPORARY known writer (scripts/pipeline.test.ts KNOWN_STAGE_WRITERS). After the cut-over:
+ * give moveStageCore an expected-from stage, repoint this writer, delete the exception, and
+ * restore the moveStageCore structural assertions in this file (change PR, reviewer needed).
+ *
+ * Structural: the RPC handler only delegates (no column write, no journal call); in
+ * match-persist.server.ts the stage write comes AFTER the match_scores insert (ordering is
+ * load-bearing), keeps the `stage === "applied"` pre-check AND the atomic guard, and journals
+ * only when the guarded update moved a row. Behavioural: the AI path of moveStageCore (used by
+ * autoscore) journals actor "ai" with the score reason and never needs a member session.
  *
  * Run: DATABASE_URL=postgres://…/atsagent_<track>_test SESSION_SECRET=… bun test scripts/matching-shortlist-writer.test.ts
  */
@@ -65,23 +72,36 @@ afterAll(async () => {
   await db.delete(users).where(eq(users.id, userId));
 });
 
-describe("persistMatchResult → moveStageCore (source ai)", () => {
-  test("structural: no direct write, core after the score insert, guard kept", async () => {
-    const src = await Bun.file(
+describe("persistMatchResult auto-shortlist (temporary known writer)", () => {
+  test("structural: handler delegates; atomic guard kept; journal only if the update moved a row", async () => {
+    const fnsSrc = await Bun.file(
       new URL("../apps/web/src/lib/matching.functions.ts", import.meta.url),
     ).text();
-    const start = src.indexOf("export const persistMatchResult");
-    const end = src.indexOf("\nexport const ", start + 1);
-    const body = src.slice(start, end);
+    const start = fnsSrc.indexOf("export const persistMatchResult");
+    const end = fnsSrc.indexOf("\nexport const ", start + 1);
+    const handler = fnsSrc.slice(start, end);
     expect(start).toBeGreaterThan(-1);
-    expect(body).not.toMatch(/\.set\(\{[^}]*\bstage\s*:/);
-    expect(body).not.toContain("recordStageTransition");
-    expect(body).toContain('application.stage === "applied"');
-    const score = body.indexOf("insert(matchScores)");
-    const core = body.indexOf("moveStageCore(");
+    expect(handler).toContain("persistMatchCore(context.orgId, data)");
+    expect(handler).not.toMatch(/\.set\(\{[^}]*\bstage\s*:/);
+    expect(handler).not.toContain("recordStageTransition");
+
+    const src = await Bun.file(
+      new URL("../apps/web/src/lib/match-persist.server.ts", import.meta.url),
+    ).text();
+    expect(src).toContain('application.stage === "applied"');
+    const score = src.indexOf("insert(matchScores)");
+    const write = src.indexOf('.set({ stage: "shortlisted"');
+    const guard = src.indexOf('eq(applications.stage, "applied")', write);
+    const returning = src.indexOf(".returning({ id: applications.id })", write);
+    const bail = src.indexOf("if (!moved.length)", write);
+    const journal = src.indexOf("recordStageTransition(", write);
     expect(score).toBeGreaterThan(-1);
-    expect(core).toBeGreaterThan(score);
-    expect(body.slice(core)).toMatch(/source:\s*"ai"/);
+    expect(write).toBeGreaterThan(score);
+    expect(guard).toBeGreaterThan(write);
+    expect(returning).toBeGreaterThan(guard);
+    expect(bail).toBeGreaterThan(returning);
+    expect(journal).toBeGreaterThan(bail);
+    expect(src.slice(journal)).toMatch(/source:\s*"ai"/);
   });
 
   test("behavioural: the AI promotion journals actor ai with the score reason", async () => {

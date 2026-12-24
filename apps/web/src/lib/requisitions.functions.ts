@@ -34,6 +34,8 @@ export const advanceRequisition = createServerFn({ method: "POST" })
         id: z.string().uuid(),
         status: ReqStatus,
         comment: z.string().max(2000).nullish(),
+        /** The status the person was looking at; a different live one means their view is old. */
+        seen: ReqStatus.optional(),
       })
       .parse(data),
   )
@@ -41,7 +43,7 @@ export const advanceRequisition = createServerFn({ method: "POST" })
     const { advanceRequisitionCore } = await import("@ats/requisitions/server");
     const moved = await advanceRequisitionCore(
       { orgId: context.orgId, userId: context.userId, memberEmail: context.memberEmail },
-      { id: data.id, status: data.status, comment: data.comment ?? null },
+      { id: data.id, status: data.status, comment: data.comment ?? null, seen: data.seen },
     );
     // The server decides the hop (one-level approval): report where it landed.
     return { ok: true as const, to: moved.to };
@@ -242,6 +244,12 @@ export const updateRequisitionCompensation = createServerFn({ method: "POST" })
       .parse(data),
   )
   .handler(async ({ data, context }) => {
+    // Pay is set only by those who may see it (TC-43): never written blind.
+    const { canSeePayFor } = await import("../server/pay-visibility.server");
+    if (!(await canSeePayFor(context, data.id)))
+      throw new Error(
+        "Only the role's owner and its approvers can change its budget and pay band.",
+      );
     const { updateRequisitionCompensationCore } = await import("@ats/requisitions/server");
     await updateRequisitionCompensationCore(
       { orgId: context.orgId, userId: context.userId, memberEmail: context.memberEmail },
@@ -367,7 +375,7 @@ export const createRequisition = createServerFn({ method: "POST" })
   .validator((data: unknown) =>
     z
       .object({
-        title: z.string().min(1),
+        title: z.string().trim().min(2).max(200),
         departmentId: z.string().uuid().nullish(),
         location: z.string(),
         openings: z.string(),

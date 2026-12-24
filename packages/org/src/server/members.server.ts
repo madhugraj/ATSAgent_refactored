@@ -8,8 +8,8 @@
  * already carries the server-only marker).
  */
 import { redactEmail, writeAudit } from "@ats/audit/server";
-import { db, orgMembers, organizations } from "@ats/db/server";
-import { and, eq, ilike } from "drizzle-orm";
+import { db, orgMembers, organizations, sameEmail } from "@ats/db/server";
+import { and, eq } from "drizzle-orm";
 
 import type { AppRole } from "@ats/auth/server";
 import { registrableDomain, workEmailProblem } from "@ats/auth/shared";
@@ -95,7 +95,7 @@ export async function inviteMemberCore(
   const [existingUser] = await db
     .select({ id: orgMembers.id })
     .from(orgMembers)
-    .where(and(eq(orgMembers.orgId, orgId), ilike(orgMembers.email, email)))
+    .where(and(eq(orgMembers.orgId, orgId), sameEmail(orgMembers.email, email)))
     .limit(1);
   if (existingUser) throw new Error("That email is already on the roster.");
 

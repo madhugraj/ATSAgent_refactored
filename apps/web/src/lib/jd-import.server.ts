@@ -25,6 +25,7 @@ import { DEFAULT_PROFILE_SETTINGS, type WorkflowProfileSettings } from "./capabi
 import {
   DEFAULT_SECTORS,
   LIVE_REQ_STATUSES,
+  PASTED_JD_FILE,
   RequirementProfileSchema,
   hardDifferences,
   mapSector,
@@ -457,6 +458,11 @@ export async function createFromProfile(
 
   const { createRequisitionCore, saveJobDescriptionCore } = await import("./requisitions.server");
   const location = [p.location.city, p.location.country].filter(Boolean).join(", ");
+  // Pay the JD states in the organisation's currency becomes the role's band,
+  // so the "expected pay above the band" check works for imported roles too.
+  const { requisitionBandFromJd } = await import("./jd-requirements");
+  const { orgCurrency } = await import("../server/org-currency");
+  const band = requisitionBandFromJd(p.pay, await orgCurrency(actor.orgId));
   const { id: requisitionId, code } = await createRequisitionCore(
     actor,
     {
@@ -467,8 +473,8 @@ export async function createFromProfile(
       experienceMin: Math.round(p.experienceYears?.min ?? 0),
       experienceMax: Math.round(p.experienceYears?.max ?? 0),
       budgetCtc: 0,
-      ctcBandMin: null,
-      ctcBandMax: null,
+      ctcBandMin: band?.ctcBandMin ?? null,
+      ctcBandMax: band?.ctcBandMax ?? null,
       maxNoticePeriodDays: null,
       workAuthorizationRequired: p.rightToWork,
       hiringManager: null,
@@ -484,7 +490,11 @@ export async function createFromProfile(
     },
     "pending_dh",
     // Bulk import decides duplicates itself (Duplicate / Variant / Distinct).
-    { autoApprove, externalJobCode: p.jobCode, allowSameTitle: true },
+    {
+      autoApprove,
+      externalJobCode: p.jobCode,
+      allowSameTitle: true,
+    },
   );
   const jd = await saveJobDescriptionCore(
     actor,
@@ -590,14 +600,20 @@ export async function importJdFileCore(
       .returning({ id: jdImportItems.id });
     return { itemId: it!.id, status: "error", error };
   };
-  if (input.text.trim().length < 80) return fail("No readable text in this file.");
+  const pasted = fileName === PASTED_JD_FILE;
+  if (input.text.trim().length < 80)
+    return fail(
+      pasted
+        ? "The pasted text is too short to be a job description. Paste the role's full JD."
+        : "No readable text in this file. Upload a PDF, DOCX, TXT or MD file with the JD text.",
+    );
 
   const profile = await extractRequirementProfile(actor.orgId, input.text);
   if (!profile) return fail("The job description could not be read. Try again.");
   // Same gate as every other JD path: a document that is not a JD files nothing.
   if (!profile.isJobDescription)
     return fail(
-      `This is not a job description${profile.notJobDescriptionReason ? ` — ${profile.notJobDescriptionReason}` : ""}. Upload the role's JD.`,
+      `This is not a job description${profile.notJobDescriptionReason ? ` — ${profile.notJobDescriptionReason}` : ""}. ${pasted ? "Paste" : "Upload"} the role's JD.`,
     );
 
   const [prof] = await db

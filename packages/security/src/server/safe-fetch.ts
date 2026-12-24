@@ -168,6 +168,53 @@ type FetchOpts = {
   body?: string | Uint8Array;
 };
 
+/** serviceFetch's default response cap: a parsed 15 MB document's text, with room to spare. */
+const SERVICE_MAX_BYTES = 32_000_000;
+
+/** Statuses whose Response must have a null body. */
+const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
+
+/**
+ * Read a response body with a hard size cap, then hand back an equivalent
+ * Response whose body is already in memory. Called before the request's abort
+ * timer is cleared, so the timeout covers the whole body, not just the headers.
+ */
+export async function bufferedWithCap(res: Response, maxBytes: number): Promise<Response> {
+  // A declared length over the cap is refused before any of the body is read.
+  const declared = Number(res.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    void res.body?.cancel().catch(() => {});
+    throw new Error(`Response exceeded ${maxBytes} bytes.`);
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const reader = res.body?.getReader();
+  if (reader) {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        void reader.cancel().catch(() => {});
+        throw new Error(`Response exceeded ${maxBytes} bytes.`);
+      }
+      chunks.push(value);
+    }
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new Response(NULL_BODY_STATUSES.has(res.status) ? null : merged, {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers,
+  });
+}
+
 /** The URL checks every fetch here shares: http/https, no credentials, allowed method. */
 function checkedUrl(rawUrl: string, method: string): URL {
   let url: URL;
@@ -190,6 +237,8 @@ async function fetchVetted(
   addresses: string[],
   method: string,
   opts: FetchOpts | undefined,
+  /** When set, the body is read (within the timeout, up to this many bytes) before returning. */
+  bufferMaxBytes?: number,
 ): Promise<SafeFetchResponse> {
   const timeoutMs = opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const controller = new AbortController();
@@ -205,6 +254,7 @@ async function fetchVetted(
     // Each vetted address in turn: the next is tried only when the connection
     // itself failed (nothing was sent), within the one overall timeout.
     let lastError: unknown;
+    let response: SafeFetchResponse | undefined;
     for (const resolvedIp of addresses) {
       try {
         const res = (await undiciFetch(url, {
@@ -216,13 +266,20 @@ async function fetchVetted(
           dispatcher: pinnedAgentFor(resolvedIp),
         } as Parameters<typeof undiciFetch>[1])) as unknown as SafeFetchResponse;
         res.__resolvedIp = resolvedIp;
-        return res;
+        response = res;
+        break;
       } catch (e) {
         lastError = e;
         if (controller.signal.aborted || !isConnectFailure(e)) throw e;
       }
     }
-    throw lastError;
+    if (!response) throw lastError;
+    // Reading the body is outside the retry loop (a body error is never a
+    // connect failure to retry) but inside the timer, so the timeout covers it.
+    if (bufferMaxBytes === undefined) return response;
+    const out = (await bufferedWithCap(response, bufferMaxBytes)) as SafeFetchResponse;
+    if (response.__resolvedIp !== undefined) out.__resolvedIp = response.__resolvedIp;
+    return out;
   } finally {
     clearTimeout(timer);
   }
@@ -285,16 +342,24 @@ export function configuredServiceOrigins(env: NodeJS.ProcessEnv = process.env): 
  * refused even for an allow-listed name, so a DNS answer for a service name
  * that points there is refused like any other blocked address; a public
  * answer is allowed (the name is still deployment config). The body may be
- * bytes (the parser's document wire).
+ * bytes (the parser's document wire). Unlike safeFetch, the response body is
+ * read before this returns: the timeout covers it and it is capped at
+ * `maxBytes` (32 MB by default).
  */
-export async function serviceFetch(rawUrl: string, opts?: FetchOpts): Promise<SafeFetchResponse> {
+export async function serviceFetch(
+  rawUrl: string,
+  opts?: FetchOpts & { maxBytes?: number },
+): Promise<SafeFetchResponse> {
   const method = (opts?.method ?? "GET").toUpperCase();
   const url = checkedUrl(rawUrl, method);
   if (!configuredServiceOrigins().has(url.origin)) {
     throw new Error("Not a configured service origin.");
   }
   const addresses = await assertPublicHost(url.hostname, isBlockedServiceAddress);
-  return fetchVetted(url, addresses, method, opts);
+  // The body is read inside the timeout and capped (SERVICE_MAX_BYTES unless
+  // maxBytes is given): a stalled or oversized answer fails the call, so the
+  // callers' fallback runs instead of waiting on the body.
+  return fetchVetted(url, addresses, method, opts, opts?.maxBytes ?? SERVICE_MAX_BYTES);
 }
 
 /**

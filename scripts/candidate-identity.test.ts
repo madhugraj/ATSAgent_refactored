@@ -446,10 +446,13 @@ describe("merge and undo", () => {
       await db.select().from(candidates).where(eq(candidates.id, absorbed.id))
     )[0]!;
     expect(undoneTombstone.mergedIntoId).toBeNull();
-    const undoAudits = await db
-      .select()
-      .from(auditLog)
-      .where(and(eq(auditLog.orgId, orgA), eq(auditLog.action, "candidate.merge.undo")));
+    // Same fire-and-forget audit as the merge above: wait for the row.
+    const undoAudits = await eventually(() =>
+      db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.orgId, orgA), eq(auditLog.action, "candidate.merge.undo"))),
+    );
     expect(undoAudits.length).toBeGreaterThanOrEqual(1);
   });
 

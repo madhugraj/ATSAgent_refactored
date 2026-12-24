@@ -264,6 +264,7 @@ All endpoints expect `Authorization: Bearer $CRON_SECRET`:
 | Candidate email outbox                 | `https://z-atsiq.yavar.ai/api/public/process-email-outbox` | every 5 min     |
 | HRMS employee sync                     | `https://z-atsiq.yavar.ai/api/public/sync-hrms`            | every 15 min    |
 | Job-board application sync             | `https://z-atsiq.yavar.ai/api/public/board-sync`           | every 15 min    |
+| Match-review check and fix proposals   | `https://z-atsiq.yavar.ai/api/public/match-eval-sweep`     | daily 02:00     |
 | Screening-kit preparation              | `https://z-atsiq.yavar.ai/api/public/screening-prep`       | every 5 min     |
 | CV processing (claims, archive import) | `https://z-atsiq.yavar.ai/api/public/cv-processing`        | every 2 min     |
 
