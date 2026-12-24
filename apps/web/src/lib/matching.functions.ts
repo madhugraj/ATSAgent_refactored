@@ -923,5 +923,22 @@ export const saveRecruiterOverride = createServerFn({ method: "POST" })
       entityId: row.applicationId,
       detail: { scoreId: row.id, ai: row.recommendation, verdict: data.verdict, reason },
     });
+    // The override is also a verdict on the AI's recommendation (match
+    // evaluation, plan §7.1). Recorded as a review; never blocks the override.
+    const [app] = await db
+      .select({ requisitionId: applications.requisitionId, candidateId: applications.candidateId })
+      .from(applications)
+      .where(and(eq(applications.id, row.applicationId), eq(applications.orgId, context.orgId)))
+      .limit(1);
+    if (app) {
+      const { recordDecisionReview } = await import("../server/match-eval/reviews.server");
+      const { verdictFromOverride } = await import("./match-review");
+      await recordDecisionReview(
+        context,
+        { ...app, subjectKind: "pipeline_score" },
+        verdictFromOverride(row.recommendation, data.verdict),
+        { kind: "override", override: data.verdict, reason },
+      );
+    }
     return { ok: true as const };
   });

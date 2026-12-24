@@ -191,7 +191,7 @@ export const RULES = [
   ["workspace", /^src\/(lib|server)\/soc2-status/],
   [
     "matching",
-    /^src\/lib\/(match-persist|score-reuse|shortlist\.server|scoring-(rules|lease))|^src\/server\/effective-score/,
+    /^src\/lib\/(match-(confidence|fairness|fixes|persist|review)|score-reuse|shortlist\.server|scoring-(rules|lease))|^src\/server\/(effective-score|match-eval\/)/,
   ],
   ["requisitions", /^src\/lib\/requisition-correction|^src\/server\/pay-visibility/],
   ["std", /^src\/lib\/(year-band|search-text)/],

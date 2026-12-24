@@ -30,6 +30,7 @@
  * anyone or contacts anyone. Recruiters decide on the shortlist page.
  */
 import { yearBandLabel } from "@/lib/year-band";
+import { textKey } from "@/lib/match-review";
 import { createHash } from "node:crypto";
 import { type CandidateFacts, factRule, factsFor, meetsRule } from "./cv-facts.server";
 
@@ -713,6 +714,9 @@ async function judgeCandidate(
   coarse: CoarseResult,
   weights: Weights,
   dimensions: Dimension[],
+  feature: "profile_match" | "match_eval_probe" = "profile_match",
+  /** Rules people accepted from match reviews, by requirement (textKey). */
+  rules: RequirementRules = new Map(),
 ): Promise<{
   overall: number;
   factors: MatchFactor[];
@@ -740,7 +744,10 @@ async function judgeCandidate(
     req.languages.length
       ? `Languages: ${req.languages.map((l) => (l.level ? `${l.name} (${l.level})` : l.name)).join(", ")}`
       : "",
-    ...reqList.map((r, i) => `${stableId("R", i)} [${r.kind}] ${r.text}`),
+    ...reqList.map(
+      (r, i) =>
+        `${stableId("R", i)} [${r.kind}] ${r.text}${RULE_TEXT[rules.get(textKey(r.text)) ?? ""] ?? ""}`,
+    ),
     ...dimensions.map((d, i) => `${stableId("D", i)} [dimension] ${d.label}: ${d.hint}`),
   ]
     .filter(Boolean)
@@ -768,7 +775,7 @@ async function judgeCandidate(
       system: INJECTION_RULES + JUDGE_SYSTEM,
       prompt: `${untrusted("job_requirements", job)}\n\n${untrusted("candidate_profile", profile)}`,
       orgId,
-      feature: "profile_match",
+      feature,
       schema: JudgeSchema,
     }),
   );
@@ -801,6 +808,15 @@ async function judgeCandidate(
       : verdict === "missing"
         ? null
         : "listed";
+    // A rule accepted from match reviews holds whatever the model said.
+    const rule = r.kind === "dimension" ? undefined : rules.get(textKey(r.text));
+    if (rule === "strict" && verdict === "met" && strength !== "demonstrated") verdict = "partial";
+    if (
+      rule === "lenient" &&
+      verdict === "partial" &&
+      (strength === "listed" || strength === "demonstrated")
+    )
+      verdict = "met";
     return {
       requirement: r.text,
       kind: r.kind,
@@ -814,6 +830,28 @@ async function judgeCandidate(
   const { overall, factors } = scoreFromVerdicts(requirements, coarse, weights, dimensions);
   const knockouts = dedupeKnockouts([...coarse.knockouts, ...res.data.knockouts]);
   return { overall, factors, requirements, knockouts, rationale: res.data.rationale.trim() };
+}
+
+export type RequirementRules = Map<string, "strict" | "lenient">;
+
+/** How an accepted rule reads in the job requirements the model sees. */
+const RULE_TEXT: Record<string, string> = {
+  strict: " (rule: counts as met only when the CV shows it done in the work, not just listed)",
+  lenient: " (rule: a clearly listed skill counts as met)",
+};
+
+/** The role's accepted requirement rules (match reviews, migration 0151). */
+export function rulesOf(
+  list: { key: string; rule: "strict" | "lenient" }[] | null | undefined,
+): RequirementRules {
+  return new Map((list ?? []).map((r) => [r.key, r.rule]));
+}
+
+function rulesStamp(rules: RequirementRules): string {
+  return [...rules]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${k}:${v}`)
+    .join(",");
 }
 
 function dedupeKnockouts(k: MatchKnockout[]): MatchKnockout[] {
@@ -1161,6 +1199,7 @@ export async function runRequisitionMatch(
       education: requisitions.weightEducation,
       social: requisitions.weightSocial,
       custom: requisitions.customWeights,
+      requirementRules: requisitions.requirementRules,
     })
     .from(requisitions)
     .where(and(eq(requisitions.id, requisitionId), eq(requisitions.orgId, orgId)))
@@ -1174,7 +1213,9 @@ export async function runRequisitionMatch(
   const { weights, dimensions } = weightsFromRequisition(
     opts.weights ?? { ...rq, custom: rq.custom ?? [] },
   );
-  const dimStamp = dimensionsStamp(dimensions);
+  const rules = rulesOf(rq.requirementRules);
+  // A changed rule re-judges, like a changed dimension.
+  const dimStamp = [dimensionsStamp(dimensions), rulesStamp(rules)].filter(Boolean).join("|");
   const stampOf = (c: PoolCandidate) => (dimStamp ? `${c.stamp}|${dimStamp}` : c.stamp);
   const topK = opts.topK ?? settings.profileMatchTopK ?? DEFAULT_TOP_K;
 
@@ -1279,7 +1320,17 @@ export async function runRequisitionMatch(
         return;
       }
       try {
-        const j = await judgeCandidate(orgId, requisitionId, req, it.c, it.r, weights, dimensions);
+        const j = await judgeCandidate(
+          orgId,
+          requisitionId,
+          req,
+          it.c,
+          it.r,
+          weights,
+          dimensions,
+          "profile_match",
+          rules,
+        );
         if (!j) continue;
         await db
           .update(profileMatchScores)
@@ -1596,4 +1647,64 @@ export async function drainProfileMatches(
     }
   }
   return counts;
+}
+
+/**
+ * Match evaluation probe (docs/match-evaluation-plan.md §7.3): the same AI
+ * review the ranking runs, on CVs the ranking never showed, metered as
+ * `match_eval_probe`. Nothing is written to the ranking — the results only
+ * estimate how many good CVs were missed, and a person confirms each one.
+ */
+export async function probeCandidates(
+  orgId: string,
+  requisitionId: string,
+  candidateIds: string[],
+): Promise<{ candidateId: string; overall: number | null; missingMusts: number }[]> {
+  if (!candidateIds.length) return [];
+  const [rq] = await db
+    .select({
+      skills: requisitions.weightSkills,
+      experience: requisitions.weightExperience,
+      career: requisitions.weightCareer,
+      impact: requisitions.weightImpact,
+      education: requisitions.weightEducation,
+      social: requisitions.weightSocial,
+      custom: requisitions.customWeights,
+      requirementRules: requisitions.requirementRules,
+    })
+    .from(requisitions)
+    .where(and(eq(requisitions.id, requisitionId), eq(requisitions.orgId, orgId)))
+    .limit(1);
+  if (!rq) return [];
+  const req = await latestRequirementProfile(orgId, requisitionId);
+  if (!req) return [];
+  const { weights, dimensions } = weightsFromRequisition({ ...rq, custom: rq.custom ?? [] });
+  const expansions = await expansionsFor(orgId, requisitionId, req);
+  const { sectorTerms } = await import("@/lib/jd-import.server");
+  const sectors = await sectorTerms(orgId).catch(() => [] as string[]);
+  const wanted = new Set(candidateIds);
+  const pool = (await loadPool(orgId, requisitionId)).filter((c) => wanted.has(c.id));
+  const out: { candidateId: string; overall: number | null; missingMusts: number }[] = [];
+  for (const c of pool) {
+    const r = coarseScore(c, req, expansions, weights, sectors);
+    const j = await judgeCandidate(
+      orgId,
+      requisitionId,
+      req,
+      c,
+      r,
+      weights,
+      dimensions,
+      "match_eval_probe",
+      rulesOf(rq.requirementRules),
+    );
+    out.push({
+      candidateId: c.id,
+      overall: j?.overall ?? null,
+      missingMusts: j
+        ? j.requirements.filter((x) => x.kind === "must" && x.verdict === "missing").length
+        : 0,
+    });
+  }
+  return out;
 }

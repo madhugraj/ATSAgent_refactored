@@ -15,6 +15,9 @@ export const AI_FEATURES = [
   // Meaning search: embeddings of CV terms and concept names (search-meaning-study §8).
   "term_embed",
   "profile_match",
+  // Match evaluation: the pool-ranking review run on CVs never shown, to estimate
+  // missed good CVs (docs/match-evaluation-plan.md §7.3); capped per run by probe_budget.
+  "match_eval_probe",
   "jd_parse",
   "jd_generate",
   "jd_import",

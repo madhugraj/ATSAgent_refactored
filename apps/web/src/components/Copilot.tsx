@@ -27,6 +27,7 @@ import { useNavCtx } from "@/hooks/useNavCtx";
 import { useOrg } from "@/hooks/useOrg";
 import { AditiMark } from "@/components/AditiMark";
 import { AgentMarkdown } from "@/components/AgentMarkdown";
+import { ChatReviews } from "@/components/match-review/MatchReview";
 import { Button } from "@/components/ui/button";
 
 const PROMPTS = [
@@ -335,6 +336,17 @@ export function Copilot() {
                     </Button>
                   ))}
                 </div>
+              ) : null}
+              {m.review?.targets?.length || m.review?.draft ? (
+                <ChatReviews
+                  messageId={m.id}
+                  targets={m.review.targets ?? []}
+                  draft={
+                    m.review.draft
+                      ? { ...m.review.draft, label: m.review.draft.candidateLabel }
+                      : null
+                  }
+                />
               ) : null}
               {m.handoff ? (
                 <div className="rounded-xl border border-primary/30 bg-primary/5 p-2.5">

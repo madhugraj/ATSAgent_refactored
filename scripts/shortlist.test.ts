@@ -41,7 +41,7 @@ describe("shortlist server functions", () => {
       src.indexOf("export async function shortlistCsv("),
     );
     expect(record).toContain("writeAudit(");
-    expect(record).toContain("captureFeedback(");
+    expect(record).toContain("recordDecisionReview(");
     const rerank = src.slice(
       src.indexOf("export const rerankFn"),
       src.indexOf("export const shortlistCsvFn"),
