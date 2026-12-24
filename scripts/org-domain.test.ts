@@ -55,13 +55,15 @@ const {
   orgMembers,
   organizations,
   sourceIntegrations,
+  userRoles,
   users,
 } = await import("../apps/web/drizzle/schema");
 const integ = await import("../apps/web/src/lib/integrations.server");
 const seeds = await import("../apps/web/src/server/integration-seeds.server");
 const setup = await import("../apps/web/src/server/org-setup.server");
 const tpl = await import("../apps/web/src/lib/templates.server");
-const { inviteMemberCore } = await import("../apps/web/src/lib/org.functions");
+const { inviteMemberCore, setInvitedRoleCore, grantInvitedRolesCore, nextInvitedRoles } =
+  await import("../apps/web/src/lib/org.functions");
 
 const stamp = Date.now();
 const dom = `orgd${stamp}.test`;
@@ -589,5 +591,90 @@ describe("inviteMemberCore refusals (org.functions)", () => {
       email: `invited-${stamp}@${dom}`,
       role: "president_cbo",
     });
+  });
+});
+
+describe("invite carrying several roles (org.functions)", () => {
+  async function auditsFor(memberId: string, action: string) {
+    return db
+      .select({ detail: auditLog.detail })
+      .from(auditLog)
+      .where(and(eq(auditLog.entityId, memberId), eq(auditLog.action, action)));
+  }
+
+  test("nextInvitedRoles adds once and removes only the named role", () => {
+    expect(nextInvitedRoles(["hr_head"], "interviewer", true)).toEqual(["hr_head", "interviewer"]);
+    expect(nextInvitedRoles(["hr_head", "interviewer"], "interviewer", true)).toEqual([
+      "hr_head",
+      "interviewer",
+    ]);
+    expect(nextInvitedRoles(["hr_head", "interviewer"], "hr_head", false)).toEqual(["interviewer"]);
+  });
+
+  test("a second grant keeps the first role; every change is audited; claim grants all with audits", async () => {
+    const email = `multi@${dom}`;
+    await inviteMemberCore(orgA, ownerId, { email, role: "hr_head", title: "", fullName: "Multi" });
+    const [inv] = await db
+      .select({ id: orgMembers.id })
+      .from(orgMembers)
+      .where(and(eq(orgMembers.orgId, orgA), eq(orgMembers.email, email)));
+    const memberId = inv!.id;
+
+    const set = (role: "interviewer" | "recruiter" | "hr_head", grant: boolean) =>
+      setInvitedRoleCore({ orgId: orgA, actorUserId: ownerId, memberId, role, grant });
+
+    expect(await set("interviewer", true)).toEqual(["hr_head", "interviewer"]);
+    expect(await set("recruiter", true)).toEqual(["hr_head", "interviewer", "recruiter"]);
+    expect(await set("hr_head", false)).toEqual(["interviewer", "recruiter"]);
+    // A repeat grant changes nothing and writes no audit.
+    expect(await set("recruiter", true)).toEqual(["interviewer", "recruiter"]);
+
+    const [row] = await db
+      .select({ r: orgMembers.invitedRole, x: orgMembers.invitedExtraRoles })
+      .from(orgMembers)
+      .where(eq(orgMembers.id, memberId));
+    expect(row).toEqual({ r: "interviewer", x: ["recruiter"] });
+    expect((await auditsFor(memberId, "member.role.grant")).length).toBe(2);
+    expect((await auditsFor(memberId, "member.role.revoke")).length).toBe(1);
+
+    // Another organisation cannot touch this invite.
+    await expect(
+      setInvitedRoleCore({
+        orgId: orgB,
+        actorUserId: ownerId,
+        memberId,
+        role: "hr_head",
+        grant: true,
+      }),
+    ).rejects.toThrow("not found");
+
+    const userId = await mkUser(email);
+    const granted = await grantInvitedRolesCore({
+      orgId: orgA,
+      memberId,
+      userId,
+      actor: email,
+      roles: ["interviewer", "recruiter"],
+    });
+    expect(granted).toEqual(["interviewer", "recruiter"]);
+    const held = await db
+      .select({ role: userRoles.role })
+      .from(userRoles)
+      .where(and(eq(userRoles.userId, userId), eq(userRoles.orgId, orgA)));
+    expect(held.map((h) => h.role).sort()).toEqual(["interviewer", "recruiter"]);
+    const viaInvite = (await auditsFor(memberId, "member.role.grant")).filter(
+      (a) => (a.detail as { viaInvite?: boolean } | null)?.viaInvite,
+    );
+    expect(viaInvite.length).toBe(2);
+    // Re-running the claim grants nothing new and audits nothing new.
+    expect(
+      await grantInvitedRolesCore({
+        orgId: orgA,
+        memberId,
+        userId,
+        actor: email,
+        roles: ["recruiter"],
+      }),
+    ).toEqual([]);
   });
 });

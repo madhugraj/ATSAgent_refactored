@@ -61,6 +61,8 @@ export type OrgMember = {
   status: string;
   isOwner: boolean;
   invitedRole: AppRole | null;
+  /** Every role an invite will receive on first sign-in (invitedRole first). */
+  invitedRoles: AppRole[];
   roles: AppRole[];
   createdAt: string;
   joinedAt: string | null;
@@ -199,7 +201,12 @@ export const claimInvite = createServerFn({ method: "POST" })
         throw new Error("Confirm your email address first.");
 
       const [invite] = await db
-        .select({ id: orgMembers.id, orgId: orgMembers.orgId, invitedRole: orgMembers.invitedRole })
+        .select({
+          id: orgMembers.id,
+          orgId: orgMembers.orgId,
+          invitedRole: orgMembers.invitedRole,
+          invitedExtraRoles: orgMembers.invitedExtraRoles,
+        })
         .from(orgMembers)
         .where(and(ilike(orgMembers.email, email), isNull(orgMembers.userId)))
         .orderBy(orgMembers.createdAt)
@@ -223,11 +230,13 @@ export const claimInvite = createServerFn({ method: "POST" })
         .returning({ id: orgMembers.id });
       if (!claimed.length) throw new Error("That invitation has already been claimed.");
 
-      if (invite.invitedRole) {
-        await db
-          .insert(userRoles)
-          .values({ userId: context.userId, role: invite.invitedRole, orgId: invite.orgId });
-      }
+      const invitedRoles = await grantInvitedRolesCore({
+        orgId: invite.orgId,
+        memberId: invite.id,
+        userId: context.userId,
+        actor: email,
+        roles: invitedRoleSet(invite.invitedRole, invite.invitedExtraRoles),
+      });
       const { writeAudit } = await import("../server/audit");
       await writeAudit({
         actor: email,
@@ -236,11 +245,104 @@ export const claimInvite = createServerFn({ method: "POST" })
         action: "member.joined",
         entityType: "org_member",
         entityId: invite.id,
-        detail: { role: invite.invitedRole },
+        detail: { role: invite.invitedRole, roles: invitedRoles },
       });
       return { ok: true, orgId: invite.orgId };
     }),
   );
+
+/** The roles an invite carries: invited_role first, then the extras, de-duplicated. */
+export function invitedRoleSet(primary: string | null, extra: readonly string[] | null): AppRole[] {
+  return [...new Set([primary, ...(extra ?? [])].filter(Boolean))] as AppRole[];
+}
+
+/** The invite's role set after granting or revoking one role. */
+export function nextInvitedRoles(current: AppRole[], role: AppRole, grant: boolean): AppRole[] {
+  if (grant) return current.includes(role) ? current : [...current, role];
+  return current.filter((r) => r !== role);
+}
+
+/**
+ * Grant or revoke one role on a not-yet-claimed invite. invited_role holds the
+ * first role, invited_extra_roles the rest. Every effective change is audited
+ * as member.role.grant / member.role.revoke, like the signed-in path.
+ */
+export async function setInvitedRoleCore(input: {
+  orgId: string;
+  actorUserId: string;
+  memberId: string;
+  role: AppRole;
+  grant: boolean;
+}): Promise<AppRole[]> {
+  const [m] = await db
+    .select({
+      invitedRole: orgMembers.invitedRole,
+      invitedExtraRoles: orgMembers.invitedExtraRoles,
+    })
+    .from(orgMembers)
+    .where(
+      and(
+        eq(orgMembers.id, input.memberId),
+        eq(orgMembers.orgId, input.orgId),
+        isNull(orgMembers.userId),
+      ),
+    )
+    .limit(1);
+  if (!m) throw new Error("Invitation not found in your organisation.");
+  const current = invitedRoleSet(m.invitedRole, m.invitedExtraRoles);
+  const next = nextInvitedRoles(current, input.role, input.grant);
+  if (next.length === current.length) return current;
+  await db
+    .update(orgMembers)
+    .set({ invitedRole: next[0] ?? null, invitedExtraRoles: next.slice(1) })
+    .where(and(eq(orgMembers.id, input.memberId), eq(orgMembers.orgId, input.orgId)));
+  const { writeAudit } = await import("../server/audit");
+  await writeAudit({
+    actor: input.actorUserId,
+    actorUserId: input.actorUserId,
+    orgId: input.orgId,
+    action: input.grant ? "member.role.grant" : "member.role.revoke",
+    entityType: "org_member",
+    entityId: input.memberId,
+    detail: { role: input.role, invited: true },
+  });
+  return next;
+}
+
+/**
+ * The one path that turns an invite's roles into user_roles on claim — the
+ * primary role and every extra alike — with a member.role.grant audit per role
+ * actually inserted.
+ */
+export async function grantInvitedRolesCore(input: {
+  orgId: string;
+  memberId: string;
+  userId: string;
+  actor: string;
+  roles: AppRole[];
+}): Promise<AppRole[]> {
+  const { writeAudit } = await import("../server/audit");
+  const granted: AppRole[] = [];
+  for (const role of input.roles) {
+    const inserted = await db
+      .insert(userRoles)
+      .values({ userId: input.userId, role, orgId: input.orgId })
+      .onConflictDoNothing()
+      .returning({ role: userRoles.role });
+    if (!inserted.length) continue;
+    granted.push(role);
+    await writeAudit({
+      actor: input.actor,
+      actorUserId: input.userId,
+      orgId: input.orgId,
+      action: "member.role.grant",
+      entityType: "org_member",
+      entityId: input.memberId,
+      detail: { role, memberUserId: input.userId, viaInvite: true },
+    });
+  }
+  return granted;
+}
 
 export const CreateInput = z.object({
   name: z.string().trim().min(2).max(120),
@@ -590,6 +692,7 @@ export const listMembers = createServerFn({ method: "GET" })
           status: orgMembers.status,
           isOwner: orgMembers.isOwner,
           invitedRole: orgMembers.invitedRole,
+          invitedExtraRoles: orgMembers.invitedExtraRoles,
           createdAt: orgMembers.createdAt,
           joinedAt: orgMembers.joinedAt,
         })
@@ -611,6 +714,7 @@ export const listMembers = createServerFn({ method: "GET" })
       status: m.status,
       isOwner: m.isOwner,
       invitedRole: (m.invitedRole as AppRole | null) ?? null,
+      invitedRoles: invitedRoleSet(m.invitedRole, m.invitedExtraRoles),
       createdAt: m.createdAt.toISOString(),
       joinedAt: m.joinedAt ? m.joinedAt.toISOString() : null,
       roles: roles.filter((r) => r.userId && r.userId === m.userId).map((r) => r.role as AppRole),
@@ -653,12 +757,16 @@ export const setMemberRole = createServerFn({ method: "POST" })
       .limit(1);
     if (!member) throw new Error("Member not found in your organisation.");
 
-    // Not signed up yet → adjust the role they will receive on first sign-in.
+    // Not signed up yet → adjust the roles they will receive on first sign-in.
+    // invited_role holds the first, invited_extra_roles the rest.
     if (!member.userId) {
-      await db
-        .update(orgMembers)
-        .set({ invitedRole: data.grant ? data.role : null })
-        .where(eq(orgMembers.id, member.id));
+      await setInvitedRoleCore({
+        orgId,
+        actorUserId: context.userId,
+        memberId: member.id,
+        role: data.role,
+        grant: data.grant,
+      });
       return { ok: true };
     }
 

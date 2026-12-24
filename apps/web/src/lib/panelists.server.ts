@@ -252,12 +252,16 @@ async function panelOnlyMember(orgId: string, memberId: string) {
       email: orgMembers.email,
       isOwner: orgMembers.isOwner,
       invitedRole: orgMembers.invitedRole,
+      invitedExtraRoles: orgMembers.invitedExtraRoles,
     })
     .from(orgMembers)
     .where(and(eq(orgMembers.id, memberId), eq(orgMembers.orgId, orgId)))
     .limit(1);
   if (!m || m.isOwner) return null;
-  if (!m.userId) return m.invitedRole === "interviewer" ? m : null;
+  if (!m.userId)
+    return m.invitedRole === "interviewer" || m.invitedExtraRoles.includes("interviewer")
+      ? m
+      : null;
   const roles = await db
     .select({ role: userRoles.role })
     .from(userRoles)
