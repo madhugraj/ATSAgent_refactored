@@ -16,6 +16,11 @@
 namespace:
   create: false
 
+# Vertex settings (VERTEX_PROJECT, VERTEX_LOCATION, VERTEX_FALLBACK_MODEL) come
+# from the secret ats-agent-env, not from here; VERTEX_GENERATE_LOCATION is
+# unset and defaults to "global" in src/lib/ai-gateway.server.ts. Do not add
+# them under env.plain: a plain value overrides the secret on the next upgrade.
+
 migrate:
   enabled: false
 
