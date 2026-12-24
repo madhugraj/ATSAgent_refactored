@@ -25,6 +25,7 @@ export const SAVED_VIEWS = [
   { id: "incomplete", label: "Incomplete parsing" },
   { id: "duplicates", label: "Possible duplicates" },
   { id: "stale", label: "Stale CVs (1yr+)" },
+  { id: "role_only", label: "Role-only CVs" },
 ] as const;
 
 export type ViewId = (typeof SAVED_VIEWS)[number]["id"];
@@ -103,7 +104,13 @@ export type PoolRow = {
   apps: Application[];
   primary: Application | null;
   stage: Stage | null;
+  /**
+   * Best match score: the highest latest pipeline score across the person's
+   * roles (the pool is not role-specific). The filter reads this same number.
+   */
   score: number | null;
+  /** The role the best match score came from ("Title (CODE)"), or null. */
+  scoreRole: string | null;
   stalled: number | null;
   verification: PoolVerification | null;
   dup: { confidence: string; reasons: string[]; count: number } | null;
@@ -141,14 +148,17 @@ const employerOf = (c: PoolCandidate) => (c.current_employer ?? "").trim() || "U
 /**
  * One row per candidate. The "primary" application is the most advanced
  * pipeline the candidate sits in; the score is the best latest score across
- * their applications.
+ * their applications, with the role it came from.
  */
 export function buildPoolRows(input: {
   candidates: PoolCandidate[];
   applications: Application[];
   scores: MatchScore[];
   verifications: CandidateVerification[];
+  /** Role names for "best match score … for <role>". */
+  roles?: { id: string; title: string; code: string }[];
 }): PoolRow[] {
+  const roleName = new Map((input.roles ?? []).map((r) => [r.id, `${r.title} (${r.code})`]));
   const latestScore = new Map<string, number>();
   for (const s of input.scores)
     if (!latestScore.has(s.application_id)) latestScore.set(s.application_id, s.overall_score);
@@ -173,10 +183,15 @@ export function buildPoolRows(input: {
       .slice()
       .sort((a, b) => stageRank(a.stage) - stageRank(b.stage));
     const primary = list[0] ?? null;
-    const best = list.reduce<number | null>((acc, a) => {
+    let best: number | null = null;
+    let bestApp: Application | null = null;
+    for (const a of list) {
       const s = latestScore.get(a.id);
-      return s === undefined ? acc : Math.max(acc ?? 0, s);
-    }, null);
+      if (s !== undefined && (best === null || s > best)) {
+        best = s;
+        bestApp = a;
+      }
+    }
     const g = dupMap.get(c.id);
     return {
       candidate: c,
@@ -184,6 +199,7 @@ export function buildPoolRows(input: {
       primary,
       stage: primary ? (primary.stage as Stage) : null,
       score: best,
+      scoreRole: bestApp ? (roleName.get(bestApp.requisition_id) ?? null) : null,
       stalled: primary ? stalledDays(primary.stage as Stage, primary.last_activity_at) : null,
       verification: latestVerif.get(c.id) ?? null,
       dup: g
@@ -221,21 +237,31 @@ export function poolColumnOptions(rows: PoolRow[]) {
  * How the server read the search box (src/lib/pool.functions.ts thesaurusHits):
  * one phrase by thesaurus and meaning, or a boolean query.
  */
-export type TextMode = "semantic" | "boolean";
+export type TextMode = "semantic" | "boolean" | "understood";
 
 /** Lower-case words of a text, split on anything that is not a letter or digit. */
 export function wordsOf(text: string): string[] {
   const out: string[] = [];
   let cur = "";
-  for (const ch of text.toLowerCase()) {
+  // c++, c#, .net and node.js stay one word; a sentence's full stop does not
+  // join the word ("Pune." is "pune").
+  const push = () => {
+    const w = cur.replace(/\.+$/, "");
+    if (w && w !== "+" && w !== "#") out.push(w);
+    cur = "";
+  };
+  const s = text.toLowerCase();
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]!;
     const letter = ch.toUpperCase() !== ch.toLowerCase() || (ch >= "0" && ch <= "9");
+    const next = s[i + 1] ?? "";
+    const nextLetter = next.toUpperCase() !== next.toLowerCase() || (next >= "0" && next <= "9");
     if (letter) cur += ch;
-    else if (cur) {
-      out.push(cur);
-      cur = "";
-    }
+    else if ((ch === "+" || ch === "#") && cur) cur += ch;
+    else if (ch === "." && nextLetter) cur += ch;
+    else push();
   }
-  if (cur) out.push(cur);
+  push();
   return out;
 }
 
@@ -245,6 +271,15 @@ export function hasWords(text: string | null | undefined, query: string[]): bool
   const w = wordsOf(text);
   for (let i = 0; i + query.length <= w.length; i++)
     if (query.every((q, j) => w[i + j] === q)) return true;
+  return false;
+}
+
+/** Every query word starts some word of the name, in order ("sri ra" → Srinivas Rao). */
+export function namePrefix(name: string | null | undefined, query: string[]): boolean {
+  if (!name || !query.length) return false;
+  const w = wordsOf(name);
+  for (let i = 0; i + query.length <= w.length; i++)
+    if (query.every((q, j) => w[i + j]!.startsWith(q))) return true;
   return false;
 }
 
@@ -263,7 +298,8 @@ export function filterPoolRows(
   // Nothing found by thesaurus or meaning ("Mau" for Mauro): the plain field
   // lookup below, partial names included.
   const mode =
-    ctx.textIds && (ctx.textMode === "boolean" || ctx.textIds.size > 0)
+    ctx.textIds &&
+    (ctx.textMode === "boolean" || ctx.textMode === "understood" || ctx.textIds.size > 0)
       ? (ctx.textMode ?? "semantic")
       : null;
   const qWords = wordsOf(t);
@@ -271,6 +307,12 @@ export function filterPoolRows(
   // skills were read by thesaurus and meaning on the server.
   const fieldWords = (c: PoolCandidate) =>
     hasWords(c.full_name, qWords) ||
+    // The start of a name ("Sri" for Srinivas) still finds the person when a
+    // CV elsewhere has the word "Sri" and the search ran by meaning.
+    namePrefix(c.full_name, qWords) ||
+    // A skill on the profile counts even before the CV has been read into the
+    // search index (a manual add, an extraction still queued), as Aditi counts it.
+    (c.skills ?? []).some((s) => hasWords(s, qWords)) ||
     hasWords(c.current_employer, qWords) ||
     hasWords(c.location, qWords) ||
     hasWords(c.education, qWords) ||
@@ -294,7 +336,9 @@ export function filterPoolRows(
     const c = r.candidate;
     if (exact?.size) {
       if (!exact.has(c.id)) return false;
-    } else if (mode === "boolean" && ctx.textIds) {
+    } else if ((mode === "boolean" || mode === "understood") && ctx.textIds) {
+      // Only the people the search found: a free-text search read into criteria
+      // never adds names or places that share a word with it.
       if (!ctx.textIds.has(c.id)) return false;
     } else if (mode === "semantic" && ctx.textIds) {
       if (!(ctx.textIds.has(c.id) || fieldWords(c))) return false;
@@ -333,10 +377,42 @@ export function filterPoolRows(
     if (f.view === "incomplete") return gaps(c).length > 0;
     if (f.view === "duplicates") return r.dup !== null;
     if (f.view === "stale") return freshness(c).tier === "stale";
+    // A portal's terms limit these CVs to the role they came for; Aditi and
+    // matching for other roles leave them out.
+    if (f.view === "role_only") return c.pool_use === "role_only";
     if (f.view === "flagged") {
       const v = r.verification;
       return !!v && (v.authenticity_score < 60 || (v.red_flags ?? []).length > 0);
     }
     return true;
   });
+}
+
+/**
+ * Order search results by relevance (stable, so equal people keep the pool's
+ * own order): the person whose name is the query first, then names that hold
+ * the query's words, then how closely each CV answers the query (thesaurus and
+ * meaning, src/server/thesaurus/pool-search.server.ts), then the rest the
+ * field lookup found (employer, place, education). Without a query the rows
+ * come back as they were.
+ */
+export function rankPoolRows(
+  rows: PoolRow[],
+  q: string,
+  relevance: ReadonlyMap<string, number> | undefined,
+): PoolRow[] {
+  const t = q.toLowerCase().trim();
+  if (!t) return rows;
+  const qWords = wordsOf(t);
+  const squashed = t.replace(/\s+/g, "");
+  const score = (r: PoolRow) => {
+    const c = r.candidate;
+    if (c.full_name.toLowerCase().replace(/\s+/g, "") === squashed) return 1_000;
+    const cv = relevance?.get(c.id) ?? 0;
+    return (hasWords(c.full_name, qWords) ? 100 : 0) + cv;
+  };
+  return rows
+    .map((r, i) => ({ r, i, s: score(r) }))
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .map((x) => x.r);
 }

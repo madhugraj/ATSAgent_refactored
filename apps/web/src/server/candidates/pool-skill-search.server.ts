@@ -5,6 +5,9 @@
  *   - each skill is read through the organisation thesaurus and concept index
  *     only (`expandKeyword` / `keywordSql`): no AI step, so nothing varies run
  *     to run; a compound skill counts when its phrase or any part shows;
+ *   - a spoken language ("German", "Deutsch", "Spanish") counts the people who
+ *     speak it, as the CV's language section was read and the language the CV
+ *     is written in (speaksSql) — not every CV where the word appears;
  *   - every CV in the pool is counted (no top-N cap), and years of experience
  *     and location are filters in the query, not judged afterwards;
  *   - rows come back in a fixed order (skills matched, then years, then id),
@@ -89,10 +92,13 @@ export async function poolSkillSearch(orgId: string, q: PoolSkillQuery, exclude?
   const parts = await Promise.all(
     skills.map((s) => Promise.all(skillParts(s).map((p) => expandKeyword(orgId, p)))),
   );
+  const { isLanguage, speaksSql } = await import("./spoken-language.server");
   const searchedAs = expanded.map((k) => ({
     keyword: k.asked,
     means: k.concept,
     forms: [...k.exact, ...k.texts].slice(0, 8),
+    // Counted as people who speak it, not CVs where the word appears.
+    ...(isLanguage(k) ? { spokenLanguage: true } : {}),
   }));
   const filters = {
     experienceMin: q.experienceMin ?? null,
@@ -108,6 +114,8 @@ export async function poolSkillSearch(orgId: string, q: PoolSkillQuery, exclude?
     partial: 0,
     /** Internal employees among the matches. */
     internal: 0,
+    /** Matching CVs a portal limits to their own role: counted, never listed. */
+    roleOnly: 0,
     byCvLanguage: {} as Record<string, number>,
     offset: 0,
     rows: [] as PoolSkillRow[],
@@ -115,7 +123,12 @@ export async function poolSkillSearch(orgId: string, q: PoolSkillQuery, exclude?
   };
   if (!skills.length) return empty;
 
+  if (expanded.some(isLanguage)) {
+    const { refreshCvLanguages } = await import("./cv-language.server");
+    await refreshCvLanguages(orgId);
+  }
   const predicates = expanded.map((k, i) => {
+    if (isLanguage(k)) return speaksSql(k);
     const each = [keywordSql(k), ...parts[i]!.map((p) => keywordSql(p))];
     return each.length === 1 ? each[0]! : sql`(${sql.join(each, sql` or `)})`;
   });
@@ -127,6 +140,7 @@ export async function poolSkillSearch(orgId: string, q: PoolSkillQuery, exclude?
       location: candidates.location,
       cvLanguage: candidates.cvLanguage,
       internal: candidates.isInternal,
+      poolUse: candidates.poolUse,
       flags: sql<boolean[]>`array[${sql.join(
         predicates.map((p) => sql`coalesce(${p}, false)`),
         sql`, `,
@@ -138,8 +152,8 @@ export async function poolSkillSearch(orgId: string, q: PoolSkillQuery, exclude?
         eq(candidates.orgId, orgId),
         // Absorbed rows are tombstones after a merge.
         isNull(candidates.mergedIntoId),
-        // CVs a portal limited to their own role are never reused (migration 0045).
-        eq(candidates.poolUse, "pool"),
+        // CVs a portal limited to their own role are never reused (migration
+        // 0045): read here only to say how many were left out, never listed.
         ...(filters.experienceMin != null
           ? [sql`${candidates.experienceYears} >= ${filters.experienceMin}`]
           : []),
@@ -155,20 +169,27 @@ export async function poolSkillSearch(orgId: string, q: PoolSkillQuery, exclude?
     );
 
   const n = skills.length;
-  const all: PoolSkillRow[] = found.map((r) => {
-    const matched = skills.filter((_, i) => r.flags[i] === true);
-    return {
-      candidateId: r.candidateId,
-      name: r.name,
-      experienceYears: r.experienceYears == null ? null : Number(r.experienceYears),
-      location: r.location,
-      cvLanguage: r.cvLanguage ? (CV_LANGUAGE_NAMES[r.cvLanguage] ?? r.cvLanguage) : "unclear",
-      internal: r.internal === true,
-      matched,
-      coverage: matched.length / n,
-    };
-  });
   const need = needed(mode, n);
+  // Role-only CVs are counted, never listed or ranked: the talent pool page
+  // shows them (badged), so Aditi says how many it left out.
+  const roleOnly = found.filter(
+    (r) => r.poolUse === "role_only" && skills.filter((_, i) => r.flags[i] === true).length >= need,
+  ).length;
+  const all: PoolSkillRow[] = found
+    .filter((r) => r.poolUse !== "role_only")
+    .map((r) => {
+      const matched = skills.filter((_, i) => r.flags[i] === true);
+      return {
+        candidateId: r.candidateId,
+        name: r.name,
+        experienceYears: r.experienceYears == null ? null : Number(r.experienceYears),
+        location: r.location,
+        cvLanguage: r.cvLanguage ? (CV_LANGUAGE_NAMES[r.cvLanguage] ?? r.cvLanguage) : "unclear",
+        internal: r.internal === true,
+        matched,
+        coverage: matched.length / n,
+      };
+    });
   const hits = all.filter((r) => r.matched.length >= need).sort(comparePoolRows);
   const byCvLanguage: Record<string, number> = {};
   for (const r of hits) byCvLanguage[r.cvLanguage] = (byCvLanguage[r.cvLanguage] ?? 0) + 1;
@@ -181,6 +202,7 @@ export async function poolSkillSearch(orgId: string, q: PoolSkillQuery, exclude?
     strong: all.filter((r) => r.coverage >= FIT.strong).length,
     partial: all.filter((r) => r.coverage >= FIT.partial && r.coverage < FIT.strong).length,
     internal: hits.filter((r) => r.internal).length,
+    roleOnly,
     byCvLanguage,
     offset,
     rows,

@@ -62,6 +62,7 @@ const OWNERS = {
   pipeline: ["applications", "stage_events"],
   matching: [
     "match_scores",
+    "match_score_cache",
     "screening_kits",
     "screening_runs",
     "screening_prep_jobs",
@@ -211,7 +212,26 @@ const SYNC_60C03B7 = {
   agents: ["org_agent_grants", "org_workflow_profiles"],
   analytics: ["org_insight_builds"],
 };
+/** New in live #290 (migration 0144): written by the pool-search readers. PROPOSED for the reviewer. */
+const SYNC_290 = { candidates: ["search_readings"] };
+/** New in live #299 (migrations 0145-0151): written by src/server/match-eval. PROPOSED for the reviewer. */
+const SYNC_299 = {
+  matching: [
+    "match_eval_runs",
+    "match_eval_items",
+    "match_eval_cases",
+    "match_eval_regressions",
+    "match_fix_proposals",
+    "match_review_batches",
+    "match_reviews",
+    "match_review_answers",
+    "match_calibrations",
+    "match_reviewer_weights",
+  ],
+};
 for (const [owner, list] of Object.entries(SYNC_60C03B7)) (OWNERS[owner] ??= []).push(...list);
+for (const [owner, list] of Object.entries(SYNC_290)) (OWNERS[owner] ??= []).push(...list);
+for (const [owner, list] of Object.entries(SYNC_299)) (OWNERS[owner] ??= []).push(...list);
 
 /**
  * Empty by design: every proposal from the phase-1 review has been approved

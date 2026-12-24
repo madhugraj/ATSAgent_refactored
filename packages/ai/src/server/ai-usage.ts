@@ -15,6 +15,9 @@ export const AI_FEATURES = [
   // Meaning search: embeddings of CV terms and concept names (search-meaning-study §8).
   "term_embed",
   "profile_match",
+  // Match evaluation: the pool-ranking review run on CVs never shown, to estimate
+  // missed good CVs (docs/match-evaluation-plan.md §7.3); capped per run by probe_budget.
+  "match_eval_probe",
   "jd_parse",
   "jd_generate",
   "jd_import",
@@ -96,6 +99,9 @@ export const AI_FEATURES = [
   "hiring_desk",
   // Talent-pool search: expanding must-haves into equivalent terms.
   "talent_search",
+  // Talent pool search box and Aditi's pool_search: a free-text search read into
+  // terms, spoken languages, places and years (query-understanding.server.ts).
+  "search_understanding",
   // Hiring desk: researching skills / experience / pay for a role the person delegated.
   "role_research",
   // Live voice: the screening call with a candidate (docs/voice-screening-agent.md).

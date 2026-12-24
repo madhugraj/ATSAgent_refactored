@@ -219,6 +219,9 @@ export async function extractClaimsForVersion(
       .set({ extractionStatus: "done", extractionLeaseUntil: null })
       .where(eq(candidateCvVersions.id, v.id));
   });
+  // How sure the CV read is (match evaluation §6); never fails the extraction.
+  const { computeParseConfidenceSafe } = await import("../match-eval/confidence.server");
+  await computeParseConfidenceSafe(orgId, v.id);
   return { ok: true, count: rows.length };
 }
 

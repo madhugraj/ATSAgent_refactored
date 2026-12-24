@@ -48,8 +48,10 @@
   "nodeImports": false
  },
  "src/components/AgentMarkdown.tsx": {
-  "lines": 206,
-  "deps": [],
+  "lines": 240,
+  "deps": [
+   "src/components/nav-config.ts"
+  ],
   "ext": [
    "react"
   ],
@@ -250,14 +252,15 @@
   "nodeImports": false
  },
  "src/components/CommandPalette.tsx": {
-  "lines": 177,
+  "lines": 180,
   "deps": [
    "src/lib/data.ts",
    "src/components/nav-config.ts",
    "src/hooks/useNavCtx.ts",
    "src/components/ats.tsx",
    "src/components/ui/command.tsx",
-   "src/components/ui/dialog.tsx"
+   "src/components/ui/dialog.tsx",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -304,7 +307,7 @@
   "nodeImports": false
  },
  "src/components/Copilot.tsx": {
-  "lines": 389,
+  "lines": 418,
   "deps": [
    "src/lib/copilot.functions.ts",
    "src/lib/user-manual.ts",
@@ -313,6 +316,7 @@
    "src/hooks/useOrg.ts",
    "src/components/AditiMark.tsx",
    "src/components/AgentMarkdown.tsx",
+   "src/components/match-review/MatchReview.tsx",
    "src/components/ui/button.tsx"
   ],
   "ext": [
@@ -371,11 +375,12 @@
   "nodeImports": false
  },
  "src/components/CvUpload.tsx": {
-  "lines": 99,
+  "lines": 100,
   "deps": [
    "src/components/ui/input.tsx",
    "src/components/ui/label.tsx",
-   "src/lib/cv-intake.ts"
+   "src/lib/cv-intake.ts",
+   "src/lib/intake-summary.ts"
   ],
   "ext": [
    "@tanstack/react-query",
@@ -398,6 +403,24 @@
    "react",
    "sonner",
    "lucide-react"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/components/HandToAgentsButton.tsx": {
+  "lines": 47,
+  "deps": [
+   "src/components/ui/button.tsx",
+   "src/lib/desk-agent-ready.ts",
+   "src/lib/hiring-desk.functions.ts"
+  ],
+  "ext": [
+   "@tanstack/react-query",
+   "@tanstack/react-router",
+   "@tanstack/react-start",
+   "lucide-react",
+   "react",
+   "sonner"
   ],
   "serverFn": false,
   "nodeImports": false
@@ -548,7 +571,7 @@
   "nodeImports": false
  },
  "src/components/MatchFunnel.tsx": {
-  "lines": 97,
+  "lines": 98,
   "deps": [
    "src/components/ui/badge.tsx",
    "src/lib/shortlist.functions.ts"
@@ -937,6 +960,26 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/components/RequisitionCorrectCard.tsx": {
+  "lines": 144,
+  "deps": [
+   "src/lib/data.ts",
+   "src/lib/errors.ts",
+   "src/lib/pay-visibility.ts",
+   "src/lib/requisitions.functions.ts",
+   "src/components/ui/button.tsx",
+   "src/components/ui/input.tsx",
+   "src/components/ui/label.tsx",
+   "src/components/ui/textarea.tsx"
+  ],
+  "ext": [
+   "react",
+   "@tanstack/react-query",
+   "sonner"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/components/RequisitionPayTermsCard.tsx": {
   "lines": 253,
   "deps": [
@@ -974,10 +1017,12 @@
   "nodeImports": false
  },
  "src/components/RolePeek.tsx": {
-  "lines": 139,
+  "lines": 144,
   "deps": [
+   "src/lib/year-band.ts",
    "src/lib/data.ts",
    "src/components/ui/button.tsx",
+   "src/lib/pay-visibility.ts",
    "src/components/ui/badge.tsx",
    "src/components/ui/dialog.tsx",
    "src/components/ats.tsx"
@@ -1440,13 +1485,73 @@
   "nodeImports": false
  },
  "src/components/job-card.tsx": {
-  "lines": 546,
+  "lines": 547,
   "deps": [
+   "src/lib/year-band.ts",
    "src/components/ui/button.tsx"
   ],
   "ext": [
    "react",
    "lucide-react"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/components/match-review/MatchFixes.tsx": {
+  "lines": 581,
+  "deps": [
+   "src/components/ui/badge.tsx",
+   "src/components/ui/button.tsx",
+   "src/components/ui/checkbox.tsx",
+   "src/components/ui/select.tsx",
+   "src/hooks/useOrg.ts",
+   "src/lib/match-fixes.ts",
+   "src/lib/match-eval.functions.ts"
+  ],
+  "ext": [
+   "@tanstack/react-query",
+   "@tanstack/react-start",
+   "react",
+   "sonner"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/components/match-review/MatchReview.tsx": {
+  "lines": 693,
+  "deps": [
+   "src/components/ui/button.tsx",
+   "src/components/ui/input.tsx",
+   "src/components/ui/label.tsx",
+   "src/components/ui/select.tsx",
+   "src/components/ui/sheet.tsx",
+   "src/lib/match-confidence.ts",
+   "src/lib/match-review.ts",
+   "src/lib/match-review.functions.ts",
+   "src/components/match-review/use-match-review.ts"
+  ],
+  "ext": [
+   "@tanstack/react-query",
+   "@tanstack/react-start",
+   "lucide-react",
+   "react",
+   "sonner"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/components/match-review/use-match-review.ts": {
+  "lines": 68,
+  "deps": [
+   "src/hooks/useOrg.ts",
+   "src/lib/match-review.ts",
+   "src/lib/match-confidence.ts",
+   "src/lib/match-review.functions.ts"
+  ],
+  "ext": [
+   "@tanstack/react-query",
+   "@tanstack/react-start",
+   "react"
   ],
   "serverFn": false,
   "nodeImports": false
@@ -1464,7 +1569,7 @@
   "nodeImports": false
  },
  "src/components/nav-config.ts": {
-  "lines": 494,
+  "lines": 510,
   "deps": [
    "src/lib/capabilities.ts",
    "src/hooks/useNavCtx.ts"
@@ -1555,8 +1660,9 @@
   "nodeImports": false
  },
  "src/components/salary-benchmark.tsx": {
-  "lines": 265,
+  "lines": 267,
   "deps": [
+   "src/lib/year-band.ts",
    "src/lib/data.ts",
    "src/lib/salary-benchmark.functions.ts",
    "src/lib/career-ladder.ts",
@@ -1873,7 +1979,7 @@
   "nodeImports": false
  },
  "src/hooks/useNavCtx.ts": {
-  "lines": 102,
+  "lines": 99,
   "deps": [
    "src/lib/capabilities.ts",
    "src/lib/capabilities.server.ts",
@@ -1909,7 +2015,7 @@
   "nodeImports": false
  },
  "src/hooks/usePlatform.ts": {
-  "lines": 26,
+  "lines": 25,
   "deps": [
    "src/lib/platform.functions.ts"
   ],
@@ -1921,7 +2027,7 @@
   "nodeImports": false
  },
  "src/hooks/useRoles.ts": {
-  "lines": 35,
+  "lines": 40,
   "deps": [
    "src/hooks/useOrg.ts",
    "src/lib/org.functions.ts"
@@ -2029,7 +2135,7 @@
   "nodeImports": false
  },
  "src/lib/agents-observability.functions.ts": {
-  "lines": 963,
+  "lines": 964,
   "deps": [
    "src/server/agents/run-messages.ts",
    "src/server/db.ts",
@@ -2132,7 +2238,7 @@
   "nodeImports": false
  },
  "src/lib/ai-gateway.server.ts": {
-  "lines": 3134,
+  "lines": 3180,
   "deps": [
    "src/server/ai-priority.ts",
    "src/server/db.ts",
@@ -2159,7 +2265,7 @@
   "nodeImports": false
  },
  "src/lib/ai-settings.functions.ts": {
-  "lines": 294,
+  "lines": 300,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -2294,7 +2400,7 @@
   "nodeImports": false
  },
  "src/lib/autoscore.server.ts": {
-  "lines": 366,
+  "lines": 390,
   "deps": [
    "src/lib/career.ts",
    "src/server/db.ts",
@@ -2302,6 +2408,8 @@
    "src/lib/matching.server.ts",
    "src/lib/logistics.ts",
    "src/lib/stage-events.server.ts",
+   "src/lib/scoring-rules.ts",
+   "src/lib/scoring-lease.server.ts",
    "src/server/ai-spend-cap.ts",
    "src/server/agents/context.ts",
    "src/lib/pay-context.server.ts",
@@ -2390,6 +2498,13 @@
   "serverFn": true,
   "nodeImports": false
  },
+ "src/lib/candidates/email.ts": {
+  "lines": 14,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/candidates/identity-normalise.ts": {
   "lines": 282,
   "deps": [],
@@ -2398,15 +2513,14 @@
   "nodeImports": false
  },
  "src/lib/candidates.archive.functions.ts": {
-  "lines": 237,
+  "lines": 218,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
    "src/lib/auth.middleware.ts",
    "src/lib/capabilities.server.ts",
    "src/server/audit.ts",
-   "src/server/candidates/archive-import.server.ts",
-   "src/server/storage.ts"
+   "src/server/candidates/archive-import.server.ts"
   ],
   "ext": [
    "@tanstack/react-start",
@@ -2417,15 +2531,17 @@
   "nodeImports": false
  },
  "src/lib/candidates.functions.ts": {
-  "lines": 228,
+  "lines": 242,
   "deps": [
    "src/lib/job-channels.ts",
    "src/lib/candidates/identity-normalise.ts",
+   "src/lib/candidates/email.ts",
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/auth.middleware.ts",
    "src/lib/capabilities.server.ts",
    "src/server/erase.server.ts",
+   "src/server/audit.ts",
    "src/lib/pipeline.server.ts",
    "src/server/candidates/identity.server.ts",
    "src/server/guards.ts"
@@ -2492,14 +2608,14 @@
   "nodeImports": false
  },
  "src/lib/capabilities.ts": {
-  "lines": 422,
+  "lines": 426,
   "deps": [],
   "ext": [],
   "serverFn": false,
   "nodeImports": false
  },
  "src/lib/capture.functions.ts": {
-  "lines": 128,
+  "lines": 137,
   "deps": [
    "src/server/db.ts",
    "src/server/env.ts",
@@ -2573,22 +2689,23 @@
    "src/lib/auth.middleware.ts",
    "src/server/db.ts",
    "drizzle/schema.ts",
-   "src/lib/product-catalogue.ts"
+   "src/lib/product-catalogue.ts",
+   "src/server/same-email.ts"
   ],
   "ext": [
    "@tanstack/react-start",
-   "drizzle-orm",
    "zod"
   ],
   "serverFn": true,
   "nodeImports": false
  },
  "src/lib/collaboration.functions.ts": {
-  "lines": 574,
+  "lines": 577,
   "deps": [
    "src/lib/auth.middleware.ts",
    "src/server/db.ts",
    "drizzle/schema.ts",
+   "src/lib/search-text.ts",
    "src/lib/pipeline.server.ts",
    "src/server/guards.ts"
   ],
@@ -2699,15 +2816,17 @@
   "nodeImports": false
  },
  "src/lib/copilot.functions.ts": {
-  "lines": 306,
+  "lines": 341,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/auth.middleware.ts",
    "src/lib/user-manual.ts",
+   "src/lib/match-review.ts",
    "src/components/nav-config.ts",
    "src/server/copilot/data.server.ts",
    "src/server/copilot/copilot.server.ts",
+   "src/server/copilot/follow-up.ts",
    "src/server/agents/index.ts",
    "src/server/agents/policy.ts",
    "src/server/agents/runtime.server.ts",
@@ -2790,7 +2909,7 @@
   "nodeImports": false
  },
  "src/lib/cv-intake.ts": {
-  "lines": 87,
+  "lines": 90,
   "deps": [
    "src/lib/cv-extract.ts",
    "src/lib/shortlist.ts",
@@ -2814,7 +2933,7 @@
   "nodeImports": false
  },
  "src/lib/data.ts": {
-  "lines": 454,
+  "lines": 461,
   "deps": [
    "src/lib/queries.functions.ts",
    "src/lib/screening-queue.functions.ts",
@@ -2830,7 +2949,7 @@
   "nodeImports": false
  },
  "src/lib/database.types.ts": {
-  "lines": 3267,
+  "lines": 3270,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -2868,6 +2987,13 @@
   "deps": [
    "src/lib/pool-coverage.ts"
   ],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/desk-agent-ready.ts": {
+  "lines": 10,
+  "deps": [],
   "ext": [],
   "serverFn": false,
   "nodeImports": false
@@ -2984,12 +3110,13 @@
   "nodeImports": false
  },
  "src/lib/email-outbox.server.ts": {
-  "lines": 523,
+  "lines": 526,
   "deps": [
    "src/server/org-scope.ts",
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/email-templates/send-email.ts",
+   "src/lib/candidates/identity-normalise.ts",
    "src/lib/email-settings.shared.ts",
    "src/server/desk/desk.server.ts",
    "src/lib/local-inbox.server.ts",
@@ -3406,7 +3533,7 @@
   "nodeImports": false
  },
  "src/lib/errors.ts": {
-  "lines": 15,
+  "lines": 79,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -3477,7 +3604,7 @@
   "nodeImports": false
  },
  "src/lib/hiring-desk.functions.ts": {
-  "lines": 990,
+  "lines": 1060,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -3489,6 +3616,7 @@
    "src/lib/lifecycle.ts",
    "src/lib/capabilities.server.ts",
    "src/server/guards.ts",
+   "src/lib/desk-agent-ready.ts",
    "src/server/audit.ts",
    "src/server/agents/runtime.server.ts",
    "src/server/agents/orchestrator.server.ts"
@@ -3610,6 +3738,13 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/lib/intake-summary.ts": {
+  "lines": 13,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/intake.functions.ts": {
   "lines": 77,
   "deps": [
@@ -3626,7 +3761,7 @@
   "nodeImports": false
  },
  "src/lib/intake.server.ts": {
-  "lines": 674,
+  "lines": 685,
   "deps": [
    "src/lib/ai-timeouts.ts",
    "src/lib/job-channels.ts",
@@ -3667,7 +3802,7 @@
   "nodeImports": false
  },
  "src/lib/integrations.functions.ts": {
-  "lines": 410,
+  "lines": 416,
   "deps": [
    "src/lib/job-channels.ts",
    "src/server/db.ts",
@@ -3955,7 +4090,7 @@
   "nodeImports": false
  },
  "src/lib/jd-import.server.ts": {
-  "lines": 934,
+  "lines": 950,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -3967,6 +4102,7 @@
    "src/lib/requisitions.server.ts",
    "src/lib/ai-gateway.server.ts",
    "src/server/agents/context.ts",
+   "src/server/org-currency.ts",
    "src/server/training/capture.server.ts"
   ],
   "ext": [
@@ -3995,8 +4131,10 @@
   "nodeImports": false
  },
  "src/lib/jd-requirements.ts": {
-  "lines": 436,
-  "deps": [],
+  "lines": 486,
+  "deps": [
+   "src/lib/year-band.ts"
+  ],
   "ext": [
    "zod"
   ],
@@ -4165,12 +4303,13 @@
   "nodeImports": false
  },
  "src/lib/local-inbox.functions.ts": {
-  "lines": 147,
+  "lines": 148,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/auth.middleware.ts",
    "src/lib/capabilities.server.ts",
+   "src/server/same-email.ts",
    "src/lib/local-inbox.server.ts",
    "src/lib/work-email.ts"
   ],
@@ -4183,12 +4322,13 @@
   "nodeImports": false
  },
  "src/lib/local-inbox.server.ts": {
-  "lines": 466,
+  "lines": 467,
   "deps": [
    "src/lib/job-channels.ts",
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/intake.server.ts",
+   "src/server/same-email.ts",
    "src/lib/cv-text.server.ts",
    "src/lib/onboarding.server.ts"
   ],
@@ -4282,8 +4422,114 @@
   "serverFn": true,
   "nodeImports": false
  },
+ "src/lib/match-confidence.ts": {
+  "lines": 655,
+  "deps": [
+   "src/lib/match-review.ts"
+  ],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/match-eval.functions.ts": {
+  "lines": 293,
+  "deps": [
+   "src/lib/auth.middleware.ts",
+   "src/lib/capabilities.server.ts",
+   "src/server/match-eval/workbench.server.ts",
+   "src/server/guards.ts",
+   "src/server/audit.ts",
+   "src/server/db.ts",
+   "drizzle/schema.ts",
+   "src/server/match-eval/fixes.server.ts",
+   "src/server/match-eval/calibration.server.ts",
+   "src/server/match-eval/reviewers.server.ts"
+  ],
+  "ext": [
+   "@tanstack/react-start",
+   "zod",
+   "drizzle-orm"
+  ],
+  "serverFn": true,
+  "nodeImports": false
+ },
+ "src/lib/match-fairness.ts": {
+  "lines": 200,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/match-fixes.ts": {
+  "lines": 376,
+  "deps": [
+   "src/lib/match-review.ts"
+  ],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/match-persist.server.ts": {
+  "lines": 339,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/server/db.ts",
+   "src/lib/logistics.ts",
+   "src/lib/matching.server.ts",
+   "src/lib/match-persist.ts",
+   "src/lib/score-reuse.server.ts",
+   "src/lib/scoring-lease.server.ts",
+   "src/lib/scoring-rules.ts",
+   "src/lib/ai-gateway.server.ts",
+   "src/lib/stage-events.server.ts",
+   "src/server/agents/context.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/match-persist.ts": {
+  "lines": 116,
+  "deps": [
+   "src/lib/matching.server.ts"
+  ],
+  "ext": [
+   "zod"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/match-review.functions.ts": {
+  "lines": 173,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/server/db.ts",
+   "src/lib/match-review.ts",
+   "src/lib/auth.middleware.ts",
+   "src/lib/capabilities.server.ts",
+   "src/server/guards.ts",
+   "src/server/match-eval/reviews.server.ts",
+   "src/server/match-eval/confidence.server.ts"
+  ],
+  "ext": [
+   "@tanstack/react-start",
+   "drizzle-orm",
+   "zod"
+  ],
+  "serverFn": true,
+  "nodeImports": false
+ },
+ "src/lib/match-review.ts": {
+  "lines": 420,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/matching.functions.ts": {
-  "lines": 902,
+  "lines": 945,
   "deps": [
    "src/lib/ai-timeouts.ts",
    "src/server/db.ts",
@@ -4294,12 +4540,19 @@
    "src/lib/weight-advice.ts",
    "src/lib/templates.server.ts",
    "src/lib/matching.server.ts",
-   "src/lib/logistics.ts",
+   "src/lib/scoring-rules.ts",
+   "src/lib/scoring-lease.server.ts",
+   "src/lib/match-persist.ts",
    "src/lib/social.server.ts",
    "src/lib/org-context.server.ts",
    "src/server/org-ontology.server.ts",
    "src/lib/org-ontology.ts",
-   "src/lib/stage-events.server.ts"
+   "src/lib/match-persist.server.ts",
+   "src/lib/score-reuse.server.ts",
+   "src/lib/intake.server.ts",
+   "src/server/audit.ts",
+   "src/server/match-eval/reviews.server.ts",
+   "src/lib/match-review.ts"
   ],
   "ext": [
    "drizzle-orm",
@@ -4310,13 +4563,14 @@
   "nodeImports": false
  },
  "src/lib/matching.server.ts": {
-  "lines": 633,
+  "lines": 880,
   "deps": [
    "src/server/agents/injection.ts",
    "src/lib/ai-gateway.server.ts",
    "src/lib/career.ts",
    "src/lib/logistics.ts",
    "src/lib/social.server.ts",
+   "src/lib/scoring-rules.ts",
    "src/lib/org-context.server.ts"
   ],
   "ext": [
@@ -4387,6 +4641,13 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/lib/meta-line.ts": {
+  "lines": 15,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/money.ts": {
   "lines": 95,
   "deps": [],
@@ -4436,12 +4697,13 @@
   "nodeImports": false
  },
  "src/lib/notifications.functions.ts": {
-  "lines": 781,
+  "lines": 782,
   "deps": [
    "src/lib/auth.middleware.ts",
    "src/server/db.ts",
    "src/server/agents/task-liveness.ts",
    "drizzle/schema.ts",
+   "src/server/same-email.ts",
    "src/server/agents/workflows.server.ts",
    "src/server/agents/health.server.ts",
    "src/lib/assessment-timeline.server.ts",
@@ -4872,7 +5134,7 @@
   "nodeImports": false
  },
  "src/lib/org.functions.ts": {
-  "lines": 934,
+  "lines": 953,
   "deps": [
    "src/server/org-scope.ts",
    "src/lib/auth.middleware.ts",
@@ -4882,6 +5144,7 @@
    "src/lib/work-email.ts",
    "src/lib/iso.ts",
    "src/lib/legal/acceptance.ts",
+   "src/server/same-email.ts",
    "src/lib/email-templates/send-email.ts",
    "src/server/env.ts",
    "src/server/audit.ts",
@@ -5216,6 +5479,13 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/lib/pay-visibility.ts": {
+  "lines": 28,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/phone-screening.functions.ts": {
   "lines": 115,
   "deps": [
@@ -5233,7 +5503,7 @@
   "nodeImports": false
  },
  "src/lib/pipeline.server.ts": {
-  "lines": 373,
+  "lines": 378,
   "deps": [
    "src/lib/job-channels.ts",
    "src/lib/one-pipeline.server.ts",
@@ -5338,8 +5608,21 @@
   "serverFn": true,
   "nodeImports": false
  },
+ "src/lib/platform-soc2.functions.ts": {
+  "lines": 18,
+  "deps": [
+   "src/lib/auth.middleware.ts",
+   "src/lib/soc2-status.ts",
+   "src/server/soc2-status.server.ts"
+  ],
+  "ext": [
+   "@tanstack/react-start"
+  ],
+  "serverFn": true,
+  "nodeImports": false
+ },
  "src/lib/platform.functions.ts": {
-  "lines": 820,
+  "lines": 804,
   "deps": [
    "src/server/db.ts",
    "src/server/audit.ts",
@@ -5349,6 +5632,7 @@
    "src/lib/capabilities.ts",
    "src/lib/capabilities.server.ts",
    "src/lib/workflow-profile.functions.ts",
+   "src/server/same-email.ts",
    "src/server/org-agreements.server.ts",
    "src/lib/email-templates/send-email.ts",
    "src/server/agents/grants.server.ts",
@@ -5410,7 +5694,7 @@
   "nodeImports": false
  },
  "src/lib/pool-table.ts": {
-  "lines": 343,
+  "lines": 419,
   "deps": [
    "src/lib/data.ts",
    "src/lib/dedupe.ts",
@@ -5424,7 +5708,7 @@
   "nodeImports": false
  },
  "src/lib/pool.functions.ts": {
-  "lines": 275,
+  "lines": 290,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -5433,9 +5717,11 @@
    "src/lib/data.ts",
    "src/lib/dedupe.ts",
    "src/lib/pool-list.server.ts",
-   "src/lib/search-query.ts",
+   "src/server/thesaurus/pool-search.server.ts",
+   "src/server/thesaurus/query-understanding.server.ts",
+   "src/server/candidates/quick-fit.server.ts",
    "src/lib/pool-table.ts",
-   "src/server/thesaurus/semantic-search.server.ts"
+   "src/lib/search-query.ts"
   ],
   "ext": [
    "@tanstack/react-start",
@@ -5446,7 +5732,7 @@
   "nodeImports": false
  },
  "src/lib/product-catalogue.ts": {
-  "lines": 1051,
+  "lines": 1115,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -5467,14 +5753,17 @@
   "nodeImports": false
  },
  "src/lib/queries.functions.ts": {
-  "lines": 866,
+  "lines": 887,
   "deps": [
    "src/lib/pool-share.ts",
    "src/lib/pool-list.server.ts",
    "src/server/db.ts",
    "src/server/org-scope.ts",
+   "src/server/pay-visibility.server.ts",
+   "src/lib/requisition-correction.ts",
    "drizzle/schema.ts",
-   "src/lib/auth.middleware.ts"
+   "src/lib/auth.middleware.ts",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "drizzle-orm",
@@ -5504,8 +5793,24 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/lib/requisition-correction.ts": {
+  "lines": 31,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/requisition-list.ts": {
+  "lines": 90,
+  "deps": [
+   "src/lib/search-text.ts"
+  ],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/requisitions.functions.ts": {
-  "lines": 692,
+  "lines": 700,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -5516,6 +5821,7 @@
    "src/server/agents/runtime.server.ts",
    "src/server/candidates/profile-match.server.ts",
    "src/server/guards.ts",
+   "src/server/pay-visibility.server.ts",
    "src/lib/jd-file.server.ts",
    "src/lib/pipeline.server.ts",
    "src/server/candidates/identity.server.ts"
@@ -5529,7 +5835,7 @@
   "nodeImports": false
  },
  "src/lib/requisitions.server.ts": {
-  "lines": 1032,
+  "lines": 1063,
   "deps": [
    "src/lib/jd-quality.ts",
    "src/server/db.ts",
@@ -5544,7 +5850,9 @@
    "src/server/boards/publish.server.ts",
    "src/lib/pipeline.server.ts",
    "src/server/audit.ts",
-   "src/server/candidates/profile-match.server.ts"
+   "src/server/candidates/profile-match.server.ts",
+   "src/lib/requisition-correction.ts",
+   "src/server/pay-visibility.server.ts"
   ],
   "ext": [
    "drizzle-orm"
@@ -5744,8 +6052,9 @@
   "nodeImports": false
  },
  "src/lib/salary-benchmark.server.ts": {
-  "lines": 247,
+  "lines": 248,
   "deps": [
+   "src/lib/year-band.ts",
    "src/lib/career-ladder.ts",
    "src/lib/ai-gateway.server.ts"
   ],
@@ -5763,6 +6072,22 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/lib/score-reuse.server.ts": {
+  "lines": 183,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/server/db.ts",
+   "src/lib/matching.server.ts",
+   "src/lib/ai-gateway.server.ts",
+   "src/lib/org-context.server.ts"
+  ],
+  "ext": [
+   "node:crypto",
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": true
+ },
  "src/lib/scorecard-chase.server.ts": {
   "lines": 288,
   "deps": [
@@ -5777,6 +6102,25 @@
   "ext": [
    "drizzle-orm"
   ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/scoring-lease.server.ts": {
+  "lines": 94,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/server/db.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/scoring-rules.ts": {
+  "lines": 181,
+  "deps": [],
+  "ext": [],
   "serverFn": false,
   "nodeImports": false
  },
@@ -5866,12 +6210,13 @@
   "nodeImports": false
  },
  "src/lib/screening-queue.functions.ts": {
-  "lines": 380,
+  "lines": 382,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/auth.middleware.ts",
-   "src/lib/capabilities.server.ts"
+   "src/lib/capabilities.server.ts",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "drizzle-orm",
@@ -5928,7 +6273,16 @@
   "nodeImports": false
  },
  "src/lib/search-query.ts": {
-  "lines": 143,
+  "lines": 210,
+  "deps": [
+   "src/lib/search-text.ts"
+  ],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/search-text.ts": {
+  "lines": 56,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -5942,17 +6296,19 @@
   "nodeImports": false
  },
  "src/lib/shortlist.functions.ts": {
-  "lines": 573,
+  "lines": 261,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
    "src/lib/auth.middleware.ts",
    "src/lib/capabilities.server.ts",
    "src/lib/shortlist-eval.ts",
+   "src/lib/shortlist.ts",
+   "src/lib/shortlist.server.ts",
+   "src/server/effective-score.server.ts",
    "src/server/candidates/profile-match.server.ts",
    "src/server/guards.ts",
-   "src/server/audit.ts",
-   "src/server/training/capture.server.ts"
+   "src/server/audit.ts"
   ],
   "ext": [
    "@tanstack/react-start",
@@ -5962,9 +6318,31 @@
   "serverFn": true,
   "nodeImports": false
  },
- "src/lib/shortlist.ts": {
-  "lines": 84,
+ "src/lib/shortlist.server.ts": {
+  "lines": 513,
   "deps": [
+   "drizzle/schema.ts",
+   "src/server/db.ts",
+   "src/lib/shortlist.ts",
+   "src/server/candidates/profile-match.server.ts",
+   "src/server/effective-score.server.ts",
+   "src/server/guards.ts",
+   "src/lib/pipeline.server.ts",
+   "src/server/audit.ts",
+   "src/server/match-eval/reviews.server.ts",
+   "src/lib/match-review.ts"
+  ],
+  "ext": [
+   "drizzle-orm",
+   "zod"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/shortlist.ts": {
+  "lines": 214,
+  "deps": [
+   "src/lib/year-band.ts",
    "src/lib/data.ts"
   ],
   "ext": [],
@@ -6011,6 +6389,13 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/lib/soc2-status.ts": {
+  "lines": 97,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/social.server.ts": {
   "lines": 335,
   "deps": [
@@ -6022,7 +6407,7 @@
   "nodeImports": false
  },
  "src/lib/stage-events.server.ts": {
-  "lines": 361,
+  "lines": 363,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -6107,7 +6492,7 @@
   "nodeImports": false
  },
  "src/lib/thesaurus-packs.ts": {
-  "lines": 361,
+  "lines": 375,
   "deps": [
    "drizzle/schema.ts"
   ],
@@ -6140,7 +6525,7 @@
   "nodeImports": false
  },
  "src/lib/user-manual.ts": {
-  "lines": 780,
+  "lines": 809,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -6264,8 +6649,15 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/lib/year-band.ts": {
+  "lines": 35,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/routeTree.gen.ts": {
-  "lines": 1933,
+  "lines": 1996,
   "deps": [
    "src/routes/__root.tsx",
    "src/routes/index.tsx",
@@ -6284,6 +6676,7 @@
    "src/routes/integrations.tsx",
    "src/routes/jd-import.tsx",
    "src/routes/masters.tsx",
+   "src/routes/match-quality.tsx",
    "src/routes/matching.tsx",
    "src/routes/offers.tsx",
    "src/routes/org-profile.tsx",
@@ -6294,6 +6687,7 @@
    "src/routes/platform-agents.tsx",
    "src/routes/platform-ai-usage.tsx",
    "src/routes/platform-health.tsx",
+   "src/routes/platform-soc2.tsx",
    "src/routes/privacy.tsx",
    "src/routes/reports.tsx",
    "src/routes/roi.tsx",
@@ -6347,6 +6741,7 @@
    "src/routes/api/public/distribution.ts",
    "src/routes/api/public/inbound-email.ts",
    "src/routes/api/public/inbox-sync.ts",
+   "src/routes/api/public/match-eval-sweep.ts",
    "src/routes/api/public/process-email-outbox.ts",
    "src/routes/api/public/screening-prep.ts",
    "src/routes/api/public/sync-candidates.ts",
@@ -6378,7 +6773,7 @@
   "nodeImports": false
  },
  "src/routes/__root.tsx": {
-  "lines": 185,
+  "lines": 193,
   "deps": [
    "UNRESOLVED:../styles.css?url",
    "src/components/Brand.tsx",
@@ -6855,6 +7250,20 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/routes/api/public/match-eval-sweep.ts": {
+  "lines": 37,
+  "deps": [
+   "src/server/cron-auth.ts",
+   "src/server/match-eval/fixes.server.ts",
+   "src/server/org-scope.ts",
+   "src/server/log.ts"
+  ],
+  "ext": [
+   "@tanstack/react-router"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/routes/api/public/process-email-outbox.ts": {
   "lines": 39,
   "deps": [
@@ -6915,8 +7324,9 @@
   "nodeImports": false
  },
  "src/routes/apply.$id.tsx": {
-  "lines": 276,
+  "lines": 275,
   "deps": [
+   "src/lib/year-band.ts",
    "src/components/Brand.tsx",
    "src/components/ui/button.tsx",
    "src/components/ui/input.tsx",
@@ -6995,8 +7405,10 @@
   "nodeImports": false
  },
  "src/routes/candidates.$id.tsx": {
-  "lines": 831,
+  "lines": 875,
   "deps": [
+   "src/lib/job-channels.ts",
+   "src/lib/candidates/identity-normalise.ts",
    "src/components/CvPreview.tsx",
    "src/components/candidate-profile.tsx",
    "src/lib/route-guard.ts",
@@ -7010,6 +7422,7 @@
    "src/lib/verification.functions.ts",
    "src/lib/assessment.functions.ts",
    "src/lib/resume.functions.ts",
+   "src/lib/shortlist.functions.ts",
    "src/lib/resume-download.ts",
    "src/lib/external-links.ts",
    "src/lib/lifecycle.ts",
@@ -7031,7 +7444,7 @@
   "nodeImports": false
  },
  "src/routes/candidates.import.tsx": {
-  "lines": 359,
+  "lines": 392,
   "deps": [
    "src/components/ats.tsx",
    "src/components/ui/badge.tsx",
@@ -7040,6 +7453,7 @@
    "src/components/ui/progress.tsx",
    "src/components/ui/switch.tsx",
    "src/lib/candidates.archive.functions.ts",
+   "src/hooks/useRoles.ts",
    "src/lib/route-guard.ts",
    "src/server/candidates/archive-import.server.ts"
   ],
@@ -7056,8 +7470,10 @@
   "nodeImports": false
  },
  "src/routes/candidates.index.tsx": {
-  "lines": 1538,
+  "lines": 1678,
   "deps": [
+   "src/lib/candidates/identity-normalise.ts",
+   "src/lib/candidates/email.ts",
    "src/components/CvPreview.tsx",
    "src/lib/data.ts",
    "src/lib/pool-table.ts",
@@ -7086,7 +7502,8 @@
    "src/components/ui/textarea.tsx",
    "src/components/ui/dialog.tsx",
    "src/components/ui/select.tsx",
-   "src/components/ui/popover.tsx"
+   "src/components/ui/popover.tsx",
+   "src/lib/meta-line.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -7202,8 +7619,9 @@
   "nodeImports": false
  },
  "src/routes/desk.tsx": {
-  "lines": 5148,
+  "lines": 5235,
   "deps": [
+   "src/lib/year-band.ts",
    "src/lib/route-guard.ts",
    "src/lib/desk-view.ts",
    "src/components/AgentMarkdown.tsx",
@@ -7215,6 +7633,9 @@
    "src/hooks/useRoles.ts",
    "src/lib/requisitions.functions.ts",
    "src/lib/queries.functions.ts",
+   "src/lib/errors.ts",
+   "src/components/RequisitionCorrectCard.tsx",
+   "src/lib/pay-visibility.ts",
    "src/lib/org-workflows.functions.ts",
    "drizzle/schema.ts",
    "src/components/OrgProfileNotice.tsx",
@@ -7224,6 +7645,9 @@
    "src/components/ui/checkbox.tsx",
    "src/components/ui/input.tsx",
    "src/components/ui/textarea.tsx",
+   "src/components/ui/select.tsx",
+   "src/lib/desk-agent-ready.ts",
+   "src/lib/data.ts",
    "src/components/ui/dialog.tsx",
    "src/components/HiringManagerPicker.tsx",
    "src/components/InterviewPlanCard.tsx",
@@ -7231,6 +7655,7 @@
    "src/components/RolePanelsEditor.tsx",
    "src/lib/panels.functions.ts",
    "src/lib/agents.catalog.ts",
+   "src/lib/requisitions.server.ts",
    "src/components/desk/CandidateThreads.tsx",
    "src/lib/agents.functions.ts",
    "src/lib/step-up-client.ts",
@@ -7238,6 +7663,7 @@
    "src/components/agents/ShortlistBatch.tsx",
    "src/components/agents/CandidatePick.tsx",
    "src/lib/cv-extract.ts",
+   "src/lib/meta-line.ts",
    "src/lib/hiring-desk.functions.ts",
    "src/lib/cv-intake.ts"
   ],
@@ -7364,13 +7790,15 @@
   "nodeImports": false
  },
  "src/routes/ijp.tsx": {
-  "lines": 267,
+  "lines": 273,
   "deps": [
+   "src/lib/year-band.ts",
    "src/lib/data.ts",
    "src/lib/route-guard.ts",
    "src/lib/requisitions.functions.ts",
    "src/components/ats.tsx",
    "src/components/ui/button.tsx",
+   "src/lib/pay-visibility.ts",
    "src/components/ui/input.tsx",
    "src/components/ui/label.tsx",
    "src/components/ui/textarea.tsx",
@@ -7408,7 +7836,7 @@
   "nodeImports": false
  },
  "src/routes/index.tsx": {
-  "lines": 1505,
+  "lines": 1506,
   "deps": [
    "src/components/hiring-oversight.tsx",
    "src/lib/data.ts",
@@ -7427,7 +7855,8 @@
    "src/lib/hr-performance.functions.ts",
    "src/lib/roi.functions.ts",
    "src/lib/platform.functions.ts",
-   "src/components/ui/button.tsx"
+   "src/components/ui/button.tsx",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -7441,7 +7870,7 @@
   "nodeImports": false
  },
  "src/routes/integrations.tsx": {
-  "lines": 2718,
+  "lines": 2740,
   "deps": [
    "src/components/ui/badge.tsx",
    "src/lib/database.types.ts",
@@ -7458,6 +7887,7 @@
    "src/lib/collect.functions.ts",
    "src/lib/capture.functions.ts",
    "src/components/ats.tsx",
+   "src/hooks/useOrg.ts",
    "src/components/board-connect-panel.tsx",
    "src/components/board-enterprise-panel.tsx",
    "src/components/ui/tabs.tsx",
@@ -7497,7 +7927,8 @@
    "src/components/ui/input.tsx",
    "src/components/ui/label.tsx",
    "src/components/ui/textarea.tsx",
-   "src/components/ui/select.tsx"
+   "src/components/ui/select.tsx",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -7541,7 +7972,7 @@
   "nodeImports": false
  },
  "src/routes/jd-import.tsx": {
-  "lines": 308,
+  "lines": 414,
   "deps": [
    "src/components/ats.tsx",
    "src/components/ui/badge.tsx",
@@ -7551,6 +7982,7 @@
    "src/lib/cv-extract.ts",
    "src/lib/jd-import.functions.ts",
    "src/lib/jd-requirements.ts",
+   "src/lib/errors.ts",
    "src/lib/jd-import.server.ts",
    "src/lib/route-guard.ts",
    "src/lib/shortlist.ts"
@@ -7587,18 +8019,53 @@
   "serverFn": false,
   "nodeImports": false
  },
- "src/routes/matching.tsx": {
-  "lines": 1560,
+ "src/routes/match-quality.tsx": {
+  "lines": 541,
   "deps": [
+   "src/components/ats.tsx",
+   "src/components/match-review/MatchReview.tsx",
+   "src/components/match-review/use-match-review.ts",
+   "src/components/match-review/MatchFixes.tsx",
+   "src/components/ui/badge.tsx",
+   "src/components/ui/button.tsx",
+   "src/components/ui/input.tsx",
+   "src/components/ui/label.tsx",
+   "src/components/ui/switch.tsx",
+   "src/hooks/useOrg.ts",
+   "src/lib/match-eval.functions.ts",
+   "src/lib/match-review.functions.ts",
+   "src/lib/match-review.ts",
+   "src/lib/route-guard.ts"
+  ],
+  "ext": [
+   "@tanstack/react-router",
+   "@tanstack/react-query",
+   "@tanstack/react-start",
+   "react",
+   "sonner",
+   "zod"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/routes/matching.tsx": {
+  "lines": 1982,
+  "deps": [
+   "src/lib/year-band.ts",
    "src/lib/route-guard.ts",
    "src/hooks/useNavCtx.ts",
    "src/lib/data.ts",
    "src/lib/matching.functions.ts",
+   "src/lib/match-persist.ts",
+   "src/lib/scoring-rules.ts",
    "src/lib/requisitions.functions.ts",
    "src/lib/queries.functions.ts",
    "src/lib/lifecycle.functions.ts",
    "src/lib/integrations.functions.ts",
    "src/lib/shortlist.ts",
+   "src/lib/pool.functions.ts",
+   "src/components/match-review/MatchReview.tsx",
+   "src/components/match-review/use-match-review.ts",
    "src/lib/shortlist.functions.ts",
    "src/components/ui/dropdown-menu.tsx",
    "src/components/WeightGrid.tsx",
@@ -7610,7 +8077,8 @@
    "src/components/ui/textarea.tsx",
    "src/components/ui/select.tsx",
    "src/components/ui/switch.tsx",
-   "src/components/ui/checkbox.tsx"
+   "src/components/ui/checkbox.tsx",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -7666,7 +8134,7 @@
   "nodeImports": false
  },
  "src/routes/offers.tsx": {
-  "lines": 362,
+  "lines": 364,
   "deps": [
    "src/hooks/useOrg.ts",
    "src/lib/route-guard.ts",
@@ -7678,6 +8146,7 @@
    "src/components/PreOnboardingDialog.tsx",
    "src/lib/onboarding.functions.ts",
    "src/components/ui/button.tsx",
+   "src/lib/pay-visibility.ts",
    "src/components/ui/input.tsx",
    "src/components/ui/label.tsx",
    "src/components/ui/select.tsx"
@@ -7906,8 +8375,26 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/routes/platform-soc2.tsx": {
+  "lines": 105,
+  "deps": [
+   "src/components/AgentMarkdown.tsx",
+   "src/components/ats.tsx",
+   "src/components/ui/badge.tsx",
+   "src/hooks/usePlatform.ts",
+   "src/lib/platform-soc2.functions.ts"
+  ],
+  "ext": [
+   "@tanstack/react-router",
+   "@tanstack/react-query",
+   "@tanstack/react-start",
+   "lucide-react"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/routes/platform.tsx": {
-  "lines": 997,
+  "lines": 968,
   "deps": [
    "src/lib/platform.functions.ts",
    "src/hooks/usePlatform.ts",
@@ -7966,11 +8453,15 @@
   "nodeImports": false
  },
  "src/routes/requisitions.$id.tsx": {
-  "lines": 2029,
+  "lines": 2068,
   "deps": [
+   "src/lib/year-band.ts",
+   "src/lib/job-channels.ts",
    "src/lib/jd-quality.ts",
    "src/lib/route-guard.ts",
    "src/lib/work-mode.ts",
+   "src/lib/errors.ts",
+   "src/lib/pay-visibility.ts",
    "src/lib/data.ts",
    "src/lib/requisitions.functions.ts",
    "src/lib/matching.functions.ts",
@@ -7979,8 +8470,10 @@
    "src/lib/cv-extract.ts",
    "src/components/InterviewPlanCard.tsx",
    "src/components/HiringManagerPicker.tsx",
+   "src/components/HandToAgentsButton.tsx",
    "src/components/RequisitionPayTermsCard.tsx",
    "src/components/HiringCost.tsx",
+   "src/components/RequisitionCorrectCard.tsx",
    "src/components/CvUpload.tsx",
    "src/lib/shortlist.ts",
    "src/lib/linkedin.functions.ts",
@@ -7999,7 +8492,8 @@
    "src/components/ui/textarea.tsx",
    "src/components/ui/label.tsx",
    "src/components/ui/input.tsx",
-   "src/components/ui/switch.tsx"
+   "src/components/ui/switch.tsx",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -8013,8 +8507,9 @@
   "nodeImports": false
  },
  "src/routes/requisitions.index.tsx": {
-  "lines": 967,
+  "lines": 1148,
   "deps": [
+   "src/lib/year-band.ts",
    "src/lib/requisitions.functions.ts",
    "src/lib/route-guard.ts",
    "src/hooks/useRoles.ts",
@@ -8031,7 +8526,11 @@
    "src/components/ui/input.tsx",
    "src/components/ui/label.tsx",
    "src/components/ui/textarea.tsx",
-   "src/components/ui/dialog.tsx"
+   "src/components/ui/dialog.tsx",
+   "src/components/ui/select.tsx",
+   "src/lib/meta-line.ts",
+   "src/lib/pay-visibility.ts",
+   "src/lib/requisition-list.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -8133,17 +8632,23 @@
   "nodeImports": false
  },
  "src/routes/shortlists.$requisitionId.tsx": {
-  "lines": 426,
+  "lines": 639,
   "deps": [
    "src/components/ats.tsx",
    "src/components/CvPreview.tsx",
    "src/components/ui/badge.tsx",
    "src/components/ui/button.tsx",
+   "src/components/ui/input.tsx",
    "src/components/ui/textarea.tsx",
    "src/lib/shortlist.functions.ts",
    "src/lib/route-guard.ts",
    "src/components/ShortlistCvExport.tsx",
-   "src/components/MatchFunnel.tsx"
+   "src/lib/shortlist.ts",
+   "src/components/MatchFunnel.tsx",
+   "src/components/match-review/MatchReview.tsx",
+   "src/components/match-review/use-match-review.ts",
+   "src/lib/match-confidence.ts",
+   "src/lib/match-review.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -8157,10 +8662,12 @@
   "nodeImports": false
  },
  "src/routes/shortlists.index.tsx": {
-  "lines": 62,
+  "lines": 78,
   "deps": [
    "src/components/ats.tsx",
    "src/components/MatchFunnel.tsx",
+   "src/components/ui/badge.tsx",
+   "src/lib/shortlist.ts",
    "src/lib/shortlist.functions.ts",
    "src/lib/route-guard.ts"
   ],
@@ -8182,7 +8689,7 @@
   "nodeImports": false
  },
  "src/routes/team.tsx": {
-  "lines": 817,
+  "lines": 838,
   "deps": [
    "src/components/InterviewerProfileCell.tsx",
    "src/components/PanelDirectory.tsx",
@@ -8198,7 +8705,8 @@
    "src/components/ui/alert-dialog.tsx",
    "src/components/ui/popover.tsx",
    "src/components/ui/dialog.tsx",
-   "src/components/ui/label.tsx"
+   "src/components/ui/label.tsx",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -8271,7 +8779,7 @@
   "nodeImports": true
  },
  "src/server/agents/activity-report.server.ts": {
-  "lines": 230,
+  "lines": 235,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -8346,7 +8854,7 @@
   "nodeImports": true
  },
  "src/server/agents/definitions.ts": {
-  "lines": 2052,
+  "lines": 2063,
   "deps": [
    "src/server/voice/call-prompt.ts",
    "src/server/voice/negotiation-call-tools.ts",
@@ -8454,7 +8962,7 @@
   "nodeImports": false
  },
  "src/server/agents/health.server.ts": {
-  "lines": 2661,
+  "lines": 2684,
   "deps": [
    "src/server/voice/guard/checks.ts",
    "src/lib/job-channels.ts",
@@ -8463,6 +8971,7 @@
    "src/lib/voice-quality.ts",
    "drizzle/schema.ts",
    "src/server/agents/policy.ts",
+   "src/server/agents/run-messages.ts",
    "src/server/audit.ts",
    "src/server/log.ts",
    "src/server/redteam/check.server.ts",
@@ -8549,7 +9058,7 @@
   "nodeImports": false
  },
  "src/server/agents/injection.ts": {
-  "lines": 34,
+  "lines": 46,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -8737,8 +9246,9 @@
   "nodeImports": false
  },
  "src/server/agents/rejection-view.server.ts": {
-  "lines": 144,
+  "lines": 145,
   "deps": [
+   "src/lib/meta-line.ts",
    "drizzle/schema.ts",
    "src/lib/lifecycle.ts",
    "src/server/db.ts"
@@ -8781,7 +9291,7 @@
   "nodeImports": false
  },
  "src/server/agents/run-messages.ts": {
-  "lines": 12,
+  "lines": 25,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -8800,7 +9310,7 @@
   "nodeImports": false
  },
  "src/server/agents/runtime.server.ts": {
-  "lines": 3437,
+  "lines": 3473,
   "deps": [
    "src/server/org-scope.ts",
    "src/lib/money.ts",
@@ -8969,8 +9479,9 @@
   "nodeImports": false
  },
  "src/server/agents/tools-expert.ts": {
-  "lines": 108,
+  "lines": 109,
   "deps": [
+   "src/lib/year-band.ts",
    "drizzle/schema.ts",
    "src/lib/expert-brief.ts",
    "src/server/db.ts",
@@ -9068,7 +9579,7 @@
   "nodeImports": false
  },
  "src/server/agents/tools-phase2.ts": {
-  "lines": 779,
+  "lines": 819,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -9084,7 +9595,7 @@
    "src/lib/pipeline.server.ts",
    "src/server/agents/talent-search.server.ts",
    "src/server/guards.ts",
-   "src/lib/shortlist.functions.ts",
+   "src/lib/shortlist.server.ts",
    "src/server/voice/settings.server.ts",
    "src/lib/compensation.server.ts",
    "src/lib/screening.functions.ts",
@@ -9355,7 +9866,7 @@
   "nodeImports": false
  },
  "src/server/ai-usage.ts": {
-  "lines": 210,
+  "lines": 216,
   "deps": [
    "src/server/agents/context.ts",
    "src/server/db.ts",
@@ -9416,8 +9927,9 @@
   "nodeImports": false
  },
  "src/server/boards/linkedin.ts": {
-  "lines": 244,
+  "lines": 245,
   "deps": [
+   "src/lib/year-band.ts",
    "src/server/safe-fetch.ts",
    "src/lib/linkedin.server.ts",
    "src/server/boards/types.ts"
@@ -9511,7 +10023,7 @@
   "nodeImports": false
  },
  "src/server/candidates/archive-import.server.ts": {
-  "lines": 589,
+  "lines": 669,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -9532,10 +10044,11 @@
   "nodeImports": false
  },
  "src/server/candidates/candidate-profiles.server.ts": {
-  "lines": 98,
+  "lines": 128,
   "deps": [
    "src/server/db.ts",
-   "src/server/thesaurus/thesaurus.server.ts"
+   "src/server/thesaurus/thesaurus.server.ts",
+   "src/lib/search-text.ts"
   ],
   "ext": [
    "drizzle-orm"
@@ -9580,7 +10093,7 @@
   "nodeImports": false
  },
  "src/server/candidates/cv-facts.server.ts": {
-  "lines": 427,
+  "lines": 429,
   "deps": [
    "src/server/db.ts",
    "src/server/thesaurus/thesaurus.server.ts",
@@ -9593,7 +10106,7 @@
   "nodeImports": false
  },
  "src/server/candidates/cv-language.server.ts": {
-  "lines": 130,
+  "lines": 134,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -9631,7 +10144,7 @@
   "nodeImports": false
  },
  "src/server/candidates/language-levels.server.ts": {
-  "lines": 255,
+  "lines": 272,
   "deps": [
    "src/lib/jd-requirements.ts",
    "src/server/db.ts",
@@ -9647,14 +10160,33 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/server/candidates/place-country.server.ts": {
+  "lines": 113,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/term-norm.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/lib/ai-gateway.server.ts"
+  ],
+  "ext": [
+   "node:crypto",
+   "drizzle-orm",
+   "zod"
+  ],
+  "serverFn": false,
+  "nodeImports": true
+ },
  "src/server/candidates/pool-skill-search.server.ts": {
-  "lines": 190,
+  "lines": 212,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/server/candidates/cv-language.ts",
    "src/server/thesaurus/thesaurus.server.ts",
-   "src/server/agents/talent-search.server.ts"
+   "src/server/agents/talent-search.server.ts",
+   "src/server/candidates/spoken-language.server.ts",
+   "src/server/candidates/cv-language.server.ts"
   ],
   "ext": [
    "drizzle-orm"
@@ -9663,14 +10195,17 @@
   "nodeImports": false
  },
  "src/server/candidates/profile-match.server.ts": {
-  "lines": 1575,
+  "lines": 1711,
   "deps": [
+   "src/lib/year-band.ts",
+   "src/lib/match-review.ts",
    "src/server/candidates/cv-facts.server.ts",
    "drizzle/schema.ts",
    "src/lib/jd-requirements.ts",
    "src/lib/term-norm.ts",
    "src/server/db.ts",
    "src/server/log.ts",
+   "src/lib/matching.server.ts",
    "src/lib/ai-gateway.server.ts",
    "src/server/agents/context.ts",
    "src/server/thesaurus/thesaurus.server.ts",
@@ -9689,14 +10224,51 @@
   "serverFn": false,
   "nodeImports": true
  },
+ "src/server/candidates/quick-fit.server.ts": {
+  "lines": 304,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/year-band.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/lib/ai-gateway.server.ts",
+   "src/server/thesaurus/thesaurus.server.ts",
+   "src/server/agents/talent-search.server.ts",
+   "src/server/candidates/spoken-language.server.ts",
+   "src/server/candidates/cv-language.server.ts",
+   "src/server/candidates/place-country.server.ts"
+  ],
+  "ext": [
+   "node:crypto",
+   "drizzle-orm",
+   "zod"
+  ],
+  "serverFn": false,
+  "nodeImports": true
+ },
+ "src/server/candidates/spoken-language.server.ts": {
+  "lines": 54,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/server/thesaurus/thesaurus.server.ts",
+   "src/server/candidates/cv-language.ts",
+   "src/server/candidates/language-levels.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/server/candidates/versions.server.ts": {
-  "lines": 712,
+  "lines": 715,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
    "src/server/log.ts",
    "src/lib/ai-gateway.server.ts",
    "src/server/agents/context.ts",
+   "src/server/match-eval/confidence.server.ts",
    "src/server/ai-spend-cap.ts",
    "src/server/candidates/profile-match.server.ts"
   ],
@@ -9729,7 +10301,7 @@
   "nodeImports": false
  },
  "src/server/copilot/copilot.server.ts": {
-  "lines": 422,
+  "lines": 559,
   "deps": [
    "src/lib/copilot-scope.ts",
    "src/lib/ai-gateway.server.ts",
@@ -9738,6 +10310,10 @@
    "src/server/agents/tools-ontology.ts",
    "src/server/candidates/cv-language.server.ts",
    "src/server/candidates/candidate-profiles.server.ts",
+   "src/server/thesaurus/pool-search.server.ts",
+   "src/lib/match-review.ts",
+   "src/server/copilot/match-review-tools.ts",
+   "src/server/copilot/follow-up.ts",
    "src/server/copilot/data.server.ts"
   ],
   "ext": [
@@ -9747,7 +10323,7 @@
   "nodeImports": false
  },
  "src/server/copilot/data.server.ts": {
-  "lines": 811,
+  "lines": 825,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -9756,9 +10332,38 @@
    "src/lib/pool-coverage.ts",
    "src/lib/demand-outlook.ts",
    "src/server/org-ontology.server.ts",
+   "src/lib/search-text.ts",
    "src/lib/ai-gateway.server.ts",
    "src/server/ai-usage.ts",
-   "src/lib/shortlist.functions.ts"
+   "src/lib/shortlist.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm",
+   "zod"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/copilot/follow-up.ts": {
+  "lines": 83,
+  "deps": [],
+  "ext": [
+   "zod"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/copilot/match-review-tools.ts": {
+  "lines": 220,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/copilot-scope.ts",
+   "src/lib/match-review.ts",
+   "src/server/db.ts",
+   "src/server/copilot/data.server.ts",
+   "src/lib/capabilities.server.ts",
+   "src/server/match-eval/quality.server.ts",
+   "src/server/match-eval/reviews.server.ts"
   ],
   "ext": [
    "drizzle-orm",
@@ -9800,7 +10405,7 @@
   "nodeImports": false
  },
  "src/server/desk/desk.server.ts": {
-  "lines": 7447,
+  "lines": 7449,
   "deps": [
    "src/server/agents/run-messages.ts",
    "src/lib/local-time.ts",
@@ -9818,6 +10423,7 @@
    "drizzle/schema.ts",
    "src/lib/money.ts",
    "src/server/agents/task-liveness.ts",
+   "src/lib/search-text.ts",
    "src/lib/org-context.server.ts",
    "src/server/agents/policy.ts",
    "src/server/agents/runtime.server.ts",
@@ -9887,8 +10493,10 @@
   "nodeImports": false
  },
  "src/server/distribution/content.ts": {
-  "lines": 388,
-  "deps": [],
+  "lines": 389,
+  "deps": [
+   "src/lib/year-band.ts"
+  ],
   "ext": [],
   "serverFn": false,
   "nodeImports": false
@@ -9927,6 +10535,18 @@
   ],
   "serverFn": false,
   "nodeImports": true
+ },
+ "src/server/effective-score.server.ts": {
+  "lines": 67,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/server/db.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
  },
  "src/server/email-brand.server.ts": {
   "lines": 67,
@@ -10090,6 +10710,143 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/server/match-eval/calibration.server.ts": {
+  "lines": 219,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/match-confidence.ts",
+   "src/lib/match-review.ts",
+   "src/server/db.ts",
+   "src/server/match-eval/reviewers.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/match-eval/confidence.server.ts": {
+  "lines": 341,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/match-confidence.ts",
+   "src/lib/match-review.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/server/match-eval/fixes.server.ts",
+   "src/server/match-eval/calibration.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/match-eval/fairness.server.ts": {
+  "lines": 107,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/match-fairness.ts",
+   "src/server/db.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/match-eval/fixes.server.ts": {
+  "lines": 957,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/match-fixes.ts",
+   "src/lib/match-review.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/server/training/capture.server.ts",
+   "src/server/match-eval/reviewers.server.ts",
+   "src/server/audit.ts",
+   "src/server/match-eval/fairness.server.ts",
+   "src/server/thesaurus/thesaurus.server.ts",
+   "src/lib/term-norm.ts",
+   "src/server/match-eval/calibration.server.ts",
+   "src/lib/requisitions.server.ts",
+   "src/server/candidates/profile-match.server.ts",
+   "src/lib/match-confidence.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/match-eval/quality.server.ts": {
+  "lines": 229,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/match-review.ts",
+   "src/server/db.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/match-eval/reviewers.server.ts": {
+  "lines": 342,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/match-confidence.ts",
+   "src/lib/match-fixes.ts",
+   "src/lib/match-review.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/server/match-eval/reviews.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/match-eval/reviews.server.ts": {
+  "lines": 740,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/match-review.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/server/match-eval/confidence.server.ts",
+   "src/lib/match-confidence.ts",
+   "src/server/match-eval/workbench.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/match-eval/workbench.server.ts": {
+  "lines": 690,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/match-confidence.ts",
+   "src/lib/match-review.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/server/match-eval/confidence.server.ts",
+   "src/server/ai-spend-cap.ts",
+   "src/server/candidates/profile-match.server.ts",
+   "src/server/match-eval/reviewers.server.ts",
+   "src/server/match-eval/quality.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/server/ontology/concept-ontology.server.ts": {
   "lines": 415,
   "deps": [
@@ -10186,11 +10943,10 @@
   "lines": 34,
   "deps": [
    "src/server/db.ts",
-   "drizzle/schema.ts"
+   "drizzle/schema.ts",
+   "src/server/same-email.ts"
   ],
-  "ext": [
-   "drizzle-orm"
-  ],
+  "ext": [],
   "serverFn": false,
   "nodeImports": false
  },
@@ -10310,6 +11066,18 @@
   "serverFn": false,
   "nodeImports": true
  },
+ "src/server/pay-visibility.server.ts": {
+  "lines": 102,
+  "deps": [
+   "src/server/db.ts",
+   "drizzle/schema.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/server/rate-limit.ts": {
   "lines": 106,
   "deps": [
@@ -10366,7 +11134,7 @@
   "nodeImports": true
  },
  "src/server/rls-tables.ts": {
-  "lines": 148,
+  "lines": 160,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -10382,6 +11150,15 @@
   ],
   "serverFn": false,
   "nodeImports": true
+ },
+ "src/server/same-email.ts": {
+  "lines": 13,
+  "deps": [],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
  },
  "src/server/slo.server.ts": {
   "lines": 502,
@@ -10407,6 +11184,16 @@
  "src/server/slo.ts": {
   "lines": 109,
   "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/soc2-status.server.ts": {
+  "lines": 14,
+  "deps": [
+   "UNRESOLVED:../../docs/security/soc2-status.md?raw",
+   "src/lib/soc2-status.ts"
+  ],
   "ext": [],
   "serverFn": false,
   "nodeImports": false
@@ -10471,6 +11258,46 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/server/thesaurus/pool-search.server.ts": {
+  "lines": 357,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/search-query.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/server/thesaurus/query-understanding.server.ts",
+   "src/server/thesaurus/semantic-search.server.ts",
+   "src/server/thesaurus/thesaurus.server.ts",
+   "src/server/candidates/spoken-language.server.ts",
+   "src/server/candidates/cv-language.server.ts",
+   "src/lib/term-norm.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/thesaurus/query-understanding.server.ts": {
+  "lines": 208,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/term-norm.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/lib/ai-gateway.server.ts",
+   "src/server/thesaurus/thesaurus.server.ts",
+   "src/server/candidates/spoken-language.server.ts",
+   "src/server/candidates/cv-language.server.ts"
+  ],
+  "ext": [
+   "node:crypto",
+   "drizzle-orm",
+   "zod"
+  ],
+  "serverFn": false,
+  "nodeImports": true
+ },
  "src/server/thesaurus/recall.server.ts": {
   "lines": 231,
   "deps": [
@@ -10486,7 +11313,7 @@
   "nodeImports": false
  },
  "src/server/thesaurus/semantic-search.server.ts": {
-  "lines": 152,
+  "lines": 203,
   "deps": [
    "src/lib/term-norm.ts",
    "src/server/db.ts",
@@ -10502,13 +11329,14 @@
   "nodeImports": false
  },
  "src/server/thesaurus/thesaurus.server.ts": {
-  "lines": 1792,
+  "lines": 1850,
   "deps": [
    "drizzle/schema.ts",
    "src/lib/term-norm.ts",
    "src/lib/thesaurus-pairs.ts",
    "src/server/db.ts",
    "src/server/log.ts",
+   "src/lib/search-text.ts",
    "src/lib/ai-gateway.server.ts",
    "src/server/thesaurus/verify.server.ts",
    "src/server/thesaurus/packs.server.ts"
@@ -11251,7 +12079,7 @@
   "nodeImports": false
  },
  "drizzle/schema.ts": {
-  "lines": 6223,
+  "lines": 6727,
   "deps": [
    "src/server/crypto.ts",
    "src/lib/interview-plan.ts",

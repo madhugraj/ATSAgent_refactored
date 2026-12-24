@@ -100,7 +100,7 @@ export type AiProvider = "openai" | "anthropic" | "google";
 export const DEFAULT_MODEL: Record<AiProvider, string> = {
   openai: "gpt-5.5",
   anthropic: "claude-sonnet-4-5",
-  google: "gemini-2.5-flash",
+  google: "gemini-3.8-flash",
 };
 
 export type AiConfig = {
@@ -414,9 +414,32 @@ const BREAKER_FAILURES = 3;
 const BREAKER_OPEN_MS = 5 * 60_000;
 const breaker = new Map<string, { failures: number; openUntil: number }>();
 
-/** Tests only: forget every breaker. */
+/**
+ * Provider spending-cap pause (2026-12-16 RCA): when the primary provider says
+ * its billing cap or quota is used up, every further call is refused the same
+ * way until someone raises it — Yavar made about 5,000 doomed calls a day. For
+ * PROVIDER_PAUSE_MS the primary is not called for that organisation at all
+ * (its secondary and third providers still are), then it is tried again.
+ */
+const PROVIDER_PAUSE_MS = 30 * 60_000;
+const providerPause = new Map<string, number>();
+
+/** The refusal while the primary provider is paused (no request is sent). */
+export const PROVIDER_PAUSED_MESSAGE =
+  "The AI provider reported that this organisation's spending cap or quota is used up, so AI requests are paused for up to 30 minutes — raise the cap with the provider, or switch the key under Integrations → AI model.";
+
+/** A provider refusal that will not clear by retrying: spending cap, billing, quota used up (pure). */
+export function isProviderSpendCap(r: { ok: boolean; status?: number; message?: string }): boolean {
+  if (r.ok) return false;
+  return /spending cap|spend cap|exceeded your current quota|insufficient_quota|billing (hard )?limit|credit balance is too low|quota.{0,40}exhausted/i.test(
+    r.message ?? "",
+  );
+}
+
+/** Tests only: forget every breaker and pause. */
 export function resetFailoverBreaker() {
   breaker.clear();
+  providerPause.clear();
 }
 
 /**
@@ -446,6 +469,17 @@ async function withFallback<R extends { ok: boolean; status?: number; message?: 
     });
     return run(third);
   };
+  const paused = !opts.config && opts.orgId ? (providerPause.get(opts.orgId) ?? 0) : 0;
+  if (paused > Date.now()) {
+    const primary = await resolveAiConfig(opts.orgId!);
+    const fb = await resolveFallbackConfig(opts.orgId!, primary);
+    const refused = { ok: false, status: 429, message: PROVIDER_PAUSED_MESSAGE } as R;
+    if (fb) {
+      const second = await run(fb);
+      return second.ok ? second : thenThird(fb, second);
+    }
+    return thenThird(null, refused);
+  }
   if (!opts.config && opts.orgId && state && state.openUntil > Date.now()) {
     const primary = await resolveAiConfig(opts.orgId);
     const fb = await resolveFallbackConfig(opts.orgId, primary);
@@ -455,6 +489,18 @@ async function withFallback<R extends { ok: boolean; status?: number; message?: 
     }
   }
   const first = await run(opts.config);
+  if (!opts.config && opts.orgId && isProviderSpendCap(first)) {
+    if (!(providerPause.get(opts.orgId)! > Date.now())) {
+      const { log } = await import("@ats/observability/server");
+      log.warn("ai.provider_paused", {
+        org_id: opts.orgId,
+        feature: opts.feature,
+        minutes: PROVIDER_PAUSE_MS / 60_000,
+        reason: (first.message ?? "").slice(0, 200),
+      });
+    }
+    providerPause.set(opts.orgId, Date.now() + PROVIDER_PAUSE_MS);
+  }
   if (first.ok || opts.config || !opts.orgId) {
     if (first.ok && key) breaker.delete(key);
     return first;

@@ -8,3 +8,4 @@ export * from "./jd-quality";
 export * from "./pay-terms";
 export * from "./pay-convert";
 export * from "./logistics-types";
+export * from "./requisition-correction";

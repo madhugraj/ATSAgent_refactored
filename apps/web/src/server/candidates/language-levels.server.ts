@@ -25,7 +25,17 @@ import { labelMatcher } from "./concept-index.server";
 
 const CVS_PER_CALL = 10;
 const EXCERPT_CHARS = 900;
-const READ_KEY = "_read";
+/**
+ * Marks a CV version as read. "_read2" (2026-12-21): CVs read before languages
+ * without a stated level were kept are read once more.
+ */
+const READ_KEY = "_read2";
+/**
+ * Every spoken language a CV states, level or not, as `spoken:<concept id>`
+ * (value 1) beside its level. Search reads these ("speaks German"); matching
+ * reads only the levels, so a missing level is never read as a low one.
+ */
+export const SPOKEN_PREFIX = "spoken:";
 
 const CvLevels = z.object({
   items: z.array(
@@ -147,14 +157,21 @@ export async function readCvLanguageLevels(orgId: string, limit = 40) {
       sql`(${orgId}::uuid, ${e.id}::uuid, ${e.version_id}::uuid, 'lang_level', ${READ_KEY}, 0, null)`,
     );
     const best = new Map<string, number>();
+    const spoken = new Set<string>();
     for (const l of found.get(e.id) ?? []) {
       const id = conceptOf.get(l.language);
+      if (!id) continue;
+      spoken.add(id);
       const rank = cefrRank(l.cefr);
-      if (id && rank) best.set(id, Math.max(best.get(id) ?? 0, rank));
+      if (rank) best.set(id, Math.max(best.get(id) ?? 0, rank));
     }
     for (const [id, rank] of best)
       rows.push(
         sql`(${orgId}::uuid, ${e.id}::uuid, ${e.version_id}::uuid, 'lang_level', ${id}, ${rank}, ${e.excerpt.slice(0, 160)})`,
+      );
+    for (const id of spoken)
+      rows.push(
+        sql`(${orgId}::uuid, ${e.id}::uuid, ${e.version_id}::uuid, 'lang_level', ${SPOKEN_PREFIX + id}, 1, ${e.excerpt.slice(0, 160)})`,
       );
   }
   if (!excerpts.length) return { read: 0, levels: 0 };

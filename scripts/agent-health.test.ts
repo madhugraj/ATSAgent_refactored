@@ -488,6 +488,19 @@ describe("rules", () => {
     expect((await rule()).find((i) => i.agentType === "jd")).toMatchObject({ severity: "serious" });
   });
 
+  test("a run stopped for repeating a failing step is flagged as serious (2026-12-16 spend RCA)", async () => {
+    const { LOOP_MESSAGE } = await import("@ats/kernel/server");
+    const rule = async () => (await open()).filter((i) => i.rule === "harness.looping_runs");
+    expect(await rule()).toHaveLength(0);
+    // An older loop (over a day ago) is not flagged.
+    await run("screening", { status: "failed", lastError: LOOP_MESSAGE, finishedAt: ago(60 * 26) });
+    await evaluate();
+    expect(await rule()).toHaveLength(0);
+    await run("screening", { status: "failed", lastError: LOOP_MESSAGE, finishedAt: ago(20) });
+    await evaluate();
+    expect((await rule())[0]).toMatchObject({ agentType: "screening", severity: "serious" });
+  });
+
   test("a run stopped because its agent is locked for the organisation is flagged", async () => {
     const { NOT_GRANTED_MESSAGE } = await import("../apps/web/src/server/agents/grants.server");
     const rule = async () => (await open()).filter((i) => i.rule === "harness.agent_locked");

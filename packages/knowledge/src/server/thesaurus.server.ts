@@ -29,6 +29,7 @@ import { normTerm } from "../shared/term-norm";
 import { minePairs, spellsAbbreviation } from "../shared/thesaurus-pairs";
 import { db } from "@ats/db/server";
 import { log } from "@ats/observability/server";
+import { plainSearch } from "@ats/std/shared";
 
 /** A pair seen in at least this many documents is trusted for matching. */
 export const PAIR_TRUST_DOCS = 3;
@@ -55,6 +56,24 @@ const ABBR = /^[A-Z][A-Za-z0-9&/-]{1,7}$/;
  */
 export function isAbbreviation(s: string): boolean {
   return ABBR.test(s) && s.replace(/[^A-Z]/g, "").length >= 2 && !/[a-z]/.test(s.replace(/s$/, ""));
+}
+
+/**
+ * Short words that are also initialisms, matched as written when typed in
+ * capitals (REST is not "the rest", LEAN not "lean").
+ */
+const CAPS_WORDS = new Set(["REST", "LEAN", "SAFE", "SOAP", "CORE", "BASE", "SPARK"]);
+
+/**
+ * A keyword someone typed, read as an initialism (matched exactly as written)
+ * only when it is short (2–3 capitals: IT, SAP, RAN, AWS) or a known
+ * word-like initialism. A longer word typed in capitals (JAVA, KAFKA, PYTHON)
+ * is the ordinary name in loud letters and matches in any case.
+ */
+export function typedAbbreviation(s: string): boolean {
+  if (!isAbbreviation(s)) return false;
+  const letters = s.replace(/s$/, "").replace(/[^A-Za-z]/g, "");
+  return letters.length <= 3 || /[0-9&/-]/.test(s) || CAPS_WORDS.has(s.toUpperCase());
 }
 
 /* ---------------------------------------------------------------- writes */
@@ -757,20 +776,42 @@ export async function resolveRequirements(
 }
 
 /** The concept a search word or phrase names, with its search terms (for search and the copilot). */
+/**
+ * The concept a person typed: as written, else — for a short word typed
+ * without capitals ("noc", "Lte", "5g") — through its capitals, because the
+ * glossary often knows an abbreviation only as a case-sensitive label. The
+ * abbreviation still matches CVs as written, so "ran" in a sentence is never
+ * Radio Access Network; only what a person types reads past the case. Used by
+ * Aditi's counts (expandKeyword) and the talent pool box (semantic-search).
+ */
+export async function resolveTyped(
+  orgId: string,
+  text: string,
+): Promise<(Resolved & { label: string; kind: ThesaurusKind | null }) | null> {
+  const k = text.trim();
+  return (
+    (await resolveText(orgId, k)) ??
+    (/^[a-z0-9][a-z0-9&/-]{1,4}$/i.test(k) && /[a-z]/.test(k)
+      ? await resolveText(orgId, k.toUpperCase())
+      : null)
+  );
+}
+
 export async function resolveText(
   orgId: string,
   text: string,
-): Promise<(Resolved & { label: string }) | null> {
+): Promise<(Resolved & { label: string; kind: ThesaurusKind | null }) | null> {
   const conceptId = await conceptByLabel(orgId, text, { usableOnly: true });
   if (!conceptId) return null;
   const [c] = await db
-    .select({ label: thesaurusConcepts.label })
+    .select({ label: thesaurusConcepts.label, kind: thesaurusConcepts.kind })
     .from(thesaurusConcepts)
     .where(eq(thesaurusConcepts.id, conceptId));
   return {
     ...foldLabels(await labelsFor(orgId, [conceptId])),
     concepts: [conceptId],
     label: c?.label ?? text,
+    kind: c?.kind ?? null,
   };
 }
 
@@ -1730,6 +1771,8 @@ export type Keyword = {
   texts: string[];
   /** Concepts matched through the concept index (src/server/candidates/concept-index.server.ts). */
   concepts?: string[];
+  /** The concept's kind; "language" means a spoken language (see speaksSql). */
+  kind?: ThesaurusKind | null;
 };
 
 /**
@@ -1738,12 +1781,13 @@ export type Keyword = {
  * thesaurus does not know it. Abbreviations always match as written.
  */
 export async function expandKeyword(orgId: string, keyword: string): Promise<Keyword> {
-  const k = keyword.trim();
-  const own: Keyword = isAbbreviation(k)
+  // `"java"`, “java” and `java ` are the keyword java (src/lib/search-text.ts).
+  const k = plainSearch(keyword);
+  const own: Keyword = typedAbbreviation(k)
     ? { asked: k, concept: null, exact: [k], texts: [] }
     : { asked: k, concept: null, exact: [], texts: [k] };
   try {
-    const r = await resolveText(orgId, k);
+    const r = await resolveTyped(orgId, k);
     if (!r) return own;
     return {
       asked: k,
@@ -1751,6 +1795,7 @@ export async function expandKeyword(orgId: string, keyword: string): Promise<Key
       exact: [...new Set([...own.exact, ...r.exact])],
       texts: [...new Set([...own.texts, ...r.texts])].slice(0, 30),
       concepts: r.concepts,
+      kind: r.kind,
     };
   } catch (e) {
     log.warn("thesaurus.expand_failed", { org_id: orgId, error: e as Error });
@@ -1759,6 +1804,14 @@ export async function expandKeyword(orgId: string, keyword: string): Promise<Key
 }
 
 const reEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The keyword as a whole word. \m and \M only stand next to a letter or
+ * digit, so a keyword that starts or ends with another character (c++, c#,
+ * .net) is bounded by "not a letter or digit" instead.
+ */
+const wholeWord = (s: string) =>
+  `${/^\w/.test(s) ? "\\m" : "(^|[^[:alnum:]_])"}${reEscape(s).replace(/'/g, "['‘’]")}${/\w$/.test(s) ? "\\M" : "($|[^[:alnum:]_])"}`;
 
 /**
  * Search reads the concept index alongside words (a hit either way). On by
@@ -1778,14 +1831,19 @@ export function keywordSql(k: Keyword) {
           sql`exists (select 1 from candidate_concepts cc where cc.candidate_id = ${candidates.id} and cc.org_id = ${candidates.orgId} and cc.source <> 'competency' and cc.concept_id = any(${`{${k.concepts.join(",")}}`}::uuid[]))`,
         ]
       : []),
-    ...k.exact.map(
-      (a) =>
-        sql`(${candidates.resumeText} ~ ${`\\m${reEscape(a)}\\M`} or exists (select 1 from unnest(${candidates.skills}) s where s ~ ${`\\m${reEscape(a)}\\M`}))`,
-    ),
-    ...k.texts.map(
-      (t) =>
-        sql`(${candidates.resumeText} ~* ${`\\m${reEscape(t)}\\M`} or exists (select 1 from unnest(${candidates.skills}) s where s ~* ${`\\m${reEscape(t)}\\M`}))`,
-    ),
+    ...k.exact
+      .filter(Boolean)
+      .map(
+        (a) =>
+          sql`(${candidates.resumeText} ~ ${wholeWord(a)} or exists (select 1 from unnest(${candidates.skills}) s where s ~ ${wholeWord(a)}))`,
+      ),
+    // A keyword of quote marks only reads as nothing, and nothing matches no CV.
+    ...k.texts
+      .filter(Boolean)
+      .map(
+        (t) =>
+          sql`(${candidates.resumeText} ~* ${wholeWord(t)} or exists (select 1 from unnest(${candidates.skills}) s where s ~* ${wholeWord(t)}))`,
+      ),
   ];
   return parts.length ? sql`(${sql.join(parts, sql` or `)})` : sql`false`;
 }

@@ -18,7 +18,7 @@ import {
   laterStepStates,
   type CandidateStep,
 } from "./journey-steps";
-import { CEILING_MESSAGE, LEG_LIMIT_MESSAGE } from "../agents/run-messages";
+import { CEILING_MESSAGE, LEG_LIMIT_MESSAGE, LOOP_MESSAGE } from "../agents/run-messages";
 import { localWhen } from "@/lib/local-time";
 import { placeLabel } from "@/lib/work-mode";
 import { AGENT_LABEL, agentDisplayName } from "@/lib/agents.catalog";
@@ -84,6 +84,7 @@ async function actionCurrency(orgId: string, args: unknown): Promise<string> {
 }
 import { money as formatMoney } from "@/lib/money";
 import { taskIsLive } from "../agents/task-liveness";
+import { escapeLike } from "../../lib/search-text";
 import {
   agentPolicies,
   agentRuns,
@@ -2177,6 +2178,7 @@ async function handleUserMessageInner(
 const SAFE_ERRORS = new Set([
   LEG_LIMIT_MESSAGE,
   CEILING_MESSAGE,
+  LOOP_MESSAGE,
   "The run reached its step or token budget.",
   "The worker stopped before finishing this step.",
   "No AI model key saved. Add one on the Integrations page.",
@@ -6396,7 +6398,7 @@ async function pickCandidate(
       .select({ id: applications.id, name: candidates.fullName })
       .from(applications)
       .innerJoin(candidates, eq(candidates.id, applications.candidateId))
-      .where(and(inRole, ...words.map((w) => ilike(candidates.fullName, `%${w}%`))))
+      .where(and(inRole, ...words.map((w) => ilike(candidates.fullName, `%${escapeLike(w)}%`))))
       .limit(5);
   } else if (opts.lastCalled) {
     const { screeningCalls } = await import("@db/schema");

@@ -1,6 +1,7 @@
 import { wireCandidateIdentityEffects } from "../server/candidates/identity-effects.server"; // registers the intake identity port (called below: a bare import is tree-shaken)
 import { poolUseFor } from "./job-channels";
 import { computeIdentityKeys } from "./candidates/identity-normalise";
+import { CANDIDATE_EMAIL_MESSAGE, CANDIDATE_EMAIL_RE } from "./candidates/email";
 import { and, eq, isNull } from "drizzle-orm";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -36,6 +37,19 @@ export const deleteCandidates = createServerFn({ method: "POST" })
     const found = await eraseCandidatesCore(context.orgId, data.candidateIds);
     if (found.length === 0)
       throw new Error("No matching candidates found — they may already be deleted.");
+
+    // A permanent, HR-head-only erasure is on the audit trail like a requisition
+    // delete — record ids and a count only: the person's data is gone by design.
+    const { writeAudit } = await import("../server/audit");
+    await writeAudit({
+      actor: context.memberEmail,
+      orgId: context.orgId,
+      actorUserId: context.userId,
+      action: "candidate.delete",
+      entityType: "candidate",
+      entityId: found.length === 1 ? (found[0]!.id ?? null) : null,
+      detail: { count: found.length, candidateIds: found.map((r) => r.id) },
+    });
 
     return { deleted: found.length, names: found.map((r) => r.fullName).slice(0, 5) };
   });
@@ -102,7 +116,7 @@ export const attachApplication = createServerFn({ method: "POST" })
 // AI prompt that loads the candidate (2026-11 audit N-6).
 const CreateCandidateInput = z.object({
   fullName: z.string().min(1).max(200),
-  email: z.string().min(1).max(320),
+  email: z.string().trim().max(320).regex(CANDIDATE_EMAIL_RE, CANDIDATE_EMAIL_MESSAGE),
   location: z.string().max(200),
   experienceYears: z.string().max(20),
   education: z.string().max(2000),

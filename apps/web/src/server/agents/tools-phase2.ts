@@ -11,6 +11,7 @@ import { db } from "../db";
 import {
   agentRuns,
   agentTasks,
+  appStageEnum,
   applications,
   candidateAssessments,
   candidates,
@@ -68,6 +69,27 @@ async function orgName(orgId: string) {
 }
 
 const AppId = z.object({ applicationId: z.string().uuid() });
+
+/**
+ * The candidate a note is for: the application's candidate when an
+ * applicationId is given, else the candidateId — and when that "candidateId"
+ * is really one of this organisation's application ids, that application's
+ * candidate. Exported for tests.
+ */
+export async function noteCandidateId(
+  orgId: string,
+  i: { applicationId?: string | undefined; candidateId?: string | undefined },
+): Promise<string> {
+  const id = i.applicationId ?? i.candidateId!;
+  const [app] = await db
+    .select({ candidateId: applications.candidateId })
+    .from(applications)
+    .where(and(eq(applications.orgId, orgId), eq(applications.id, id)))
+    .limit(1);
+  if (app) return app.candidateId;
+  if (i.applicationId) throw new Error("Application not found.");
+  return i.candidateId!;
+}
 const ReqId = z.object({ requisitionId: z.string().uuid() });
 
 /** Stages an agent may move a candidate to on its own (never reject, never offer). */
@@ -126,9 +148,12 @@ export function registerPhase2Tools(): void {
   registerTool({
     name: "list_applications",
     description:
-      "List applications for a requisition (optionally one stage) with match score, recommendation, missing skills and risk flags. Highest score first.",
+      "List applications for a requisition (optionally one stage) with each one's applicationId and candidateId, match score, recommendation, missing skills and risk flags. Highest score first. stage is one of the pipeline stages exactly as listed (e.g. shortlisted, l1, offer); there is no 'screening' or 'interview' stage. To act on one application you already know, use get_screening_status — do not list stage after stage to find it.",
     input: ReqId.extend({
-      stage: z.string().max(40).optional(),
+      // A fixed list: a guessed stage ("screening", "interview") used to reach the
+      // database and come back as a raw query error the model retried for 50 steps
+      // (2026-12-16 RCA). Now the tool contract itself says what is allowed.
+      stage: z.enum(appStageEnum.enumValues).optional(),
       limit: z.number().int().min(1).max(50).default(25),
     }),
     risk: "read",
@@ -155,7 +180,7 @@ export function registerPhase2Tools(): void {
           and(
             eq(applications.orgId, ctx.orgId),
             eq(applications.requisitionId, i.requisitionId),
-            i.stage ? eq(applications.stage, i.stage as never) : undefined,
+            i.stage ? eq(applications.stage, i.stage) : undefined,
           ),
         )
         .orderBy(desc(sql`coalesce(${matchScores.overallScore}, -1)`))
@@ -250,7 +275,7 @@ export function registerPhase2Tools(): void {
   registerTool({
     name: "get_ranked_shortlist",
     description:
-      "Read a requisition's ranking against the whole talent pool (profile matching): candidates in score order with each requirement's verdict (met / partial / missing), the CV passage behind it, knock-outs, the rationale and any decision a recruiter already recorded. Read-only — it changes nothing and contacts nobody. ranked=false means the role has not been ranked yet.",
+      "Read a requisition's ranking against the whole talent pool (profile matching): candidates in score order with each requirement's verdict (met / partial / missing), the CV passage behind it, knock-outs, the rationale and any decision a recruiter already recorded (shortlisted, rejected, or held — on hold with a reason). score is the one every page shows: the pipeline score once the person is in the pipeline and scored, otherwise the pool ranking (scoreSource says which). Read-only — it changes nothing and contacts nobody. ranked=false means the role has not been ranked yet.",
     input: ReqId.extend({ limit: z.number().int().min(1).max(25).default(10) }),
     risk: "read",
     untrustedOutput: true,
@@ -258,7 +283,7 @@ export function registerPhase2Tools(): void {
     run: async (ctx, i) => {
       const { assertRequisitionInOrg } = await import("../guards");
       await assertRequisitionInOrg(i.requisitionId, ctx.orgId);
-      const { loadShortlist } = await import("@/lib/shortlist.functions");
+      const { loadShortlist } = await import("@/lib/shortlist.server");
       const r = await loadShortlist(ctx.orgId, i.requisitionId, "all", i.limit);
       return {
         ranked: Boolean(r.run && r.rows.length),
@@ -269,6 +294,7 @@ export function registerPhase2Tools(): void {
           candidateId: c.candidateId,
           name: c.name,
           score: c.score,
+          scoreSource: c.scoreSource,
           reviewed: c.reviewed,
           currentRole: c.currentRole,
           location: c.location,
@@ -307,14 +333,26 @@ export function registerPhase2Tools(): void {
 
   registerTool({
     name: "add_candidate_note",
-    description: "Add a note to a candidate's record that the hiring team will see.",
-    input: z.object({ candidateId: z.string().uuid(), note: z.string().min(3).max(4000) }),
+    description:
+      "Add a note to a candidate's record that the hiring team will see. Give the applicationId you are working on (preferred), or the candidateId.",
+    // An application id used to be passed as candidateId — "Candidate not found",
+    // then a hunt through list_applications (2026-12-16 RCA). Either id works now.
+    input: z
+      .object({
+        applicationId: z.string().uuid().optional(),
+        candidateId: z.string().uuid().optional(),
+        note: z.string().min(3).max(4000),
+      })
+      .refine((v) => Boolean(v.applicationId || v.candidateId), {
+        message: "Give the applicationId (or the candidateId).",
+      }),
     risk: "write",
     capability: "recruiting.screening",
     describe: () => "Add a note to the candidate's record",
     run: async (ctx, i) => {
       const { addCandidateNoteCore } = await import("@/lib/pipeline.server");
-      return addCandidateNoteCore(await actor(ctx), { candidateId: i.candidateId, body: i.note });
+      const candidateId = await noteCandidateId(ctx.orgId, i);
+      return addCandidateNoteCore(await actor(ctx), { candidateId, body: i.note });
     },
   });
 
@@ -395,6 +433,8 @@ export function registerPhase2Tools(): void {
         .limit(1);
       const clip = (t: unknown, n: number) => String(t ?? "").slice(0, n);
       return {
+        applicationId: app.id,
+        candidateId: app.candidateId,
         candidate: app.candidateName,
         stage: app.stage,
         assessment: assessment

@@ -115,12 +115,16 @@ export async function cvKeywordSearch(
     match: res.match,
     filters: res.filters,
     cvs: res.total,
+    // Also mention the keywords, but a job portal's terms limit them to the role
+    // they came for: on the Talent pool page (badged "Role only"), not reusable.
+    roleOnlyCvs: res.roleOnly,
     byCvLanguage: res.byCvLanguage,
     offset: res.offset,
     nextOffset: res.nextOffset,
     candidates: res.rows.map((r) => ({
       candidateId: r.candidateId,
       name: r.name,
+      page: `/candidates/${r.candidateId}`,
       experienceYears: r.experienceYears,
       location: r.location,
       shows: r.matched,

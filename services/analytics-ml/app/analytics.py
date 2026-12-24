@@ -21,10 +21,44 @@ from __future__ import annotations
 
 import math
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 YEAR_MS = 365.25 * 86_400_000
+
+
+def js_round(x: float) -> float:
+    """JavaScript ``Math.round``: nearest integer, halves toward +infinity.
+
+    ``math.floor(x + 0.5)`` is wrong at the edges (0.49999999999999994 + 0.5
+    rounds up to 1.0 in floating point); ``x - floor(x)`` is exact.
+    """
+    if not math.isfinite(x):
+        return x
+    r = math.floor(x)
+    return float(r + 1) if x - r >= 0.5 else float(r)
+
+
+def round_to(x: float, places: int) -> float:
+    """``Math.round(x * 10**places) / 10**places`` exactly as the TS computes it."""
+    scale = float(10**places)
+    return js_round(x * scale) / scale
+
+
+# ``String.prototype.localeCompare`` with no locale (ICU root collation, as Node
+# and Bun ship it): punctuation and spaces are not ignored and sort before
+# digits, digits before letters; letters compare without case first, then the
+# first position where case differs decides, lowercase first. Measured against
+# Node and Bun for every printable ASCII character. Non-ASCII characters fall
+# back to code-point order after ASCII (role names are ASCII in practice).
+_ICU_ASCII = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$0123456789abcdefghijklmnopqrstuvwxyz"
+_ICU_RANK = {c: i for i, c in enumerate(_ICU_ASCII)}
+
+
+def locale_key(s: str) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    primary = tuple(_ICU_RANK.get(c.lower(), len(_ICU_ASCII) + ord(c)) for c in s)
+    tertiary = tuple(1 if c.isupper() else 0 for c in s)
+    return primary, tertiary
 
 # ------------------------------------------------------------ bias (Art. 10)
 
@@ -141,7 +175,10 @@ def compute_coverage(demands: list[dict[str, Any]], pool: list[dict[str, Any]], 
                 if any(skill_matches(have, want) for have in person.get("skills", [])):
                     hits += 1
                     holders[want] = holders.get(want, 0) + 1
-            cov = hits / len(skills)
+            # A demand whose skills are all blank keeps an empty list in TS, so
+            # hits / 0 is NaN there: never "< partial", never ">= strong", so
+            # every person counts as a partial fit. Mirror it, don't divide by 0.
+            cov = hits / len(skills) if skills else math.nan
             if cov < COVERAGE["partial"]:
                 continue
             if cov >= COVERAGE["strong"]:
@@ -154,7 +191,7 @@ def compute_coverage(demands: list[dict[str, Any]], pool: list[dict[str, Any]], 
             if isinstance(seen_at, datetime) and seen_at.timestamp() * 1000 >= fresh_since:
                 fresh += 1
         guarded_demand = max(int(demand.get("demand", 0)), 1)
-        ratio = math.floor((strong / guarded_demand) * 10 + 0.5) / 10  # JS Math.round
+        ratio = round_to(strong / guarded_demand, 1)
         fits = strong + partial
         rows.append(
             {
@@ -165,7 +202,7 @@ def compute_coverage(demands: list[dict[str, Any]], pool: list[dict[str, Any]], 
                 "strong": strong,
                 "partial": partial,
                 "internal": internal,
-                "freshShare": math.floor((fresh / fits) * 100 + 0.5) / 100 if fits else 0,
+                "freshShare": round_to(fresh / fits, 2) if fits else 0,
                 "ratio": ratio,
                 "status": status_of(ratio),
                 "missingSkills": [s for s in skills if holders.get(s, 0) <= 1],
@@ -205,7 +242,13 @@ def role_key(s: str) -> str:
     return _ROLE_KEY.sub(" ", s.lower()).strip()
 
 
+def _utc(d: datetime) -> datetime:
+    """The TS side reads getUTCFullYear/getUTCMonth: compare months in UTC."""
+    return d.astimezone(UTC) if d.tzinfo else d.replace(tzinfo=UTC)
+
+
 def quarters_ago(created: datetime, now: datetime) -> int:
+    created, now = _utc(created), _utc(now)
     months = (now.year - created.year) * 12 + (now.month - created.month)
     return math.floor(max(months, 0) / 3)
 
@@ -228,7 +271,7 @@ def role_trends(reqs: list[dict[str, Any]], now: datetime) -> list[dict[str, Any
 
         recent = at(n - 1) + at(n - 2)
         prior = at(n - 3) + at(n - 4)
-        growth = math.floor(((recent - prior) / max(prior, 1)) * 100 + 0.5) / 100
+        growth = round_to((recent - prior) / max(prior, 1), 2)
         trends.append({"role": role, "quarters": quarters, "recent": recent, "prior": prior, "growth": growth})
     return trends
 
@@ -253,8 +296,10 @@ def rank_outlook(
     labelled market signal + ontology emerging weight; score > 0 only."""
     thin = history_quarters_count < MIN_HISTORY_QUARTERS
     roles: dict[str, str] = {}
+    # TS: a trend sets the name even when an earlier trend had the same key
+    # (Map.set, last wins); market and emerging only fill keys not yet named.
     for t in trends:
-        roles.setdefault(role_key(t["role"]), t["role"])
+        roles[role_key(t["role"])] = t["role"]
     for m in market:
         roles.setdefault(role_key(m["role"]), m["role"])
     for e in emerging:
@@ -274,7 +319,7 @@ def rank_outlook(
             internal_score = capped + (0.25 if internal["recent"] > 0 else 0)
         market_score = MARKET_WEIGHT[market_signal["outlook"]] * (1 if market_grounded else 0.5) if market_signal else 0
         emerging_score = EMERGING_WEIGHT[em["status"]] if em else 0
-        score_value = math.floor((internal_score + market_score + emerging_score) * 100 + 0.5) / 100
+        score_value = round_to(internal_score + market_score + emerging_score, 2)
 
         def js_sign(n: float) -> int:
             return 0 if n == 0 else (1 if n > 0 else -1)
@@ -317,5 +362,6 @@ def rank_outlook(
         )
 
     rows = [r for r in rows if r["score"] > 0]
-    rows.sort(key=lambda r: (-r["score"], r["role"]))
+    # TS: b.score - a.score || a.role.localeCompare(b.role)
+    rows.sort(key=lambda r: (-r["score"], locale_key(r["role"])))
     return rows[:limit]

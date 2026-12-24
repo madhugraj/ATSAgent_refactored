@@ -136,6 +136,7 @@ export const ROUTE_CAPABILITIES: RouteCapabilityRule[] = [
   { prefix: "/requisitions", capability: "pipeline.requisitions" },
   { prefix: "/jd-import", capability: "pipeline.requisitions" },
   { prefix: "/shortlists", capability: "matching.shortlist" },
+  { prefix: "/match-quality", capability: "matching.shortlist" },
   { prefix: "/matching", capability: "matching.pool" },
   { prefix: "/screening", capability: "recruiting.screening" },
   { prefix: "/interviews", capability: "recruiting.interviews" },
@@ -203,6 +204,7 @@ export const NAV_EXEMPT_PREFIXES = [
   "/platform-agent-studio",
   "/platform-agent-workflows",
   "/platform-health",
+  "/platform-soc2",
   "/catalogue",
   "/help",
   // Workflow desk access is already gated per tenant by agent_workflow_grants
@@ -330,6 +332,8 @@ export const SERVER_FN_MODULE_CAPABILITY: Record<string, Capability | null> = {
   "role-profile.functions.ts": "pipeline.requisitions",
   // Matching — pool & shortlist.
   "matching.functions.ts": "matching.pool",
+  "match-review.functions.ts": "matching.pool",
+  "match-eval.functions.ts": "matching.shortlist",
   "candidates.functions.ts": "matching.pool",
   "candidates.identity.functions.ts": "matching.pool",
   "candidates.profile.functions.ts": "matching.pool",

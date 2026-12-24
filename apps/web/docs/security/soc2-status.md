@@ -4,6 +4,8 @@
 (SECURITY.md, docs/security/rls-design.md, rls-cutover.md); this page says
 what is protected, what is proven, what is still open, and who owns it.
 Update it in the same change as any control.
+Platform super admins also see this page in the app, at Platform → SOC 2
+status (/platform-soc2), as it shipped in the running release.
 
 Last checked: 2026-12-14. Prod runs code `dfe66c7`; its database is at migration **0139** (RLS
 policies present, not yet enforced). Live `dev/combined` is frozen at `6dfb806`; this repo

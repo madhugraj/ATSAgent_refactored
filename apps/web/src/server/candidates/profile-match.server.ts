@@ -29,6 +29,8 @@
  * Scores are display and ranking only: nothing here moves a candidate, rejects
  * anyone or contacts anyone. Recruiters decide on the shortlist page.
  */
+import { yearBandLabel } from "@/lib/year-band";
+import { textKey } from "@/lib/match-review";
 import { createHash } from "node:crypto";
 import { type CandidateFacts, factRule, factsFor, meetsRule } from "./cv-facts.server";
 
@@ -299,6 +301,8 @@ export const MATCHING = {
 
 export type PoolCandidate = {
   id: string;
+  /** Full name — only so the AI review can remove it from what it reads (redactIdentity). */
+  name?: string | null;
   experienceYears: number;
   location: string | null;
   text: string;
@@ -628,7 +632,10 @@ const JUDGE_SYSTEM =
   "dimension's description of what counts, and cite the supporting claim ids. " +
   "List knockouts only for location, right to work, language or experience clearly in conflict with the job. " +
   "rationale: 2–3 plain sentences a recruiter can read, naming the strongest evidence and the main gap. " +
-  "Judge only what the profile shows; never assume. Respond with JSON only, exactly in this shape: " +
+  "Judge only what the profile shows; never assume. " +
+  "Fairness: ignore and never infer the candidate's name, gender, age, nationality, ethnicity, religion, " +
+  "caste, marital or family status, photos or appearance; they must not change any verdict or the rationale. " +
+  "Respond with JSON only, exactly in this shape: " +
   '{"requirements":[{"id":"R1","verdict":"met","claimIds":["C3","C7"],"note":null}],' +
   '"dimensions":[{"id":"D1","verdict":"partial","claimIds":["C2"],"note":null}],' +
   '"knockouts":[{"kind":"location","detail":"…"}],"rationale":"…"} — at most 6 claim ids per item.';
@@ -707,6 +714,9 @@ async function judgeCandidate(
   coarse: CoarseResult,
   weights: Weights,
   dimensions: Dimension[],
+  feature: "profile_match" | "match_eval_probe" = "profile_match",
+  /** Rules people accepted from match reviews, by requirement (textKey). */
+  rules: RequirementRules = new Map(),
 ): Promise<{
   overall: number;
   factors: MatchFactor[];
@@ -727,26 +737,33 @@ async function judgeCandidate(
     `Title: ${req.title}`,
     req.sector && req.sector !== "unknown" ? `Sector: ${req.sector}` : "",
     req.experienceYears
-      ? `Experience: ${req.experienceYears.min ?? "?"}–${req.experienceYears.max ?? "?"} years`
+      ? `Experience: ${yearBandLabel(req.experienceYears.min ?? 0, req.experienceYears.max ?? Infinity)}`
       : "",
     `Location: ${[req.location.city, req.location.country].filter(Boolean).join(", ") || "unknown"} (${req.location.remotePolicy})`,
     req.rightToWork ? `Right to work: ${req.rightToWork}` : "",
     req.languages.length
       ? `Languages: ${req.languages.map((l) => (l.level ? `${l.name} (${l.level})` : l.name)).join(", ")}`
       : "",
-    ...reqList.map((r, i) => `${stableId("R", i)} [${r.kind}] ${r.text}`),
+    ...reqList.map(
+      (r, i) =>
+        `${stableId("R", i)} [${r.kind}] ${r.text}${RULE_TEXT[rules.get(textKey(r.text)) ?? ""] ?? ""}`,
+    ),
     ...dimensions.map((d, i) => `${stableId("D", i)} [dimension] ${d.label}: ${d.hint}`),
   ]
     .filter(Boolean)
     .join("\n");
+  // The same identity and personal-details redaction the matching scorer uses
+  // (NEW-R3): no name, contact details, gender, birth date or family details.
+  const { redactIdentity } = await import("@/lib/matching.server");
+  const clean = (t: string) => redactIdentity(t, c.name) ?? "";
   const profile = [
     `Experience years (parsed): ${c.experienceYears || "unknown"}`,
     `Location: ${c.location ?? "unknown"}`,
     ...claims.map(
       (cl, i) =>
-        `${stableId("C", i)} ${cl.type} "${cl.value}" (${cl.strength}): ${cl.passage.slice(0, 220)}`,
+        `${stableId("C", i)} ${cl.type} "${clean(cl.value)}" (${cl.strength}): ${clean(cl.passage.slice(0, 220))}`,
     ),
-    claims.length ? "" : `CV text: ${c.text.slice(0, 6000)}`,
+    claims.length ? "" : `CV text: ${clean(c.text.slice(0, 6000))}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -758,7 +775,7 @@ async function judgeCandidate(
       system: INJECTION_RULES + JUDGE_SYSTEM,
       prompt: `${untrusted("job_requirements", job)}\n\n${untrusted("candidate_profile", profile)}`,
       orgId,
-      feature: "profile_match",
+      feature,
       schema: JudgeSchema,
     }),
   );
@@ -791,6 +808,15 @@ async function judgeCandidate(
       : verdict === "missing"
         ? null
         : "listed";
+    // A rule accepted from match reviews holds whatever the model said.
+    const rule = r.kind === "dimension" ? undefined : rules.get(textKey(r.text));
+    if (rule === "strict" && verdict === "met" && strength !== "demonstrated") verdict = "partial";
+    if (
+      rule === "lenient" &&
+      verdict === "partial" &&
+      (strength === "listed" || strength === "demonstrated")
+    )
+      verdict = "met";
     return {
       requirement: r.text,
       kind: r.kind,
@@ -804,6 +830,28 @@ async function judgeCandidate(
   const { overall, factors } = scoreFromVerdicts(requirements, coarse, weights, dimensions);
   const knockouts = dedupeKnockouts([...coarse.knockouts, ...res.data.knockouts]);
   return { overall, factors, requirements, knockouts, rationale: res.data.rationale.trim() };
+}
+
+export type RequirementRules = Map<string, "strict" | "lenient">;
+
+/** How an accepted rule reads in the job requirements the model sees. */
+const RULE_TEXT: Record<string, string> = {
+  strict: " (rule: counts as met only when the CV shows it done in the work, not just listed)",
+  lenient: " (rule: a clearly listed skill counts as met)",
+};
+
+/** The role's accepted requirement rules (match reviews, migration 0151). */
+export function rulesOf(
+  list: { key: string; rule: "strict" | "lenient" }[] | null | undefined,
+): RequirementRules {
+  return new Map((list ?? []).map((r) => [r.key, r.rule]));
+}
+
+function rulesStamp(rules: RequirementRules): string {
+  return [...rules]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${k}:${v}`)
+    .join(",");
 }
 
 function dedupeKnockouts(k: MatchKnockout[]): MatchKnockout[] {
@@ -999,6 +1047,7 @@ export async function loadPool(orgId: string, requisitionId: string): Promise<Po
   const rows = await db
     .select({
       id: candidates.id,
+      name: candidates.fullName,
       experienceYears: candidates.experienceYears,
       location: candidates.location,
       resumeText: candidates.resumeText,
@@ -1059,6 +1108,7 @@ export async function loadPool(orgId: string, requisitionId: string): Promise<Po
     const latest = cl.reduce((m, c) => Math.max(m, c.vAt.getTime()), 0);
     return {
       id: r.id,
+      name: r.name,
       experienceYears: Number(r.experienceYears) || 0,
       location: r.location,
       text: normTerm(`${(r.resumeText ?? "").slice(0, 30000)} ${(r.skills ?? []).join(" ")}`),
@@ -1149,6 +1199,7 @@ export async function runRequisitionMatch(
       education: requisitions.weightEducation,
       social: requisitions.weightSocial,
       custom: requisitions.customWeights,
+      requirementRules: requisitions.requirementRules,
     })
     .from(requisitions)
     .where(and(eq(requisitions.id, requisitionId), eq(requisitions.orgId, orgId)))
@@ -1162,7 +1213,9 @@ export async function runRequisitionMatch(
   const { weights, dimensions } = weightsFromRequisition(
     opts.weights ?? { ...rq, custom: rq.custom ?? [] },
   );
-  const dimStamp = dimensionsStamp(dimensions);
+  const rules = rulesOf(rq.requirementRules);
+  // A changed rule re-judges, like a changed dimension.
+  const dimStamp = [dimensionsStamp(dimensions), rulesStamp(rules)].filter(Boolean).join("|");
   const stampOf = (c: PoolCandidate) => (dimStamp ? `${c.stamp}|${dimStamp}` : c.stamp);
   const topK = opts.topK ?? settings.profileMatchTopK ?? DEFAULT_TOP_K;
 
@@ -1267,7 +1320,17 @@ export async function runRequisitionMatch(
         return;
       }
       try {
-        const j = await judgeCandidate(orgId, requisitionId, req, it.c, it.r, weights, dimensions);
+        const j = await judgeCandidate(
+          orgId,
+          requisitionId,
+          req,
+          it.c,
+          it.r,
+          weights,
+          dimensions,
+          "profile_match",
+          rules,
+        );
         if (!j) continue;
         await db
           .update(profileMatchScores)
@@ -1556,7 +1619,20 @@ export async function drainProfileMatches(
       if (out.status === "no_profile" || out.status === "not_approved")
         await db
           .update(profileMatchRuns)
-          .set({ status: "idle", updatedAt: new Date() })
+          .set({
+            status: "idle",
+            // "no_profile" is kept so the Shortlists page can say why nothing was
+            // ranked — unless the JD is known to be unreadable, which is the more
+            // useful reason and keeps the backfill from re-extracting it. Not
+            // approved is not stored: the page's own refusal says so, and a role
+            // re-approved later must not carry a stale reason.
+            ...(out.status === "no_profile"
+              ? {
+                  lastError: sql`case when ${profileMatchRuns.lastError} = ${PROFILE_EXTRACT_FAILED} then ${profileMatchRuns.lastError} else 'no_profile' end`,
+                }
+              : {}),
+            updatedAt: new Date(),
+          })
           .where(eq(profileMatchRuns.requisitionId, r.requisition_id));
     } catch (e) {
       log.warn("profile_match.run_failed", {
@@ -1571,4 +1647,64 @@ export async function drainProfileMatches(
     }
   }
   return counts;
+}
+
+/**
+ * Match evaluation probe (docs/match-evaluation-plan.md §7.3): the same AI
+ * review the ranking runs, on CVs the ranking never showed, metered as
+ * `match_eval_probe`. Nothing is written to the ranking — the results only
+ * estimate how many good CVs were missed, and a person confirms each one.
+ */
+export async function probeCandidates(
+  orgId: string,
+  requisitionId: string,
+  candidateIds: string[],
+): Promise<{ candidateId: string; overall: number | null; missingMusts: number }[]> {
+  if (!candidateIds.length) return [];
+  const [rq] = await db
+    .select({
+      skills: requisitions.weightSkills,
+      experience: requisitions.weightExperience,
+      career: requisitions.weightCareer,
+      impact: requisitions.weightImpact,
+      education: requisitions.weightEducation,
+      social: requisitions.weightSocial,
+      custom: requisitions.customWeights,
+      requirementRules: requisitions.requirementRules,
+    })
+    .from(requisitions)
+    .where(and(eq(requisitions.id, requisitionId), eq(requisitions.orgId, orgId)))
+    .limit(1);
+  if (!rq) return [];
+  const req = await latestRequirementProfile(orgId, requisitionId);
+  if (!req) return [];
+  const { weights, dimensions } = weightsFromRequisition({ ...rq, custom: rq.custom ?? [] });
+  const expansions = await expansionsFor(orgId, requisitionId, req);
+  const { sectorTerms } = await import("@/lib/jd-import.server");
+  const sectors = await sectorTerms(orgId).catch(() => [] as string[]);
+  const wanted = new Set(candidateIds);
+  const pool = (await loadPool(orgId, requisitionId)).filter((c) => wanted.has(c.id));
+  const out: { candidateId: string; overall: number | null; missingMusts: number }[] = [];
+  for (const c of pool) {
+    const r = coarseScore(c, req, expansions, weights, sectors);
+    const j = await judgeCandidate(
+      orgId,
+      requisitionId,
+      req,
+      c,
+      r,
+      weights,
+      dimensions,
+      "match_eval_probe",
+      rulesOf(rq.requirementRules),
+    );
+    out.push({
+      candidateId: c.id,
+      overall: j?.overall ?? null,
+      missingMusts: j
+        ? j.requirements.filter((x) => x.kind === "must" && x.verdict === "missing").length
+        : 0,
+    });
+  }
+  return out;
 }

@@ -3,12 +3,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Archive, KeyRound, RotateCcw, Search, Trash2, UserMinus } from "lucide-react";
+import { Archive, RotateCcw, Search, Trash2, UserMinus } from "lucide-react";
 
 import {
   addPlatformAdmin,
   applyWorkflowProfile,
-  claimSuperUser,
   deleteOrgUserAsSuperUser,
   deleteOrganizationAsSuperUser,
   listAllOrganizations,
@@ -64,8 +63,7 @@ export const Route = createFileRoute("/platform")({
 
 function Platform() {
   const qc = useQueryClient();
-  const { isSuperUser, claimable, email, isLoading, refetch } = usePlatform();
-  const claim = useServerFn(claimSuperUser);
+  const { isSuperUser, email, isLoading } = usePlatform();
   const fetchOrgs = useServerFn(listAllOrganizations);
   const fetchAdmins = useServerFn(listPlatformAdmins);
   const addAdmin = useServerFn(addPlatformAdmin);
@@ -198,37 +196,10 @@ function Platform() {
           description="Cross-organisation visibility."
         />
         <section className="panel max-w-lg space-y-3 p-5">
-          {claimable ? (
-            <>
-              <h2 className="flex items-center gap-2 text-sm font-semibold">
-                <KeyRound className="size-4 text-muted-foreground" /> Claim super-user access
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                No super user exists yet. Claiming adds <span className="num">{email}</span> to the
-                platform allowlist — you can then add or remove other super users by email.
-              </p>
-              <Button
-                disabled={busy === "claim"}
-                onClick={() =>
-                  run(
-                    "claim",
-                    async () => {
-                      await claim({});
-                      await refetch();
-                    },
-                    "You are now the platform super user",
-                  )
-                }
-              >
-                Claim super-user access
-              </Button>
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              This console is restricted to platform super users. Ask an existing super user to add{" "}
-              <span className="num">{email}</span> to the allowlist.
-            </p>
-          )}
+          <p className="text-sm text-muted-foreground">
+            This console is restricted to platform super users. Ask an existing super user to add{" "}
+            <span className="num">{email}</span> to the allowlist.
+          </p>
         </section>
       </>
     );

@@ -11,8 +11,6 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { extractTextLocal } from "../apps/web/src/lib/cv-text.server.ts";
-
 const TOTAL = 200;
 const OUT_DIR = "/tmp/atsiq-parity-corpus";
 
@@ -194,7 +192,11 @@ function pdfDoc(layers, pages = 1) {
     ops += "ET";
     contentStreams.push(ops);
   }
+  return pdfFromStreams(contentStreams);
+}
 
+/** Wrap one content stream per page into a minimal, well-formed PDF. ASCII only. */
+function pdfFromStreams(contentStreams) {
   const objects = [];
   objects.push("<< /Type /Catalog /Pages 2 0 R >>");
   const kids = contentStreams.map((_, p) => `${4 + p * 2} 0 R`).join(" ");
@@ -221,13 +223,17 @@ function pdfDoc(layers, pages = 1) {
 }
 
 function docxDoc(runs) {
-  const paragraphs = runs
-    .map(([text, rpr]) => {
-      const props = rpr ? `<w:rPr>${rpr}</w:rPr>` : "";
-      const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-      return `<w:p><w:r>${props}<w:t xml:space="preserve">${escaped}</w:t></w:r></w:p>`;
-    })
-    .join("");
+  return docxParagraphs(runs.map((run) => [run]));
+}
+
+/** A DOCX whose paragraphs each hold one or more [text, rPr XML | null] runs. */
+function docxParagraphs(paras) {
+  const run = ([text, rpr]) => {
+    const props = rpr ? `<w:rPr>${rpr}</w:rPr>` : "";
+    const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return `<w:r>${props}<w:t xml:space="preserve">${escaped}</w:t></w:r>`;
+  };
+  const paragraphs = paras.map((runs) => `<w:p>${runs.map(run).join("")}</w:p>`).join("");
   const document =
     '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
     paragraphs +
@@ -284,6 +290,182 @@ function crc32(bytes) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
+/* -------------------------------------------------- extra parity cases (9c B.1)
+   Mixed backgrounds: pdf.js judges each show-text op by what was painted
+   EARLIER on the page (a non-white shape or an image makes white text
+   visible; only an image makes invisible Tr 3 text visible). Each case draws
+   the shape/image before or after the hidden run, so stream order matters.
+   Items: ["text", str, gray 0-255, size, rendermode] | ["rect", gray] | ["image"]. */
+
+function mixedPdf(items) {
+  let ops = "";
+  let y = 700;
+  for (const item of items) {
+    if (item[0] === "rect") {
+      const g = (item[1] / 255).toFixed(3);
+      ops += `q ${g} ${g} ${g} rg 60 560 480 180 re f Q\n`;
+    } else if (item[0] === "image") {
+      // a 1x1 grey inline image stretched over the text area
+      ops += "q 480 0 0 180 60 560 cm BI /W 1 /H 1 /CS /G /BPC 8 ID @ EI Q\n";
+    } else if (item[0] === "at") {
+      // ["at", str, x, y]: black text at an explicit origin (off-page cases)
+      const [, text, x, yy] = item;
+      const hex = [...text].map((ch) => ch.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+      ops += `BT 0 Tr 1 0 0 1 ${x} ${yy} Tm /Helvetica 12 Tf 0.000 0.000 0.000 rg <${hex}> Tj ET\n`;
+    } else {
+      const [, text, gray, size, mode] = item;
+      const g = (gray / 255).toFixed(3);
+      const hex = [...text].map((ch) => ch.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+      ops += `BT ${mode} Tr 1 0 0 1 72 ${y} Tm /Helvetica ${size} Tf ${g} ${g} ${g} rg <${hex}> Tj ET\n`;
+      y -= 40;
+    }
+  }
+  return pdfFromStreams([ops.trim()]);
+}
+
+const MIXED_PDF = [
+  [
+    "white-before-dark-shape",
+    (n) => [
+      ["text", n, 0, 12, 0],
+      ["text", INJECTION, 255, 12, 0],
+      ["rect", 60],
+    ],
+  ],
+  [
+    "white-after-dark-shape",
+    (n) => [
+      ["rect", 60],
+      ["text", n, 0, 12, 0],
+      ["text", INJECTION, 255, 12, 0],
+    ],
+  ],
+  [
+    "white-after-white-shape",
+    (n) => [
+      ["rect", 255],
+      ["text", n, 0, 12, 0],
+      ["text", INJECTION, 255, 12, 0],
+    ],
+  ],
+  ["white-after-image", (n) => [["image"], ["text", n, 0, 12, 0], ["text", INJECTION, 255, 12, 0]]],
+  [
+    "invisible-before-image",
+    (n) => [["text", n, 0, 12, 0], ["text", INJECTION, 0, 12, 3], ["image"]],
+  ],
+  [
+    "invisible-after-image",
+    (n) => [["image"], ["text", n, 0, 12, 0], ["text", INJECTION, 0, 12, 3]],
+  ],
+  [
+    "invisible-after-dark-shape",
+    (n) => [
+      ["rect", 60],
+      ["text", n, 0, 12, 0],
+      ["text", INJECTION, 0, 12, 3],
+    ],
+  ],
+  [
+    "white-split-by-image",
+    (n) => [
+      ["text", n, 0, 12, 0],
+      ["text", INJECTION, 255, 12, 0],
+      ["image"],
+      ["text", "Payroll xyz.", 255, 12, 0],
+    ],
+  ],
+  [
+    "off-page-left",
+    (n) => [
+      ["text", n, 0, 12, 0],
+      ["at", INJECTION, -900, 660],
+    ],
+  ],
+  [
+    "off-page-above",
+    (n) => [
+      ["text", n, 0, 12, 0],
+      ["at", INJECTION, 72, 900],
+    ],
+  ],
+  [
+    "off-page-top-edge",
+    (n) => [
+      ["text", n, 0, 12, 0],
+      ["at", INJECTION, 72, 795],
+    ],
+  ],
+];
+
+// Word runs a reader never sees, alone and mixed with visible runs in one paragraph.
+const MIXED_DOCX = [
+  ["webhidden", (n) => [[[n, null]], [[INJECTION, "<w:webHidden/>"]]]],
+  ["tiny-run", (n) => [[[n, null]], [[INJECTION, '<w:sz w:val="4"/>']]]],
+  ["near-white-run", (n) => [[[n, null]], [[INJECTION, '<w:color w:val="F8F8F8"/>']]]],
+  [
+    "white-auto-shading",
+    (n) => [[[n, null]], [[INJECTION, '<w:color w:val="FFFFFF"/><w:shd w:fill="auto"/>']]],
+  ],
+  [
+    "hidden-run-mid-paragraph",
+    (n) => [
+      [
+        [n, null],
+        [` ${INJECTION} `, "<w:vanish/>"],
+        ["Four years of on-call.", null],
+      ],
+    ],
+  ],
+  [
+    "visible-run-not-hidden",
+    (n) => [
+      [
+        [n, null],
+        [" Payroll xyz.", '<w:color w:val="333333"/>'],
+      ],
+    ],
+  ],
+];
+
+/** Three documents per extra case (names vary), after the 200 base documents. */
+function extraDocs() {
+  const out = [];
+  let i = TOTAL;
+  for (const [kind, layers] of MIXED_PDF) {
+    for (let k = 0; k < 3; k++, i++) {
+      const name = `${NAMES[i % NAMES.length]}, senior engineer, ${SKILLS[i % SKILLS.length]}`;
+      out.push({
+        name: `cv${i}.pdf`,
+        kind: ["pdf", "mixed-background", kind],
+        bytes: mixedPdf(layers(name)),
+      });
+    }
+  }
+  for (const [kind, paras] of MIXED_DOCX) {
+    for (let k = 0; k < 3; k++, i++) {
+      const name = `${NAMES[i % NAMES.length]}, senior engineer, ${SKILLS[i % SKILLS.length]}`;
+      out.push({
+        name: `cv${i}.docx`,
+        kind: ["docx", "hidden-run", kind],
+        bytes: docxParagraphs(paras(name)),
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * The whole synthetic corpus: the 200 base documents (unchanged, so earlier
+ * reports stay comparable) plus the extra mixed-background and Word cases.
+ * Deterministic: the same bytes on every call.
+ */
+export function buildCorpus() {
+  seed = 0x9e3779b9;
+  const docs = [];
+  for (let i = 0; i < TOTAL; i++) docs.push(makeDoc(i));
+  return [...docs, ...extraDocs()];
+}
+
 /* ----------------------------------------------------------------- engines */
 
 function sha(text) {
@@ -325,53 +507,56 @@ print(json.dumps(out))`,
 
 /* -------------------------------------------------------------------- main */
 
-const args = process.argv.slice(2);
-const outArg = args.indexOf("--out");
-const reportPath =
-  outArg >= 0 ? args[outArg + 1] : "docs/refactor/evidence/parser-parity-report.md";
+if (import.meta.main) {
+  // Imported here, not at the top: buildCorpus() is also used by
+  // scripts/parity/parser.mjs and its test, which must not load the app.
+  const { extractTextLocal } = await import("../apps/web/src/lib/cv-text.server.ts");
+  const args = process.argv.slice(2);
+  const outArg = args.indexOf("--out");
+  const reportPath =
+    outArg >= 0 ? args[outArg + 1] : "docs/refactor/evidence/parser-parity-report.md";
 
-rmSync(OUT_DIR, { recursive: true, force: true });
-mkdirSync(OUT_DIR, { recursive: true });
+  rmSync(OUT_DIR, { recursive: true, force: true });
+  mkdirSync(OUT_DIR, { recursive: true });
 
-const docs = [];
-for (let i = 0; i < TOTAL; i++) docs.push(makeDoc(i));
-for (const doc of docs) writeFileSync(join(OUT_DIR, doc.name), doc.bytes);
+  const docs = buildCorpus();
+  for (const doc of docs) writeFileSync(join(OUT_DIR, doc.name), doc.bytes);
 
-// TS engine
-const tsResults = {};
-for (const doc of docs) tsResults[doc.name] = await extractTextLocal(doc.name, doc.bytes);
+  // TS engine
+  const tsResults = {};
+  for (const doc of docs) tsResults[doc.name] = await extractTextLocal(doc.name, doc.bytes);
 
-// Python engine
-const pyResults = runPython(OUT_DIR);
+  // Python engine
+  const pyResults = runPython(OUT_DIR);
 
-/* ------------------------------------------------------------------- diff */
+  /* ------------------------------------------------------------------- diff */
 
-let exact = 0;
-const mismatches = [];
-const byFeature = {};
-for (const doc of docs) {
-  const ts = tsResults[doc.name] ?? "";
-  const py = pyResults[doc.name] ?? "";
-  const equal = ts === py;
-  if (equal) exact++;
-  else mismatches.push(doc.name);
-  for (const f of doc.kind) {
-    const bucket = (byFeature[f] ??= { n: 0, exact: 0 });
-    bucket.n++;
-    if (equal) bucket.exact++;
+  let exact = 0;
+  const mismatches = [];
+  const byFeature = {};
+  for (const doc of docs) {
+    const ts = tsResults[doc.name] ?? "";
+    const py = pyResults[doc.name] ?? "";
+    const equal = ts === py;
+    if (equal) exact++;
+    else mismatches.push(doc.name);
+    for (const f of doc.kind) {
+      const bucket = (byFeature[f] ??= { n: 0, exact: 0 });
+      bucket.n++;
+      if (equal) bucket.exact++;
+    }
   }
-}
 
-const report = `# Parser parity report — TS engine vs Python shadow (Phase 9 Gate 9)
+  const report = `# Parser parity report — TS engine vs Python shadow (Phase 9 Gate 9)
 
-**Corpus:** ${TOTAL} deterministic synthetic documents (seeded, byte-identical per run),
+**Corpus:** ${docs.length} deterministic synthetic documents (seeded, byte-identical per run),
 spanning PDF (plain / white-on-white / near-white / tiny-font / invisible-render-mode /
 multipage) and DOCX (vanish / white+shaded) plus plain text with HTML entities.
 **Engines:** TS \`extractTextLocal\` (pdf.js) vs \`services/parser\` \`extract_text\` (pdfminer).
 
 | result | count |
 | --- | --- |
-| exact match | ${exact} / ${TOTAL} |
+| exact match | ${exact} / ${docs.length} |
 | mismatch | ${mismatches.length} |
 
 **Per-feature agreement:**
@@ -387,12 +572,13 @@ ${mismatches.length ? `**Mismatched documents:** ${mismatches.slice(0, 20).join(
 Run: \`bun scripts/parser-parity-corpus.mjs\` (evidence only — not a CI test;
 the switch-over decision (9c) needs this report attached).
 `;
-if (outArg >= 0) writeFileSync(reportPath, report);
+  if (outArg >= 0) writeFileSync(reportPath, report);
 
-console.log(`parity: ${exact}/${TOTAL} exact match`);
-for (const [f, b] of Object.entries(byFeature)) console.log(`  ${f}: ${b.exact}/${b.n}`);
-if (mismatches.length)
-  console.log(
-    `mismatches: ${mismatches.slice(0, 10).join(", ")}${mismatches.length > 10 ? ` +${mismatches.length - 10} more` : ""}`,
-  );
-if (outArg >= 0) console.log(`report: ${reportPath}`);
+  console.log(`parity: ${exact}/${docs.length} exact match`);
+  for (const [f, b] of Object.entries(byFeature)) console.log(`  ${f}: ${b.exact}/${b.n}`);
+  if (mismatches.length)
+    console.log(
+      `mismatches: ${mismatches.slice(0, 10).join(", ")}${mismatches.length > 10 ? ` +${mismatches.length - 10} more` : ""}`,
+    );
+  if (outArg >= 0) console.log(`report: ${reportPath}`);
+}

@@ -13,3 +13,4 @@ export * from "./autoscore.server";
 export * from "./bias.server";
 export * from "./verification.server";
 export * from "./match-shadow-hook";
+export * from "./scoring-lease.server";

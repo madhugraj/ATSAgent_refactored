@@ -7,7 +7,7 @@
  * so the pipeline history stays complete and auditable.
  */
 import type { EmploymentRow } from "../shared/career";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 
 import { db } from "@ats/db/server";
 import {
@@ -30,6 +30,8 @@ import {
   OUTSIDE_POOL_BLOCKER,
 } from "../shared/logistics";
 import { recordStageTransition } from "@ats/pipeline/server";
+import { hasMissingMustHaveFlag } from "../shared/scoring-rules";
+import { claimScoring, releaseScoring } from "./scoring-lease.server";
 
 export type AutoScoreOutcome = {
   candidate: string;
@@ -55,6 +57,7 @@ export async function scoreUnscored(opts: {
   const where = opts.requisitionId
     ? and(eq(applications.orgId, opts.orgId), eq(applications.requisitionId, opts.requisitionId))
     : eq(applications.orgId, opts.orgId);
+  // A closed requisition is never scored (scoring-rules.ts).
   const rows = await db
     .select({
       id: applications.id,
@@ -63,7 +66,11 @@ export async function scoreUnscored(opts: {
       candidateId: applications.candidateId,
     })
     .from(applications)
-    .where(where)
+    .innerJoin(
+      requisitions,
+      and(eq(requisitions.id, applications.requisitionId), eq(requisitions.orgId, opts.orgId)),
+    )
+    .where(and(where, ne(requisitions.status, "closed")))
     .orderBy(desc(applications.appliedAt))
     .limit(200);
   if (!rows.length) return { scored: 0, errors: 0, outcomes: [] };
@@ -126,6 +133,19 @@ export async function scoreUnscored(opts: {
         async () => {
           let label = "Candidate";
           let reqTitle = "requisition";
+          // Server-side in-flight guard: a person (or another pod) already
+          // scoring this application keeps it; this run leaves it for later.
+          if (!(await claimScoring(opts.orgId, app.id))) {
+            deferred += 1;
+            outcomes.push({
+              candidate: label,
+              requisition: reqTitle,
+              score: null,
+              status: "deferred",
+              detail: "Already being scored by another run.",
+            });
+            return;
+          }
           try {
             const [req] = await db
               .select()
@@ -320,9 +340,11 @@ export async function scoreUnscored(opts: {
                           ? " — outside the role's candidate pool, held at ai_screened"
                           : result.experience_score <= EXPERIENCE_BAND_GATE
                             ? " — far outside the experience band, held at ai_screened"
-                            : deskRole
-                              ? " — ranked for the person's pick on the hiring desk"
-                              : ""
+                            : hasMissingMustHaveFlag(result.risk_flags)
+                              ? " — a must-have skill is missing, held at ai_screened"
+                              : deskRole
+                                ? " — ranked for the person's pick on the hiring desk"
+                                : ""
                 : injection
                   ? " — prompt-injection flag held at ai_screened"
                   : "";
@@ -357,6 +379,8 @@ export async function scoreUnscored(opts: {
               status: "error",
               detail: e instanceof Error ? e.message : "Scoring failed",
             });
+          } finally {
+            await releaseScoring(opts.orgId, app.id);
           }
         },
       );
