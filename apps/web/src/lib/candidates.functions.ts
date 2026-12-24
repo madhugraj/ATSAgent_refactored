@@ -38,6 +38,19 @@ export const deleteCandidates = createServerFn({ method: "POST" })
     if (found.length === 0)
       throw new Error("No matching candidates found — they may already be deleted.");
 
+    // A permanent, HR-head-only erasure is on the audit trail like a requisition
+    // delete — record ids and a count only: the person's data is gone by design.
+    const { writeAudit } = await import("../server/audit");
+    await writeAudit({
+      actor: context.memberEmail,
+      orgId: context.orgId,
+      actorUserId: context.userId,
+      action: "candidate.delete",
+      entityType: "candidate",
+      entityId: found.length === 1 ? (found[0]!.id ?? null) : null,
+      detail: { count: found.length, candidateIds: found.map((r) => r.id) },
+    });
+
     return { deleted: found.length, names: found.map((r) => r.fullName).slice(0, 5) };
   });
 

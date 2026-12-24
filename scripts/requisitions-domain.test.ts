@@ -388,6 +388,29 @@ describe("advanceRequisitionCore", () => {
 });
 
 describe("sendBackRequisitionCore", () => {
+  test("acting on an out-of-date view says so in plain words and changes nothing (TC-46)", async () => {
+    // reqPendingDh is pending_hr now (approved by the department head above);
+    // a second tab still showing "waiting for the department head" presses Approve.
+    const before = await db
+      .select({ approvalTrail: requisitions.approvalTrail })
+      .from(requisitions)
+      .where(and(eq(requisitions.id, reqPendingDh), eq(requisitions.orgId, orgA)));
+    await expect(
+      lifecycle.advanceRequisitionCore(actor(orgA, dhId, `dh@${dom}`), {
+        id: reqPendingDh,
+        status: "pending_hr",
+        seen: "pending_dh",
+      }),
+    ).rejects.toThrow("changed since you opened it — it is now waiting for the HR head");
+    const after = await db
+      .select({ status: requisitions.status, approvalTrail: requisitions.approvalTrail })
+      .from(requisitions)
+      .where(and(eq(requisitions.id, reqPendingDh), eq(requisitions.orgId, orgA)));
+    expect(after[0]!.status).toBe("pending_hr");
+    expect((after[0]!.approvalTrail as unknown[]).length).toBe(
+      (before[0]!.approvalTrail as unknown[]).length,
+    );
+  });
   test("a mangled reason is refused", async () => {
     await expect(
       lifecycle.sendBackRequisitionCore(actor(orgA, ownerId, `owner@${dom}`), {

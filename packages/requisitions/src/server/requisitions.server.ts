@@ -293,9 +293,21 @@ export async function updateRequisitionDraftCore(
     .where(and(eq(requisitions.id, id), eq(requisitions.orgId, actor.orgId)));
 }
 
+/** Where a requisition stands, in words, for a person whose screen is out of date. */
+const STANDS: Record<ReqStatus, string> = {
+  draft: "a draft",
+  pending_dh: "waiting for the department head",
+  pending_hr: "waiting for the HR head",
+  pending_cbo: "waiting for the CBO",
+  approved: "approved",
+  rejected: "rejected",
+  on_hold: "on hold",
+  closed: "closed",
+};
+
 export async function advanceRequisitionCore(
   actor: LifecycleActor,
-  input: { id: string; status: ReqStatus; comment?: string | null },
+  input: { id: string; status: ReqStatus; comment?: string | null; seen?: ReqStatus | undefined },
 ): Promise<{ from: ReqStatus; to: ReqStatus }> {
   const [current] = await db
     .select({ status: requisitions.status, approvalTrail: requisitions.approvalTrail })
@@ -303,6 +315,13 @@ export async function advanceRequisitionCore(
     .where(and(eq(requisitions.id, input.id), eq(requisitions.orgId, actor.orgId)))
     .limit(1);
   if (!current) throw new Error("Requisition not found.");
+  // A second tab, or a colleague, already moved it: say so plainly instead of
+  // judging the old step against the new status (TC-46).
+  if (input.seen && input.seen !== current.status) {
+    throw new Error(
+      `This requisition changed since you opened it — it is now ${STANDS[current.status] ?? current.status.replace(/_/g, " ")}. Nothing was changed; the page now shows where it stands.`,
+    );
+  }
 
   // One-level organisations: the department head's approval is final. The
   // server decides the hop — a client asking for the next step of the

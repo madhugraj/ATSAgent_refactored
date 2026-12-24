@@ -359,7 +359,7 @@ function RequisitionDetail() {
     setBusy(true);
     try {
       await advanceRequisition({
-        data: { id: r!.id, status: next, comment: revokeReason.trim() },
+        data: { id: r!.id, status: next, comment: revokeReason.trim(), seen: r!.status },
       });
       toast.success(
         next === "rejected"
@@ -372,6 +372,8 @@ function RequisitionDetail() {
       qc.invalidateQueries({ queryKey: ["requisitions"] });
     } catch (e) {
       toast.error(errorToastMessage(e, "Could not update the requisition"));
+      // The view may be out of date (another tab or person acted): show the live state.
+      qc.invalidateQueries({ queryKey: ["requisition", id] });
     } finally {
       setBusy(false);
     }
@@ -388,12 +390,14 @@ function RequisitionDetail() {
     try {
       landed = (
         await advanceRequisition({
-          data: { id: r!.id, status: step.next, comment: comment || null },
+          data: { id: r!.id, status: step.next, comment: comment || null, seen: r!.status },
         })
       ).to;
     } catch (e) {
       setBusy(false);
       toast.error(errorToastMessage(e, "Could not advance the requisition"));
+      qc.invalidateQueries({ queryKey: ["requisition", id] });
+      qc.invalidateQueries({ queryKey: ["requisitions"] });
       return;
     }
     setBusy(false);
