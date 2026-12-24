@@ -2314,7 +2314,7 @@
   "nodeImports": false
  },
  "src/lib/autoscore.server.ts": {
-  "lines": 366,
+  "lines": 390,
   "deps": [
    "src/lib/career.ts",
    "src/server/db.ts",
@@ -2322,6 +2322,8 @@
    "src/lib/matching.server.ts",
    "src/lib/logistics.ts",
    "src/lib/stage-events.server.ts",
+   "src/lib/scoring-rules.ts",
+   "src/lib/scoring-lease.server.ts",
    "src/server/ai-spend-cap.ts",
    "src/server/agents/context.ts",
    "src/lib/pay-context.server.ts",
@@ -4311,7 +4313,7 @@
   "nodeImports": false
  },
  "src/lib/matching.functions.ts": {
-  "lines": 902,
+  "lines": 1031,
   "deps": [
    "src/lib/ai-timeouts.ts",
    "src/server/db.ts",
@@ -4323,11 +4325,14 @@
    "src/lib/templates.server.ts",
    "src/lib/matching.server.ts",
    "src/lib/logistics.ts",
+   "src/lib/scoring-rules.ts",
+   "src/lib/scoring-lease.server.ts",
    "src/lib/social.server.ts",
    "src/lib/org-context.server.ts",
    "src/server/org-ontology.server.ts",
    "src/lib/org-ontology.ts",
-   "src/lib/stage-events.server.ts"
+   "src/lib/stage-events.server.ts",
+   "src/server/audit.ts"
   ],
   "ext": [
    "drizzle-orm",
@@ -4338,13 +4343,14 @@
   "nodeImports": false
  },
  "src/lib/matching.server.ts": {
-  "lines": 633,
+  "lines": 647,
   "deps": [
    "src/server/agents/injection.ts",
    "src/lib/ai-gateway.server.ts",
    "src/lib/career.ts",
    "src/lib/logistics.ts",
    "src/lib/social.server.ts",
+   "src/lib/scoring-rules.ts",
    "src/lib/org-context.server.ts"
   ],
   "ext": [
@@ -5821,6 +5827,25 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/lib/scoring-lease.server.ts": {
+  "lines": 70,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/server/db.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/scoring-rules.ts": {
+  "lines": 96,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/scoring-template.functions.ts": {
   "lines": 62,
   "deps": [
@@ -6188,7 +6213,7 @@
   "nodeImports": false
  },
  "src/lib/user-manual.ts": {
-  "lines": 788,
+  "lines": 789,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -7640,12 +7665,13 @@
   "nodeImports": false
  },
  "src/routes/matching.tsx": {
-  "lines": 1560,
+  "lines": 1570,
   "deps": [
    "src/lib/route-guard.ts",
    "src/hooks/useNavCtx.ts",
    "src/lib/data.ts",
    "src/lib/matching.functions.ts",
+   "src/lib/scoring-rules.ts",
    "src/lib/requisitions.functions.ts",
    "src/lib/queries.functions.ts",
    "src/lib/lifecycle.functions.ts",
@@ -11332,7 +11358,7 @@
   "nodeImports": false
  },
  "drizzle/schema.ts": {
-  "lines": 6223,
+  "lines": 6225,
   "deps": [
    "src/server/crypto.ts",
    "src/lib/interview-plan.ts",
