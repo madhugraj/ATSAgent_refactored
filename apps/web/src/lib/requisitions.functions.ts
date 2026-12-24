@@ -34,6 +34,8 @@ export const advanceRequisition = createServerFn({ method: "POST" })
         id: z.string().uuid(),
         status: ReqStatus,
         comment: z.string().max(2000).nullish(),
+        /** The status the person was looking at; a different live one means their view is old. */
+        seen: ReqStatus.optional(),
       })
       .parse(data),
   )
@@ -41,7 +43,7 @@ export const advanceRequisition = createServerFn({ method: "POST" })
     const { advanceRequisitionCore } = await import("@ats/requisitions/server");
     const moved = await advanceRequisitionCore(
       { orgId: context.orgId, userId: context.userId, memberEmail: context.memberEmail },
-      { id: data.id, status: data.status, comment: data.comment ?? null },
+      { id: data.id, status: data.status, comment: data.comment ?? null, seen: data.seen },
     );
     // The server decides the hop (one-level approval): report where it landed.
     return { ok: true as const, to: moved.to };

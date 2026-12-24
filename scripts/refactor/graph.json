@@ -2471,7 +2471,7 @@
   "nodeImports": false
  },
  "src/lib/candidates.functions.ts": {
-  "lines": 229,
+  "lines": 242,
   "deps": [
    "src/lib/job-channels.ts",
    "src/lib/candidates/identity-normalise.ts",
@@ -2481,6 +2481,7 @@
    "src/lib/auth.middleware.ts",
    "src/lib/capabilities.server.ts",
    "src/server/erase.server.ts",
+   "src/server/audit.ts",
    "src/lib/pipeline.server.ts",
    "src/server/candidates/identity.server.ts",
    "src/server/guards.ts"
@@ -5672,7 +5673,7 @@
   "nodeImports": false
  },
  "src/lib/requisitions.functions.ts": {
-  "lines": 698,
+  "lines": 700,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -5697,7 +5698,7 @@
   "nodeImports": false
  },
  "src/lib/requisitions.server.ts": {
-  "lines": 1044,
+  "lines": 1063,
   "deps": [
    "src/lib/jd-quality.ts",
    "src/server/db.ts",
@@ -7464,7 +7465,7 @@
   "nodeImports": false
  },
  "src/routes/desk.tsx": {
-  "lines": 5224,
+  "lines": 5235,
   "deps": [
    "src/lib/year-band.ts",
    "src/lib/route-guard.ts",
@@ -7500,6 +7501,7 @@
    "src/components/RolePanelsEditor.tsx",
    "src/lib/panels.functions.ts",
    "src/lib/agents.catalog.ts",
+   "src/lib/requisitions.server.ts",
    "src/components/desk/CandidateThreads.tsx",
    "src/lib/agents.functions.ts",
    "src/lib/step-up-client.ts",
@@ -8266,7 +8268,7 @@
   "nodeImports": false
  },
  "src/routes/requisitions.$id.tsx": {
-  "lines": 2064,
+  "lines": 2068,
   "deps": [
    "src/lib/year-band.ts",
    "src/lib/job-channels.ts",

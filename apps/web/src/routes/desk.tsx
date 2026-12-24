@@ -92,6 +92,9 @@ import { getInterviewPlan } from "@/lib/interview-plan.functions";
 import { RolePanelsEditor } from "@/components/RolePanelsEditor";
 import { getPanelChoices } from "@/lib/panels.functions";
 import { AGENT_LABEL, stepDisplayName } from "@/lib/agents.catalog";
+
+/** A requisition status as the approval server function takes it. */
+type ReqStatusValue = import("@/lib/requisitions.server").ReqStatus;
 import {
   AboutChip,
   CandidateFilter,
@@ -1061,6 +1064,8 @@ function RequisitionApprovalCard({
       refresh();
     } catch (e) {
       toast.error(errorToastMessage(e, "Could not save"));
+      // The card may be out of date (another tab or person acted): show the live state.
+      refresh();
     } finally {
       setBusy(false);
     }
@@ -1276,7 +1281,12 @@ function RequisitionApprovalCard({
                 void run(
                   () =>
                     advanceRequisition({
-                      data: { id: requisition.id, status: "pending_dh", comment: null },
+                      data: {
+                        id: requisition.id,
+                        status: "pending_dh",
+                        comment: null,
+                        seen: requisition.status as ReqStatusValue,
+                      },
                     }),
                   "Resubmitted for approval",
                 )
@@ -1298,6 +1308,7 @@ function RequisitionApprovalCard({
                         id: requisition.id,
                         status: step.next,
                         comment: comment.trim() || null,
+                        seen: requisition.status as ReqStatusValue,
                       },
                     }),
                   // The server decides the hop (one-level approval): say where it landed.
