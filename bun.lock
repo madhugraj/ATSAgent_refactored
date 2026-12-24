@@ -164,6 +164,7 @@
         "@ats/db": "workspace:*",
         "@ats/desk-core": "workspace:*",
         "@ats/observability": "workspace:*",
+        "@ats/std": "workspace:*",
         "@ats/storage": "workspace:*",
         "@react-email/components": "^1.0.12",
         "@react-email/render": "^2.2.0",

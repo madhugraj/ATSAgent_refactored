@@ -3047,12 +3047,13 @@
   "nodeImports": false
  },
  "src/lib/email-outbox.server.ts": {
-  "lines": 523,
+  "lines": 526,
   "deps": [
    "src/server/org-scope.ts",
    "src/server/db.ts",
    "drizzle/schema.ts",
    "src/lib/email-templates/send-email.ts",
+   "src/lib/candidates/identity-normalise.ts",
    "src/lib/email-settings.shared.ts",
    "src/server/desk/desk.server.ts",
    "src/lib/local-inbox.server.ts",
@@ -4067,8 +4068,10 @@
   "nodeImports": false
  },
  "src/lib/jd-requirements.ts": {
-  "lines": 485,
-  "deps": [],
+  "lines": 486,
+  "deps": [
+   "src/lib/year-band.ts"
+  ],
   "ext": [
    "zod"
   ],
@@ -6380,7 +6383,7 @@
   "nodeImports": false
  },
  "src/lib/user-manual.ts": {
-  "lines": 802,
+  "lines": 803,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -6626,7 +6629,7 @@
   "nodeImports": false
  },
  "src/routes/__root.tsx": {
-  "lines": 185,
+  "lines": 193,
   "deps": [
    "UNRESOLVED:../styles.css?url",
    "src/components/Brand.tsx",
@@ -7244,8 +7247,10 @@
   "nodeImports": false
  },
  "src/routes/candidates.$id.tsx": {
-  "lines": 863,
+  "lines": 875,
   "deps": [
+   "src/lib/job-channels.ts",
+   "src/lib/candidates/identity-normalise.ts",
    "src/components/CvPreview.tsx",
    "src/components/candidate-profile.tsx",
    "src/lib/route-guard.ts",
@@ -7307,8 +7312,9 @@
   "nodeImports": false
  },
  "src/routes/candidates.index.tsx": {
-  "lines": 1628,
+  "lines": 1629,
   "deps": [
+   "src/lib/candidates/identity-normalise.ts",
    "src/lib/candidates/email.ts",
    "src/components/CvPreview.tsx",
    "src/lib/data.ts",
@@ -7807,7 +7813,7 @@
   "nodeImports": false
  },
  "src/routes/jd-import.tsx": {
-  "lines": 409,
+  "lines": 414,
   "deps": [
    "src/components/ats.tsx",
    "src/components/ui/badge.tsx",
@@ -7855,7 +7861,7 @@
   "nodeImports": false
  },
  "src/routes/matching.tsx": {
-  "lines": 1791,
+  "lines": 1845,
   "deps": [
    "src/lib/year-band.ts",
    "src/lib/route-guard.ts",
@@ -8256,9 +8262,10 @@
   "nodeImports": false
  },
  "src/routes/requisitions.$id.tsx": {
-  "lines": 2045,
+  "lines": 2064,
   "deps": [
    "src/lib/year-band.ts",
+   "src/lib/job-channels.ts",
    "src/lib/jd-quality.ts",
    "src/lib/route-guard.ts",
    "src/lib/work-mode.ts",
@@ -8309,7 +8316,7 @@
   "nodeImports": false
  },
  "src/routes/requisitions.index.tsx": {
-  "lines": 1128,
+  "lines": 1148,
   "deps": [
    "src/lib/year-band.ts",
    "src/lib/requisitions.functions.ts",
@@ -9820,7 +9827,7 @@
   "nodeImports": false
  },
  "src/server/candidates/archive-import.server.ts": {
-  "lines": 658,
+  "lines": 669,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -9973,8 +9980,9 @@
   "nodeImports": false
  },
  "src/server/candidates/profile-match.server.ts": {
-  "lines": 1588,
+  "lines": 1589,
   "deps": [
+   "src/lib/year-band.ts",
    "src/server/candidates/cv-facts.server.ts",
    "drizzle/schema.ts",
    "src/lib/jd-requirements.ts",

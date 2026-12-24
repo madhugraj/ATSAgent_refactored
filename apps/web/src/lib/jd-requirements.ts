@@ -4,6 +4,7 @@
  * no database, no AI — the server modules build on these.
  */
 import { z } from "zod";
+import { yearBandLabel } from "./year-band";
 
 import type { Pay, RequirementProfile } from "@ats/db/server";
 
@@ -384,7 +385,7 @@ export function profileRows(p: RequirementProfile): { label: string; value: stri
     {
       label: "Experience",
       value: p.experienceYears
-        ? `${p.experienceYears.min ?? 0}–${p.experienceYears.max ?? "+"} yrs`
+        ? yearBandLabel(p.experienceYears.min ?? 0, p.experienceYears.max ?? Infinity, "yrs")
         : "—",
     },
     { label: "Hiring client", value: p.hiringClient ?? "—" },
