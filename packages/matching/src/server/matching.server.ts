@@ -352,10 +352,90 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Placeholder the scorer reads wherever the candidate's own name stood. */
 export const CANDIDATE_NAME_PLACEHOLDER = "[Candidate]";
 
+/** Placeholder the scorer reads wherever a personal detail (gender, age, birth date…) stood. */
+export const PERSONAL_DETAIL_PLACEHOLDER = "[personal detail]";
+
+/**
+ * Personal-details labels CVs carry ("Gender: Male", "DOB: 12/03/1979",
+ * "Marital Status: Married", "Father's Name: …"). Nationality and citizenship
+ * are left: they can be the CV's only right-to-work evidence, and the scorers
+ * are told to ignore nationality itself.
+ */
+const PERSONAL_LABELS = [
+  "gender",
+  "sex",
+  "date\\s+of\\s+birth",
+  "d\\.?\\s?o\\.?\\s?b\\.?",
+  "birth\\s*date",
+  "birthday",
+  "born(?:\\s+on)?",
+  "age",
+  "marital\\s+status",
+  "civil\\s+status",
+  "religion",
+  "caste",
+  "community",
+  "father'?s?\\s+name",
+  "mother'?s?\\s+name",
+  "husband'?s?\\s+name",
+  "spouse'?s?(?:\\s+name)?",
+  "wife'?s?\\s+name",
+  "no\\.?\\s+of\\s+children",
+  "number\\s+of\\s+children",
+  "children",
+  "blood\\s+group",
+  "height",
+  "weight",
+].join("|");
+
+// A label at the start of a line or after a separator (|, •, ;, a tab or a
+// wide gap), then ":" / "-" and its value up to the next separator or line end.
+const PERSONAL_LINE = new RegExp(
+  `(^|[|•·;\\t]|\\s{2,})(\\s*[-*•]?\\s*)(?:${PERSONAL_LABELS})\\s*[:：\\-–—]\\s*[^|•·;\\t\\n]*?(?=\\s{2,}|[|•·;\\t\\n]|$)`,
+  "gimu",
+);
+
+/**
+ * The CV without personal details that are not evidence of the work: labelled
+ * gender, birth date, age, marital status, religion, caste, family names,
+ * blood group, height and weight; "born 1979" / "born on 12 March 1979";
+ * "aged 45" / "45 years old"; the words male / female (not "male connector");
+ * Mr / Mrs / Ms / Miss before a name; and the year after "graduated" or
+ * "class of" (an age proxy). Pronouns are prose and stay.
+ * Pure — unit-tested in scripts/scoring-fairness.test.ts.
+ */
+export function redactPersonalDetails(text: string | null | undefined): string | null {
+  if (!text) return text ?? null;
+  const P = PERSONAL_DETAIL_PLACEHOLDER;
+  return (
+    text
+      .replace(PERSONAL_LINE, (_m, lead: string, bullet: string) => `${lead}${bullet}${P}`)
+      .replace(
+        /\bborn\s+(?:on\s+|in\s+)?(?:\d{1,2}(?:st|nd|rd|th)?[\s./-]+)?(?:[A-Za-z]{3,9}\.?[\s,./-]+)?(?:\d{1,2}(?:st|nd|rd|th)?[\s,./-]+)?(?:19|20)\d\d\b/gi,
+        P,
+      )
+      .replace(/\baged\s+\d{2}\b|\b\d{2}\s*(?:years?|yrs?)\s+old\b/gi, P)
+      .replace(
+        /\b(?:fe)?males?\b(?![\s-]*(?:connectors?|plugs?|sockets?|threads?|headers?|pins?|ends?|adapters?|fittings?|jacks?|to[\s-]+(?:fe)?male)\b)/gi,
+        P,
+      )
+      .replace(
+        /\b(graduated(?:\s+in)?|class\s+of|batch\s+of|passed\s+out(?:\s+in)?)\s+(?:19|20)\d\d\b/gi,
+        "$1",
+      )
+      // "Ms Excel" / "Ms Office" are Microsoft products, not a title.
+      .replace(
+        /\b(?:Mr|Mrs|Ms|Miss|Mx)\.?\s+(?=\p{Lu})(?!(?:Office|Excel|Word|PowerPoint|Access|Project|Outlook|Visio|SQL|Teams|Dynamics|Azure|Windows|Exchange|SharePoint)\b)/gu,
+        "",
+      )
+  );
+}
+
 /**
  * Text the scorer reads, without the candidate's identity: their full name
- * (either order, any case, any spacing), email addresses, phone numbers and
- * profile handles that carry a name (LinkedIn, X/Twitter, GitHub paths).
+ * (either order, any case, any spacing), email addresses, phone numbers,
+ * profile handles that carry a name (LinkedIn, X/Twitter, GitHub paths) and
+ * personal details (redactPersonalDetails).
  */
 export function redactIdentity(
   text: string | null | undefined,
@@ -403,7 +483,7 @@ export function redactIdentity(
       CANDIDATE_NAME_PLACEHOLDER,
     );
   }
-  return out;
+  return redactPersonalDetails(out);
 }
 
 /**

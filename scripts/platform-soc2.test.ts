@@ -63,13 +63,21 @@ describe("SOC 2 status parsing", () => {
   });
 });
 
+describe("platform super users are never self-claimed", () => {
+  test("there is no in-app claim: no endpoint, no claimable flag, no button", () => {
+    expect(read("src/lib/platform.functions.ts")).not.toMatch(/claimSuperUser|claimable/);
+    expect(read("src/routes/platform.tsx")).not.toMatch(/Claim super-user/);
+    expect(read("src/hooks/useNavCtx.ts")).not.toMatch(/claimable/);
+  });
+});
+
 describe("SOC 2 status access", () => {
   test("the menu item sits in the Platform group and shows to super users only", () => {
     const group = NAV_GROUPS.find((g) => g.heading === "Platform")!;
     const item = group.items.find((i) => i.to === "/platform-soc2")!;
     expect(item).toBeDefined();
     const ctx = (isSuperUser: boolean) =>
-      ({ isSuperUser, claimable: !isSuperUser, isOwner: true, governance: true }) as never;
+      ({ isSuperUser, isOwner: true, governance: true }) as never;
     expect(item.show(ctx(true))).toBe(true);
     expect(item.show(ctx(false))).toBe(false);
     expect(NAV_EXEMPT_PREFIXES).toContain("/platform-soc2");

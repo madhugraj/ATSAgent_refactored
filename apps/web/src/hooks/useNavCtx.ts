@@ -21,7 +21,6 @@ export type NavCtx = {
   governance: boolean;
   leadership: boolean;
   isSuperUser: boolean;
-  claimable: boolean;
   capabilities: string[];
 };
 
@@ -33,7 +32,6 @@ const BASELINE: NavCtx = {
   governance: false,
   leadership: false,
   isSuperUser: false,
-  claimable: false,
   capabilities: [...CAPABILITIES],
 };
 
@@ -63,7 +61,7 @@ export function useCapabilities() {
 
 export function useNavCtx(): NavCtx {
   const { org, membership, roles, isOwner, isLoading } = useOrg();
-  const { isSuperUser, claimable } = usePlatform();
+  const { isSuperUser } = usePlatform();
   const { capabilities } = useCapabilities();
 
   if (isLoading) return BASELINE; // recruiter journey until roles resolve — nothing flash-gates
@@ -92,7 +90,6 @@ export function useNavCtx(): NavCtx {
     leadership:
       isSuperUser || isOwner || roles.some((r) => r === "president_cbo" || r === "hr_head"),
     isSuperUser,
-    claimable,
     // While the capability read is in flight, useCapabilities hands back the
     // full set so nothing flash-gates. Non-org visitors keep the full set too:
     // their items are hidden by inOrg anyway.
