@@ -388,6 +388,7 @@ src/lib/route-guard.ts,web/src,web,planned,apps/web/src/lib/route-guard.ts
 src/lib/salary-benchmark.functions.ts,web/server-fn,web,planned,apps/web/src/lib/salary-benchmark.functions.ts
 src/lib/salary-benchmark.server.ts,offers,server,moved,packages/offers/src/server/salary-benchmark.server.ts
 src/lib/sanitize-untrusted.ts,ai,shared,moved,packages/ai/src/shared/sanitize-untrusted.ts
+src/lib/score-reuse.server.ts,matching,server,planned,apps/web/src/lib/score-reuse.server.ts
 src/lib/scorecard-chase.server.ts,interviews,server,planned,apps/web/src/lib/scorecard-chase.server.ts
 src/lib/scoring-lease.server.ts,matching,server,moved,packages/matching/src/server/scoring-lease.server.ts
 src/lib/scoring-rules.ts,matching,shared,moved,packages/matching/src/shared/scoring-rules.ts

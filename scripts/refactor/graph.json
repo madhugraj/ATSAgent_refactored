@@ -4313,7 +4313,7 @@
   "nodeImports": false
  },
  "src/lib/matching.functions.ts": {
-  "lines": 1031,
+  "lines": 1090,
   "deps": [
    "src/lib/ai-timeouts.ts",
    "src/server/db.ts",
@@ -4331,6 +4331,7 @@
    "src/lib/org-context.server.ts",
    "src/server/org-ontology.server.ts",
    "src/lib/org-ontology.ts",
+   "src/lib/score-reuse.server.ts",
    "src/lib/stage-events.server.ts",
    "src/server/audit.ts"
   ],
@@ -4343,7 +4344,7 @@
   "nodeImports": false
  },
  "src/lib/matching.server.ts": {
-  "lines": 647,
+  "lines": 655,
   "deps": [
    "src/server/agents/injection.ts",
    "src/lib/ai-gateway.server.ts",
@@ -5810,6 +5811,22 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/lib/score-reuse.server.ts": {
+  "lines": 150,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/server/db.ts",
+   "src/lib/ai-gateway.server.ts",
+   "src/lib/org-context.server.ts",
+   "src/lib/matching.server.ts"
+  ],
+  "ext": [
+   "node:crypto",
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": true
+ },
  "src/lib/scorecard-chase.server.ts": {
   "lines": 288,
   "deps": [
@@ -6213,7 +6230,7 @@
   "nodeImports": false
  },
  "src/lib/user-manual.ts": {
-  "lines": 789,
+  "lines": 790,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -7665,7 +7682,7 @@
   "nodeImports": false
  },
  "src/routes/matching.tsx": {
-  "lines": 1570,
+  "lines": 1591,
   "deps": [
    "src/lib/route-guard.ts",
    "src/hooks/useNavCtx.ts",
@@ -10463,7 +10480,7 @@
   "nodeImports": true
  },
  "src/server/rls-tables.ts": {
-  "lines": 148,
+  "lines": 149,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -11358,7 +11375,7 @@
   "nodeImports": false
  },
  "drizzle/schema.ts": {
-  "lines": 6225,
+  "lines": 6253,
   "deps": [
    "src/server/crypto.ts",
    "src/lib/interview-plan.ts",
