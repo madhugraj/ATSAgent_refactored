@@ -1,0 +1,16 @@
+{
+  "agent": "followup",
+  "version": "1.7.2",
+  "rules": "Operating rules:",
+  "context": null,
+  "messages": [
+    {
+      "role": "user",
+      "content": "Daily follow-up."
+    },
+    {
+      "role": "tool",
+      "content": "[]"
+    }
+  ]
+}

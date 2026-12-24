@@ -49,3 +49,4 @@ services/ai-core/tests/golden/service-replies.json
 # Browser extension — shipped plain JS, unchanged (map §4); a reformat
 # would be a content change to shipped code.
 apps/extension/
+services/agents/tests/golden/turns.json

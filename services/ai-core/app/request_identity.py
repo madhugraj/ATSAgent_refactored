@@ -19,7 +19,7 @@ them; ``install_log_identity`` makes every handler print them at the end of
 the line as ``org_id=<uuid> request_id=<id>`` (``-`` outside a request). The
 charset rule above keeps a logged id from breaking or forging a log line.
 
-This module is the same in parser, matching-ml, analytics-ml and ai-core.
+This module is the same in every deployed service.
 """
 
 from __future__ import annotations

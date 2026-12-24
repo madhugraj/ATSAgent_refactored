@@ -23,7 +23,6 @@ import { z } from "zod";
 
 import {
   aiAgentStep,
-  INJECTION_RULES,
   INVALID_TOOL_ARGS,
   toolParameters,
   untrusted,
@@ -61,7 +60,7 @@ import {
   runDefinition,
   studioTestDefinitions,
 } from "./blueprints.server";
-import { ensureDefinition, manifestHash, RUNTIME_RULES } from "./manifest.server";
+import { ensureDefinition, manifestHash } from "./manifest.server";
 import { looksLikeInjection } from "./injection";
 import { decideToolCall, loadPolicy } from "./policy";
 import { AGENT_CAPABILITY_MESSAGE, agentGatedOff, getTool, type ToolContext } from "./registry";
@@ -184,30 +183,14 @@ export function limitReached(r: {
   return null;
 }
 
-/**
- * What the model re-reads each turn (pure; unit-tested): the run's own record
- * keeps everything, but tool results older than the last `keep` messages are
- * shortened — a long run's cost no longer grows with every earlier result.
- * Untrusted fences stay intact around what is kept.
- */
-export function compactForModel(transcript: AgentMessage[], keep = 8, max = 700): AgentMessage[] {
-  const cut = transcript.length - keep;
-  return transcript.map((m, i) => {
-    if (i >= cut || m.role !== "tool" || m.content.length <= max) return m;
-    const note = `\n[… shortened: ${m.content.length - max} more characters are in the run trail]`;
-    const fenced = /^(<untrusted_data[^>]*>\n)([\s\S]*)(\n<\/untrusted_data>)$/.exec(m.content);
-    const content = fenced
-      ? `${fenced[1]}${fenced[2]!.slice(0, max)}${note}${fenced[3]}`
-      : `${m.content.slice(0, max)}${note}`;
-    return { ...m, content };
-  });
-}
-
-/** Said to the model once when its reply was cut off at the output limit without a tool call. */
-export const CUT_OFF_NUDGE =
-  "Your last reply was cut off at the length limit before you did anything. Do not think out loud or repeat your reasoning: call the next tool now, or, if you are finished, reply with a short summary.";
-export const CUT_OFF_MESSAGE =
-  "The agent's replies were cut off at the length limit twice without acting. Try again; if it repeats, the agent's instructions need a look.";
+import {
+  compactForModel,
+  CUT_OFF_MESSAGE,
+  CUT_OFF_NUDGE,
+  nextMove,
+  prepareTurn,
+} from "./reasoning.server";
+export { compactForModel, CUT_OFF_MESSAGE, CUT_OFF_NUDGE };
 
 type AgentRun = typeof agentRuns.$inferSelect;
 type PendingCall = { taskId: string; call: AgentToolCall };
@@ -2123,7 +2106,7 @@ async function driveRun(run: AgentRun): Promise<"done" | "awaiting" | "yielded" 
       parameters: toolParameters(HITL_TOOLS[name].input),
     })),
   ];
-  let system = `${INJECTION_RULES}\n\n${RUNTIME_RULES}\n\n${def.system}`;
+  let context: string | null = null;
 
   // Consumers of the organisation profile read it here, once per run, and the
   // run records exactly which approved version it saw (docs/org-context-agent-plan.md, O2).
@@ -2134,7 +2117,7 @@ async function driveRun(run: AgentRun): Promise<"done" | "awaiting" | "yielded" 
       audience: "internal",
       purpose: "agent",
     });
-    system = `${system}\n\n${untrusted("organisation_profile", ctxBlock.blocks)}`;
+    context = untrusted("organisation_profile", ctxBlock.blocks);
     if (ctxBlock.versionId && !run.orgProfileVersionId) {
       await db
         .update(agentRuns)
@@ -2209,10 +2192,10 @@ async function driveRun(run: AgentRun): Promise<"done" | "awaiting" | "yielded" 
         .where(eq(agentRuns.id, run.id));
     }
 
+    const turnInput = await prepareTurn(def, run.orgId, transcript, context);
     const started = Date.now();
     const res = await aiAgentStep({
-      system,
-      messages: compactForModel(transcript),
+      ...turnInput,
       tools: specs,
       orgId: run.orgId,
       feature: def.feature,
@@ -2262,18 +2245,15 @@ async function driveRun(run: AgentRun): Promise<"done" | "awaiting" | "yielded" 
     transcript.push({ role: "assistant", content: res.text, toolCalls: res.toolCalls });
 
     if (!res.toolCalls.length) {
-      // Cut off at the output limit is not an answer (a real run thought aloud until it
-      // ran out, never called its tool and was marked done with the fragment as its
-      // summary): nudge once, then fail with the reason instead of a false "done".
-      if (res.stopReason === "max_tokens") {
-        const nudged = transcript.some((m) => m.role === "user" && m.content === CUT_OFF_NUDGE);
-        if (nudged) {
-          await save(run, transcript, null, stepCount, tokensUsed);
-          await finish(run, "failed", null, CUT_OFF_MESSAGE);
-          return "failed";
-        }
-        transcript.push({ role: "user", content: CUT_OFF_NUDGE });
+      const next = await nextMove(def, run.orgId, res.stopReason, transcript);
+      if (next.move === "nudge") {
+        transcript.push({ role: "user", content: next.message });
         continue;
+      }
+      if (next.move === "give_up") {
+        await save(run, transcript, null, stepCount, tokensUsed);
+        await finish(run, "failed", null, next.message);
+        return "failed";
       }
       await save(run, transcript, null, stepCount, tokensUsed);
       await finish(run, "done", res.text.trim() || "Done.", null);

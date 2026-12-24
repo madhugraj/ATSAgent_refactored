@@ -1,0 +1,6 @@
+{
+  "agent": "followup",
+  "version": "1.7.2",
+  "stopReason": "max_tokens",
+  "nudged": false
+}

@@ -177,7 +177,7 @@ We credit reporters in release notes on request.
   (`@ats/security/server`), which keeps every `safeFetch` guard (http/https, no credentials in the
   URL, method allow-list, every address vetted and the connection pinned, no redirects followed,
   the timeout) and differs in one way: the URL's origin must be exactly one that
-  `PARSER_SHADOW_URL`, `MATCHING_SHADOW_URL`, `ANALYTICS_SHADOW_URL` or `AI_CORE_URL` configures, and for that
+  `PARSER_SHADOW_URL`, `MATCHING_SHADOW_URL`, `ANALYTICS_SHADOW_URL`, `AI_CORE_URL` or `AGENTS_SERVICE_URL` configures, and for that
   origin private-network addresses (RFC 1918, shared/CGNAT, IPv6 unique-local) are allowed.
   The allow-list is read from deployment configuration on every call, never from request data
   or an argument. Loopback, link-local (cloud metadata) and reserved addresses stay refused even
@@ -760,6 +760,7 @@ released letter prints that photo and the ID masked to its last four characters
 ## Python services in the Helm chart (Phase 9c)
 
 - `ai-core` (the AI gateway's provider calls) is not deployed and is off by default: the gateway calls it only for features named in `AI_CORE_FEATURES`. It is the one Python service that receives an organisation's AI key, with each call, in memory only. The gateway never logs a request, a reply or an error's text from it.
+- `agents` (an agent's instructions and next-step choices) is not deployed and is off by default: the runtime asks it only for agents named in `AGENTS_IN_PYTHON`. It receives a run's text but no keys and cannot act. The runtime refuses its answer unless the instructions are the registered ones and untrusted text is still fenced.
 - `parser-py`, `matching-ml` and `analytics-ml` each have a mode in the chart (`off`, `shadow`, `on`); all are `off` by default and in production values. `off` renders nothing and gives the app no URL, so no request leaves the app for that service.
 - Isolation, per service: a ClusterIP Service only (no gateway route); a NetworkPolicy allowing ingress only from the app pods on 8080 and **denying all egress**; `automountServiceAccountToken: false`; non-root, no privilege escalation, all capabilities dropped, read-only root filesystem; no database URL and no AI provider key.
 - Credentials: each service reads `SERVICE_TOKENS` from its own pre-created secret (its row of `service_tokens`); no token is shared between services or with the parser worker's `PARSER_TOKEN`. The chart never creates these secrets.

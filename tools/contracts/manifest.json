@@ -142,5 +142,35 @@
     "service": "ai-core",
     "module": "apps/web/src/lib/service-identity.contract.ts",
     "export": "ServiceRequestHeaders"
+  },
+  {
+    "id": "AgentPrepareRequest",
+    "service": "agents",
+    "module": "apps/web/src/lib/agent-reasoning.contract.ts",
+    "export": "AgentPrepareRequest"
+  },
+  {
+    "id": "AgentPrepareReply",
+    "service": "agents",
+    "module": "apps/web/src/lib/agent-reasoning.contract.ts",
+    "export": "AgentPrepareReply"
+  },
+  {
+    "id": "AgentNextRequest",
+    "service": "agents",
+    "module": "apps/web/src/lib/agent-reasoning.contract.ts",
+    "export": "AgentNextRequest"
+  },
+  {
+    "id": "AgentNextReply",
+    "service": "agents",
+    "module": "apps/web/src/lib/agent-reasoning.contract.ts",
+    "export": "AgentNextReply"
+  },
+  {
+    "id": "ServiceRequestHeaders",
+    "service": "agents",
+    "module": "apps/web/src/lib/service-identity.contract.ts",
+    "export": "ServiceRequestHeaders"
   }
 ]
