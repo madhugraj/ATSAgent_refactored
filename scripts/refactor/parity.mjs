@@ -63,6 +63,8 @@ const EXCLUDED = {
     "refactor rule 5: never copy test_data/; fixture, unreferenced by the suite (89/89 green without it)",
   "test_data/Offer Letter - Template.pdf":
     "refactor rule 5: never copy test_data/; fixture, unreferenced by the suite (89/89 green without it)",
+  "docs/release-notes/2026-12-15.md":
+    "public repo: names the production host, Helm release, namespace, database owner role and revision numbers; withheld at sync 30d0f1f pending the product owner",
 };
 
 /**
@@ -131,6 +133,10 @@ for (const f of sourceFiles) {
   }
   const target = mapPath(f);
   if (target && newFiles.has(target)) continue;
+  // Perf evidence: b330f00 (2026-12-14) renamed live's customer-named folder to pilot/
+  // (the public repo must not name the customer), so match it without spelling it out.
+  const evidence = f.match(/^docs\/perf-evidence\/[^/]+\/(ev-[\w-]+\.json)$/);
+  if (evidence && newFiles.has(`apps/web/docs/perf-evidence/pilot/${evidence[1]}`)) continue;
   // Moved since bootstrap: the inventory (observed, kept fresh in CI) records
   // the package path; migrations/drizzle live in packages/db.
   const moved = movedTo.get(f) ?? (f.startsWith("drizzle/") ? `packages/db/${f}` : null);
