@@ -443,6 +443,7 @@ src/lib/work-email.ts,auth,shared,moved,packages/auth/src/shared/work-email.ts
 src/lib/work-mode.ts,requisitions,shared,moved,packages/requisitions/src/shared/work-mode.ts
 src/lib/workflow-profile.functions.ts,web/server-fn,web,planned,apps/web/src/lib/workflow-profile.functions.ts
 src/lib/workflow-templates.ts,agents,shared,planned,apps/web/src/lib/workflow-templates.ts
+src/lib/year-band.ts,std,shared,moved,packages/std/src/shared/year-band.ts
 src/routeTree.gen.ts,web/src,web,planned,apps/web/src/routeTree.gen.ts
 src/router.tsx,web/src,web,planned,apps/web/src/router.tsx
 src/routes/__root.tsx,web/src,web,planned,apps/web/src/routes/__root.tsx

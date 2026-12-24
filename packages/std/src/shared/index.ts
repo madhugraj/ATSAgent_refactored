@@ -19,3 +19,4 @@ export * from "./career-ladder";
 export * from "./meeting-ref";
 export * from "./vtt";
 export * from "./search-text";
+export * from "./year-band";

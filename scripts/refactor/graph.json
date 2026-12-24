@@ -1016,8 +1016,9 @@
   "nodeImports": false
  },
  "src/components/RolePeek.tsx": {
-  "lines": 140,
+  "lines": 144,
   "deps": [
+   "src/lib/year-band.ts",
    "src/lib/data.ts",
    "src/components/ui/button.tsx",
    "src/lib/pay-visibility.ts",
@@ -1483,8 +1484,9 @@
   "nodeImports": false
  },
  "src/components/job-card.tsx": {
-  "lines": 546,
+  "lines": 547,
   "deps": [
+   "src/lib/year-band.ts",
    "src/components/ui/button.tsx"
   ],
   "ext": [
@@ -1598,8 +1600,9 @@
   "nodeImports": false
  },
  "src/components/salary-benchmark.tsx": {
-  "lines": 265,
+  "lines": 267,
   "deps": [
+   "src/lib/year-band.ts",
    "src/lib/data.ts",
    "src/lib/salary-benchmark.functions.ts",
    "src/lib/career-ladder.ts",
@@ -5905,8 +5908,9 @@
   "nodeImports": false
  },
  "src/lib/salary-benchmark.server.ts": {
-  "lines": 247,
+  "lines": 248,
   "deps": [
+   "src/lib/year-band.ts",
    "src/lib/career-ladder.ts",
    "src/lib/ai-gateway.server.ts"
   ],
@@ -6191,8 +6195,9 @@
   "nodeImports": false
  },
  "src/lib/shortlist.ts": {
-  "lines": 213,
+  "lines": 214,
   "deps": [
+   "src/lib/year-band.ts",
    "src/lib/data.ts"
   ],
   "ext": [],
@@ -6495,6 +6500,13 @@
   "deps": [
    "drizzle/schema.ts"
   ],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/year-band.ts": {
+  "lines": 35,
+  "deps": [],
   "ext": [],
   "serverFn": false,
   "nodeImports": false
@@ -7151,8 +7163,9 @@
   "nodeImports": false
  },
  "src/routes/apply.$id.tsx": {
-  "lines": 276,
+  "lines": 275,
   "deps": [
+   "src/lib/year-band.ts",
    "src/components/Brand.tsx",
    "src/components/ui/button.tsx",
    "src/components/ui/input.tsx",
@@ -7442,8 +7455,9 @@
   "nodeImports": false
  },
  "src/routes/desk.tsx": {
-  "lines": 5214,
+  "lines": 5224,
   "deps": [
+   "src/lib/year-band.ts",
    "src/lib/route-guard.ts",
    "src/lib/desk-view.ts",
    "src/components/AgentMarkdown.tsx",
@@ -7611,8 +7625,9 @@
   "nodeImports": false
  },
  "src/routes/ijp.tsx": {
-  "lines": 272,
+  "lines": 273,
   "deps": [
+   "src/lib/year-band.ts",
    "src/lib/data.ts",
    "src/lib/route-guard.ts",
    "src/lib/requisitions.functions.ts",
@@ -7840,8 +7855,9 @@
   "nodeImports": false
  },
  "src/routes/matching.tsx": {
-  "lines": 1785,
+  "lines": 1791,
   "deps": [
+   "src/lib/year-band.ts",
    "src/lib/route-guard.ts",
    "src/hooks/useNavCtx.ts",
    "src/lib/data.ts",
@@ -8240,8 +8256,9 @@
   "nodeImports": false
  },
  "src/routes/requisitions.$id.tsx": {
-  "lines": 2044,
+  "lines": 2045,
   "deps": [
+   "src/lib/year-band.ts",
    "src/lib/jd-quality.ts",
    "src/lib/route-guard.ts",
    "src/lib/work-mode.ts",
@@ -8292,8 +8309,9 @@
   "nodeImports": false
  },
  "src/routes/requisitions.index.tsx": {
-  "lines": 1127,
+  "lines": 1128,
   "deps": [
+   "src/lib/year-band.ts",
    "src/lib/requisitions.functions.ts",
    "src/lib/route-guard.ts",
    "src/hooks/useRoles.ts",
@@ -9258,8 +9276,9 @@
   "nodeImports": false
  },
  "src/server/agents/tools-expert.ts": {
-  "lines": 108,
+  "lines": 109,
   "deps": [
+   "src/lib/year-band.ts",
    "drizzle/schema.ts",
    "src/lib/expert-brief.ts",
    "src/server/db.ts",
@@ -9705,8 +9724,9 @@
   "nodeImports": false
  },
  "src/server/boards/linkedin.ts": {
-  "lines": 244,
+  "lines": 245,
   "deps": [
+   "src/lib/year-band.ts",
    "src/server/safe-fetch.ts",
    "src/lib/linkedin.server.ts",
    "src/server/boards/types.ts"
@@ -10179,8 +10199,10 @@
   "nodeImports": false
  },
  "src/server/distribution/content.ts": {
-  "lines": 388,
-  "deps": [],
+  "lines": 389,
+  "deps": [
+   "src/lib/year-band.ts"
+  ],
   "ext": [],
   "serverFn": false,
   "nodeImports": false
@@ -10852,7 +10874,7 @@
   "nodeImports": false
  },
  "src/server/thesaurus/thesaurus.server.ts": {
-  "lines": 1825,
+  "lines": 1846,
   "deps": [
    "drizzle/schema.ts",
    "src/lib/term-norm.ts",
