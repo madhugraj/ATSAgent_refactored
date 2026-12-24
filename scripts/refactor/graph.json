@@ -2075,7 +2075,7 @@
   "nodeImports": false
  },
  "src/lib/agents-observability.functions.ts": {
-  "lines": 963,
+  "lines": 964,
   "deps": [
    "src/server/agents/run-messages.ts",
    "src/server/db.ts",
@@ -2178,7 +2178,7 @@
   "nodeImports": false
  },
  "src/lib/ai-gateway.server.ts": {
-  "lines": 3134,
+  "lines": 3180,
   "deps": [
    "src/server/ai-priority.ts",
    "src/server/db.ts",
@@ -8590,7 +8590,7 @@
   "nodeImports": true
  },
  "src/server/agents/activity-report.server.ts": {
-  "lines": 230,
+  "lines": 235,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -8665,7 +8665,7 @@
   "nodeImports": true
  },
  "src/server/agents/definitions.ts": {
-  "lines": 2056,
+  "lines": 2063,
   "deps": [
    "src/server/voice/call-prompt.ts",
    "src/server/voice/negotiation-call-tools.ts",
@@ -8773,7 +8773,7 @@
   "nodeImports": false
  },
  "src/server/agents/health.server.ts": {
-  "lines": 2661,
+  "lines": 2684,
   "deps": [
    "src/server/voice/guard/checks.ts",
    "src/lib/job-channels.ts",
@@ -8782,6 +8782,7 @@
    "src/lib/voice-quality.ts",
    "drizzle/schema.ts",
    "src/server/agents/policy.ts",
+   "src/server/agents/run-messages.ts",
    "src/server/audit.ts",
    "src/server/log.ts",
    "src/server/redteam/check.server.ts",
@@ -9101,7 +9102,7 @@
   "nodeImports": false
  },
  "src/server/agents/run-messages.ts": {
-  "lines": 12,
+  "lines": 25,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -9120,7 +9121,7 @@
   "nodeImports": false
  },
  "src/server/agents/runtime.server.ts": {
-  "lines": 3437,
+  "lines": 3473,
   "deps": [
    "src/server/org-scope.ts",
    "src/lib/money.ts",
@@ -9389,7 +9390,7 @@
   "nodeImports": false
  },
  "src/server/agents/tools-phase2.ts": {
-  "lines": 780,
+  "lines": 819,
   "deps": [
    "src/server/db.ts",
    "drizzle/schema.ts",
@@ -10192,7 +10193,7 @@
   "nodeImports": false
  },
  "src/server/desk/desk.server.ts": {
-  "lines": 7448,
+  "lines": 7449,
   "deps": [
    "src/server/agents/run-messages.ts",
    "src/lib/local-time.ts",

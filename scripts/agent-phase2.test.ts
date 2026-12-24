@@ -729,6 +729,67 @@ describe("screening agent", () => {
   });
 });
 
+describe("screening tools give the ids a run needs (2026-12-16 spend RCA)", () => {
+  const ctx = () => ({
+    orgId,
+    principalUserId: recruiter,
+    runId: crypto.randomUUID(),
+    agentType: "screening" as const,
+    actor: "agent:screening:test",
+  });
+
+  test("get_screening_status returns the applicationId and candidateId", async () => {
+    const id = await application("Ira", "shortlisted", 80, ["Go"]);
+    const [app] = await db
+      .select({ candidateId: applications.candidateId })
+      .from(applications)
+      .where(eq(applications.id, id));
+    const out = (await getTool("get_screening_status")!.run(ctx(), { applicationId: id })) as {
+      applicationId: string;
+      candidateId: string;
+    };
+    expect(out).toMatchObject({ applicationId: id, candidateId: app!.candidateId });
+  });
+
+  test("add_candidate_note takes the applicationId — or an application id passed as candidateId", async () => {
+    const id = await application("Jai", "shortlisted", 80, ["Go"]);
+    const [app] = await db
+      .select({ candidateId: applications.candidateId })
+      .from(applications)
+      .where(eq(applications.id, id));
+    const tool = getTool("add_candidate_note")!;
+    await tool.run(ctx(), tool.input.parse({ applicationId: id, note: "Proceed: strong call." }));
+    // The 16 Dec runs passed the application id as candidateId and got "Candidate not found".
+    await tool.run(ctx(), tool.input.parse({ candidateId: id, note: "Second note." }));
+    const notes = await db
+      .select({ body: schema.candidateNotes.body })
+      .from(schema.candidateNotes)
+      .where(eq(schema.candidateNotes.candidateId, app!.candidateId));
+    expect(notes.map((n) => n.body).sort()).toEqual(["Proceed: strong call.", "Second note."]);
+    expect(() => tool.input.parse({ note: "No id at all" })).toThrow();
+  });
+
+  test("add_candidate_note never reaches another organisation's application", async () => {
+    const { noteCandidateId } = await import("../apps/web/src/server/agents/tools-phase2");
+    const id = await application("Kai", "shortlisted", 80, ["Go"]);
+    await expect(noteCandidateId(otherOrg, { applicationId: id })).rejects.toThrow(
+      "Application not found.",
+    );
+  });
+
+  test("list_applications accepts only real stages, so a guess never reaches the database", async () => {
+    const tool = getTool("list_applications")!;
+    expect(() => tool.input.parse({ requisitionId: reqId, stage: "screening" })).toThrow();
+    expect(() => tool.input.parse({ requisitionId: reqId, stage: "interview" })).toThrow();
+    const id = await application("Lia", "shortlisted", 80, ["Go"]);
+    const rows = (await tool.run(
+      ctx(),
+      tool.input.parse({ requisitionId: reqId, stage: "shortlisted" }),
+    )) as { applicationId: string; candidateId: string }[];
+    expect(rows.map((r) => r.applicationId)).toContain(id);
+  });
+});
+
 describe("follow-up agent", () => {
   test("the daily sweep starts one run per org for the owner", async () => {
     await enable("followup");

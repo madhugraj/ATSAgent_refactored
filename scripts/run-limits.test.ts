@@ -260,3 +260,67 @@ describe("in a run", () => {
     expect(stored.content.length).toBeGreaterThan(2000);
   });
 });
+
+describe("the runtime stops a run going round in circles (2026-12-16 spend RCA)", () => {
+  const call = (name: string, args: unknown, id = crypto.randomUUID()): AgentMessage => ({
+    role: "assistant",
+    content: "",
+    toolCalls: [{ id, name, args }],
+  });
+  const result = (name: string, isError = false): AgentMessage => ({
+    role: "tool",
+    toolCallId: "x",
+    name,
+    content: isError ? "Failed query: …" : "[]",
+    ...(isError ? { isError } : {}),
+  });
+
+  test("a tool failing four times in one run stops it; three do not", async () => {
+    const { stuckOn, LOOP_LIMITS } = await import("../apps/web/src/server/agents/runtime.server");
+    expect(LOOP_LIMITS.toolErrors).toBe(4);
+    const t: AgentMessage[] = [{ role: "user", content: "screen this application" }];
+    for (const stage of ["applied", "screening", "interview"])
+      t.push(call("list_applications", { stage }), result("list_applications", true));
+    expect(stuckOn(t)).toBeNull();
+    t.push(call("list_applications", { stage: "on_hold" }), result("list_applications", true));
+    expect(stuckOn(t)).toBe("list_applications");
+  });
+
+  test("the same call four times stops it even when it does not fail", async () => {
+    const { stuckOn } = await import("../apps/web/src/server/agents/runtime.server");
+    const t: AgentMessage[] = [];
+    for (let i = 0; i < 3; i++)
+      t.push(
+        call("list_applications", { stage: "applied", limit: 50 }),
+        result("list_applications"),
+      );
+    expect(stuckOn(t)).toBeNull();
+    t.push(call("list_applications", { stage: "applied", limit: 50 }));
+    expect(stuckOn(t)).toBe("list_applications");
+  });
+
+  test("a normal screening run is never stopped", async () => {
+    const { stuckOn } = await import("../apps/web/src/server/agents/runtime.server");
+    const t: AgentMessage[] = [
+      call("get_screening_status", { applicationId: "a" }),
+      result("get_screening_status"),
+      call("prepare_screening_kit", { applicationId: "a" }),
+      result("prepare_screening_kit"),
+      call("request_screening_call", { applicationId: "a" }),
+      result("request_screening_call", true),
+      call("send_assessment", { applicationId: "a" }),
+      result("send_assessment"),
+      call("get_screening_status", { applicationId: "a" }),
+      result("get_screening_status"),
+      call("add_candidate_note", { applicationId: "a", note: "Proceed." }),
+      result("add_candidate_note"),
+    ];
+    expect(stuckOn(t)).toBeNull();
+  });
+
+  test("the stop reason is a fixed, vendor-neutral message the screens may show", async () => {
+    const { LOOP_MESSAGE } = await import("@ats/kernel/server");
+    expect(LOOP_MESSAGE).toMatch(/repeating the same failing step/);
+    expect(LOOP_MESSAGE).not.toMatch(/gemini|google|openai|anthropic|claude|list_applications/i);
+  });
+});

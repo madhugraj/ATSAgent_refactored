@@ -377,7 +377,8 @@ export function registerPhase2Agents(): void {
     // score once a person in the pipeline is scored, else the pool ranking, with its
     // source) and the recruiter's decision may be "held" (on hold with a reason).
     // 1.9.5: add_to_pipeline refuses a closed requisition (a closed role takes nobody new).
-    version: "1.9.5",
+    // 1.9.6: tool contracts: list_applications takes only real stages; add_candidate_note takes the applicationId; get_screening_status returns the ids (2026-12-16 spend RCA); no behaviour change.
+    version: "1.9.6",
     owner: "hr_head",
     responsibility:
       "Keeps an approved requisition's pipeline scored, reviewed and full; proposes one ranked final shortlist for a person to decide.",
@@ -470,7 +471,8 @@ export function registerPhase2Agents(): void {
     // 1.10.3: merged with the distribution hand-posting branch's shared tool changes; no behaviour change.
     // 1.11.0: screening kits may ask domain-specific verification questions grounded in the approved organisation profile; request_approval gained the organisation profile subject.
     // 1.11.1: request_approval gained the shortlist subject (tool contract); no behaviour change.
-    version: "1.11.1",
+    // 1.12.0: 2026-12-16 spend RCA: get_screening_status returns applicationId and candidateId and add_candidate_note takes the applicationId (runs passed the application id as candidateId, then hunted through list_applications); list_applications takes only real stages; 150k tokens per stretch (was the 600k default). The runtime now stops a run that repeats a failing step.
+    version: "1.12.0",
     owner: "hr_head",
     responsibility:
       "Moves shortlisted candidates through screening: kits, AI screening calls, assessments, the pay & availability form, reminders and proceed / hold notes.",
@@ -500,6 +502,9 @@ export function registerPhase2Agents(): void {
     ],
     feature: "agent_screening",
     maxSteps: 20,
+    // A normal screening run uses about 20k tokens; 600k per stretch (the
+    // default) let looping runs spend 575k each on 2026-12-16 (RCA).
+    maxTokens: 150_000,
     tools: [
       "get_requisition",
       "list_applications",
@@ -862,7 +867,8 @@ export function registerPhase3Agents(): void {
     // 2.9.0: (RCA REQ-2026-003) after REOFFER_LIMIT declined offers in a week the
     // coordinator stops offering and hands the time to a person; one live run per
     // application; a round already booked is never booked twice.
-    version: "2.9.0",
+    // 2.9.1: tool contracts: list_applications takes only real stages; add_candidate_note takes the applicationId; get_screening_status returns the ids (2026-12-16 spend RCA); no behaviour change.
+    version: "2.9.1",
     owner: "hr_head",
     responsibility:
       "Books the next interview round for candidates who advanced: proposes each round's panel from the panel directory for a person to approve (asking HR to add someone when nobody fits), then free times for that panel, the candidate's choice of time, a meeting link, and invites to both the candidate and the interviewers.",
@@ -1277,7 +1283,8 @@ export function registerPhase3Agents(): void {
     // drafts it from the earlier rounds' feedback (propose_extra_round) for them to edit
     // and approve; approving adds it to the role's plan and moves the candidate into it.
     // 1.4.1: request_approval gained the shortlist subject (tool contract); no behaviour change.
-    version: "1.4.1",
+    // 1.4.2: tool contracts: list_applications takes only real stages and returns ids; add_candidate_note takes the applicationId; get_screening_status returns applicationId and candidateId (2026-12-16 spend RCA); no behaviour change.
+    version: "1.4.2",
     owner: "hiring_manager",
     responsibility:
       "After interview rounds, writes the debrief across all evidence, surfaces disagreements and fairness signals, asks the hiring manager for the hiring decision, and drafts another round when they want one.",

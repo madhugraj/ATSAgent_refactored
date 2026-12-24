@@ -18,7 +18,7 @@ import {
   laterStepStates,
   type CandidateStep,
 } from "./journey-steps";
-import { CEILING_MESSAGE, LEG_LIMIT_MESSAGE } from "../agents/run-messages";
+import { CEILING_MESSAGE, LEG_LIMIT_MESSAGE, LOOP_MESSAGE } from "../agents/run-messages";
 import { localWhen } from "@/lib/local-time";
 import { placeLabel } from "@/lib/work-mode";
 import { AGENT_LABEL, agentDisplayName } from "@/lib/agents.catalog";
@@ -2178,6 +2178,7 @@ async function handleUserMessageInner(
 const SAFE_ERRORS = new Set([
   LEG_LIMIT_MESSAGE,
   CEILING_MESSAGE,
+  LOOP_MESSAGE,
   "The run reached its step or token budget.",
   "The worker stopped before finishing this step.",
   "No AI model key saved. Add one on the Integrations page.",

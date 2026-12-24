@@ -252,7 +252,11 @@ token budget remains the cost control. Older tool results are shortened in
 what the model re-reads each turn (`compactForModel`); the run's own record
 keeps them whole. A run stopped on its limits says what to do, and the
 health rule `harness.run_limits` flags it while its work is still waiting
-(serious at the ceiling).
+(serious at the ceiling). A run that keeps repeating a failing step — one tool
+failing 4 times, or the same call (tool and arguments) made 4 times — is stopped
+with a plain message (`LOOP_MESSAGE`, `stuckOn` in the runtime; not while it
+waits on a person), and health rule `harness.looping_runs` flags it as serious
+(2026-12-16 RCA: screening runs looped on `list_applications` for 50 steps).
 
 ## 4. The agents
 
