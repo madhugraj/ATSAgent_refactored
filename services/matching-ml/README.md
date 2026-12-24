@@ -102,11 +102,6 @@ It exits 1 unless every pass mark in `docs/refactor/phase9c-switchover-plan.md` 
 - no change to the auto-shortlist or to any requisition's top 10;
 - every `eval:matching` scenario passes with this service's scores.
 
-**Known gap (2026-12-24): the check fails today**, on candidates whose work history is already on file.
-The scorer uses the stored history for its own career score but sends this service only the history the
-model returned, which is empty in that case, so `career` comes back as the neutral 60. The fix belongs in
-the payload in `scoreCandidate`. The other cases match exactly. Delete this paragraph once it is fixed.
-
 The scenarios use stand-in model answers kept in `scripts/parity/matching-ml.cases.ts`; a new scenario
 needs one. `bun run eval:matching` tests the live model.
 
