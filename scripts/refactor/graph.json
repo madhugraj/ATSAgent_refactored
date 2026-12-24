@@ -6024,13 +6024,14 @@
   "nodeImports": false
  },
  "src/lib/shortlist.functions.ts": {
-  "lines": 573,
+  "lines": 626,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
    "src/lib/auth.middleware.ts",
    "src/lib/capabilities.server.ts",
    "src/lib/shortlist-eval.ts",
+   "src/lib/shortlist.ts",
    "src/server/candidates/profile-match.server.ts",
    "src/server/guards.ts",
    "src/server/audit.ts",
@@ -6045,7 +6046,7 @@
   "nodeImports": false
  },
  "src/lib/shortlist.ts": {
-  "lines": 84,
+  "lines": 114,
   "deps": [
    "src/lib/data.ts"
   ],
@@ -8246,7 +8247,7 @@
   "nodeImports": false
  },
  "src/routes/shortlists.$requisitionId.tsx": {
-  "lines": 426,
+  "lines": 440,
   "deps": [
    "src/components/ats.tsx",
    "src/components/CvPreview.tsx",
@@ -8256,6 +8257,7 @@
    "src/lib/shortlist.functions.ts",
    "src/lib/route-guard.ts",
    "src/components/ShortlistCvExport.tsx",
+   "src/lib/shortlist.ts",
    "src/components/MatchFunnel.tsx"
   ],
   "ext": [
@@ -8270,10 +8272,12 @@
   "nodeImports": false
  },
  "src/routes/shortlists.index.tsx": {
-  "lines": 62,
+  "lines": 77,
   "deps": [
    "src/components/ats.tsx",
    "src/components/MatchFunnel.tsx",
+   "src/components/ui/badge.tsx",
+   "src/lib/shortlist.ts",
    "src/lib/shortlist.functions.ts",
    "src/lib/route-guard.ts"
   ],
