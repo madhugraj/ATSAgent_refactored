@@ -277,6 +277,10 @@ The TypeScript critical path is unchanged.
 4. **No AI provider keys in Python.** Any LLM call goes back through an internal TS endpoint that calls
    `aiJson` / `aiResearchJson` with an `AI_FEATURES` slug. That way the ledger, spend caps, consent, training capture,
    agent-run attribution and vendor stripping all still apply. Untrusted text still goes through `untrusted(...)` on the TS side.
+   **Exception (product owner, 2026-12-25): `ai-core` only.** This service makes the provider requests on behalf of the TS
+   gateway. It receives the organisation's key with each call, uses it in memory for that call, and never stores or logs
+   it. It may reach the AI providers' addresses and nothing else, and only the TS gateway may call it. It needs a security
+   review before it goes live. See `python-ai-migration-plan.md`.
 5. **Contracts come from zod.** TS zod schemas → JSON Schema (`tools/contracts`) → Pydantic models (`datamodel-codegen`).
    Generated files are committed. CI fails if they drift, and runs contract tests on both sides.
 6. **Agents don't call Python directly.** Agent tools call TS lifecycle cores, which may call a service.
