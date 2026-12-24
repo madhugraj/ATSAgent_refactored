@@ -135,6 +135,25 @@ describe("serviceFetch reads the body inside the timeout, with a size cap", () =
     );
   });
 
+  test("a declared content-length over the cap is refused before the body is read", async () => {
+    let pulled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(c) {
+        pulled = true;
+        c.enqueue(new Uint8Array(10));
+        c.close();
+      },
+    });
+    const res = new Response(body, { headers: { "content-length": "5000" } });
+    await expect(bufferedWithCap(res, 1_000)).rejects.toThrow(/exceeded 1000 bytes/);
+    expect(pulled).toBe(false);
+  });
+
+  test("a body larger than its declared length is still capped by the bytes read", async () => {
+    const res = new Response(streamOf([800, 800]), { headers: { "content-length": "10" } });
+    await expect(bufferedWithCap(res, 1_000)).rejects.toThrow(/exceeded 1000 bytes/);
+  });
+
   test("an error status keeps its status; a 204 keeps a null body", async () => {
     expect((await bufferedWithCap(new Response("{}", { status: 500 }), 1_000)).status).toBe(500);
     const empty = await bufferedWithCap(new Response(null, { status: 204 }), 1_000);

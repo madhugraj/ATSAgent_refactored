@@ -180,6 +180,12 @@ const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
  * timer is cleared, so the timeout covers the whole body, not just the headers.
  */
 export async function bufferedWithCap(res: Response, maxBytes: number): Promise<Response> {
+  // A declared length over the cap is refused before any of the body is read.
+  const declared = Number(res.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    void res.body?.cancel().catch(() => {});
+    throw new Error(`Response exceeded ${maxBytes} bytes.`);
+  }
   const chunks: Uint8Array[] = [];
   let total = 0;
   const reader = res.body?.getReader();
