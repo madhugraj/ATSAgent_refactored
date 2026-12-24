@@ -39,6 +39,12 @@
   (src/server/ai-usage.ts); the gateway writes the `ai_usage_events` ledger
   row automatically. Never call provider REST endpoints directly, and never
   estimate tokens — log what the provider reports (zero when no usage frame).
+  One approved exception (2026-12-25, docs/refactor/python-ai-migration-plan.md
+  §4): the gateway may hand the provider request to the Python `ai-core`
+  service. Only the gateway may call `ai-core`; the ledger, spend caps, consent
+  and training capture stay in the gateway. The organisation's key goes with
+  each call, is held in memory for that call only, and is never stored or
+  logged. No other Python service receives a provider key.
 - AI vendor and model names are never sent to the client or rendered outside
   the organisation's own Integrations → AI model settings (BYO-key page).
   Strip `model` / `engine` fields from server-fn wire returns (keep them in
