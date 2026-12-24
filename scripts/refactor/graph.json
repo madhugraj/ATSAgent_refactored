@@ -373,11 +373,12 @@
   "nodeImports": false
  },
  "src/components/CvUpload.tsx": {
-  "lines": 99,
+  "lines": 100,
   "deps": [
    "src/components/ui/input.tsx",
    "src/components/ui/label.tsx",
-   "src/lib/cv-intake.ts"
+   "src/lib/cv-intake.ts",
+   "src/lib/intake-summary.ts"
   ],
   "ext": [
    "@tanstack/react-query",
@@ -2427,15 +2428,14 @@
   "nodeImports": false
  },
  "src/lib/candidates.archive.functions.ts": {
-  "lines": 237,
+  "lines": 218,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
    "src/lib/auth.middleware.ts",
    "src/lib/capabilities.server.ts",
    "src/server/audit.ts",
-   "src/server/candidates/archive-import.server.ts",
-   "src/server/storage.ts"
+   "src/server/candidates/archive-import.server.ts"
   ],
   "ext": [
    "@tanstack/react-start",
@@ -2820,7 +2820,7 @@
   "nodeImports": false
  },
  "src/lib/cv-intake.ts": {
-  "lines": 87,
+  "lines": 90,
   "deps": [
    "src/lib/cv-extract.ts",
    "src/lib/shortlist.ts",
@@ -3648,6 +3648,13 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/lib/intake-summary.ts": {
+  "lines": 13,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/intake.functions.ts": {
   "lines": 77,
   "deps": [
@@ -4426,6 +4433,13 @@
   "deps": [
    "src/server/env.ts"
   ],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/lib/meta-line.ts": {
+  "lines": 15,
+  "deps": [],
   "ext": [],
   "serverFn": false,
   "nodeImports": false
@@ -5559,6 +5573,13 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/lib/requisition-list.ts": {
+  "lines": 90,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/requisitions.functions.ts": {
   "lines": 692,
   "deps": [
@@ -6238,7 +6259,7 @@
   "nodeImports": false
  },
  "src/lib/user-manual.ts": {
-  "lines": 790,
+  "lines": 793,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -7130,7 +7151,7 @@
   "nodeImports": false
  },
  "src/routes/candidates.import.tsx": {
-  "lines": 359,
+  "lines": 392,
   "deps": [
    "src/components/ats.tsx",
    "src/components/ui/badge.tsx",
@@ -7139,6 +7160,7 @@
    "src/components/ui/progress.tsx",
    "src/components/ui/switch.tsx",
    "src/lib/candidates.archive.functions.ts",
+   "src/hooks/useRoles.ts",
    "src/lib/route-guard.ts",
    "src/server/candidates/archive-import.server.ts"
   ],
@@ -7155,7 +7177,7 @@
   "nodeImports": false
  },
  "src/routes/candidates.index.tsx": {
-  "lines": 1586,
+  "lines": 1599,
   "deps": [
    "src/lib/candidates/email.ts",
    "src/components/CvPreview.tsx",
@@ -7186,7 +7208,8 @@
    "src/components/ui/textarea.tsx",
    "src/components/ui/dialog.tsx",
    "src/components/ui/select.tsx",
-   "src/components/ui/popover.tsx"
+   "src/components/ui/popover.tsx",
+   "src/lib/meta-line.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -7302,7 +7325,7 @@
   "nodeImports": false
  },
  "src/routes/desk.tsx": {
-  "lines": 5186,
+  "lines": 5190,
   "deps": [
    "src/lib/route-guard.ts",
    "src/lib/desk-view.ts",
@@ -7341,6 +7364,7 @@
    "src/components/agents/ShortlistBatch.tsx",
    "src/components/agents/CandidatePick.tsx",
    "src/lib/cv-extract.ts",
+   "src/lib/meta-line.ts",
    "src/lib/hiring-desk.functions.ts",
    "src/lib/cv-intake.ts"
   ],
@@ -8136,7 +8160,7 @@
   "nodeImports": false
  },
  "src/routes/requisitions.index.tsx": {
-  "lines": 967,
+  "lines": 1121,
   "deps": [
    "src/lib/requisitions.functions.ts",
    "src/lib/route-guard.ts",
@@ -8154,7 +8178,10 @@
    "src/components/ui/input.tsx",
    "src/components/ui/label.tsx",
    "src/components/ui/textarea.tsx",
-   "src/components/ui/dialog.tsx"
+   "src/components/ui/dialog.tsx",
+   "src/components/ui/select.tsx",
+   "src/lib/meta-line.ts",
+   "src/lib/requisition-list.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -8863,8 +8890,9 @@
   "nodeImports": false
  },
  "src/server/agents/rejection-view.server.ts": {
-  "lines": 144,
+  "lines": 145,
   "deps": [
+   "src/lib/meta-line.ts",
    "drizzle/schema.ts",
    "src/lib/lifecycle.ts",
    "src/server/db.ts"
@@ -9637,7 +9665,7 @@
   "nodeImports": false
  },
  "src/server/candidates/archive-import.server.ts": {
-  "lines": 589,
+  "lines": 658,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
