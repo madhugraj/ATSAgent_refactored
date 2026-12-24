@@ -1,19 +1,31 @@
 /**
  * One role's ranked shortlist (C2): candidates in score order with the factor
  * breakdown, each requirement's verdict and the CV passages behind it,
- * knock-outs and the rationale. Shortlist / Reject are recorded decisions only.
+ * knock-outs and the rationale. Shortlist / Reject / Hold are recorded
+ * decisions only. A person with a pipeline match score for the role shows that
+ * score; everyone else shows the pool ranking, labelled.
  */
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, Check, ChevronDown, Download, RefreshCw, Target, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  Download,
+  PauseCircle,
+  RefreshCw,
+  Target,
+  X,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { EmptyState, PageHeader } from "@/components/ats";
 import { CvPreviewButton } from "@/components/CvPreview";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   decideShortlistFn,
@@ -22,11 +34,31 @@ import {
   rerankFn,
   shortlistCsvFn,
   type EvaluationResult,
+  type ShortlistDecision,
   type ShortlistRow,
 } from "@/lib/shortlist.functions";
 import { requireRouteCapability } from "@/lib/route-guard";
 import { ShortlistCvExport } from "@/components/ShortlistCvExport";
+import {
+  HOLD_REASON_MIN,
+  holdReasonRefusal,
+  parseScoreFloor,
+  rerankRefusal,
+} from "@/lib/shortlist";
 import { MatchFunnelStats, MatchFunnelStatus } from "@/components/MatchFunnel";
+import {
+  ConfidenceBadge,
+  ReviewSheet,
+  ThumbVote,
+  type ReviewTarget,
+} from "@/components/match-review/MatchReview";
+import {
+  useCanReviewMatches,
+  useMatchConfidence,
+  useMyVerdicts,
+} from "@/components/match-review/use-match-review";
+import type { MatchConfidence } from "@/lib/match-confidence";
+import type { Verdict } from "@/lib/match-review";
 
 export const Route = createFileRoute("/shortlists/$requisitionId")({
   beforeLoad: requireRouteCapability,
@@ -38,9 +70,13 @@ const FILTERS = [
   ["all", "All"],
   ["open", "Undecided"],
   ["shortlisted", "Shortlisted"],
+  ["held", "On hold"],
   ["rejected", "Rejected"],
 ] as const;
 type Filter = (typeof FILTERS)[number][0];
+/** Every floor, "Everyone" included, asks for the same number of rows (page and CSV). */
+const SHORTLIST_LIMIT = 5000;
+const OVERRIDE_LABEL = { select: "select", reject: "reject", hold: "hold" } as const;
 
 const FACTOR_LABEL: Record<string, string> = {
   must: "Must-haves",
@@ -61,8 +97,16 @@ const VERDICT_TONE = {
 function ShortlistPage() {
   const { requisitionId } = Route.useParams();
   const qc = useQueryClient();
+  // Match evaluation (docs/match-evaluation-plan.md §7.1): thumbs on each row.
+  const canReview = useCanReviewMatches();
+  const myVerdict = useMyVerdicts(requisitionId, canReview);
+  const [reviewing, setReviewing] = useState<ReviewTarget | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
-  const [floor, setFloor] = useState(60);
+  /** Minimum score; null lists everyone (unchecked people too). */
+  const [floor, setFloor] = useState<number | null>(60);
+  const [floorChoice, setFloorChoice] = useState("60");
+  const [customFloor, setCustomFloor] = useState("");
+  const customCheck = parseScoreFloor(customFloor);
   const get = useServerFn(getShortlistFn);
   const decide = useServerFn(decideShortlistFn);
   const rerank = useServerFn(rerankFn);
@@ -87,18 +131,16 @@ function ShortlistPage() {
   });
   // Tabs switch instantly: every tab is fetched once up front and kept for a
   // minute; the current list stays on screen while a tab refreshes.
-  // A score floor lists only AI-checked people at or above it — the same people
-  // the funnel counts as Probable / Strong; "Everyone" also shows the unchecked.
-  const tab = (f: Filter, min: number = floor) => ({
+  // A score floor lists only people with a checked score (their pipeline score,
+  // else the reviewed pool ranking) at or above it — the same people the funnel
+  // counts as Probable / Strong; "Everyone" also shows the unchecked.
+  const view = (min: number | null) => ({
+    limit: SHORTLIST_LIMIT,
+    ...(min != null ? { minScore: min } : {}),
+  });
+  const tab = (f: Filter, min: number | null = floor) => ({
     queryKey: ["shortlist", requisitionId, f, min],
-    queryFn: () =>
-      get({
-        data: {
-          requisitionId,
-          filter: f,
-          ...(min > 0 ? { minScore: min, limit: 5000 } : { limit: 150 }),
-        },
-      }),
+    queryFn: () => get({ data: { requisitionId, filter: f, ...view(min) } }),
     staleTime: 60_000,
   });
   const q = useQuery({
@@ -109,9 +151,14 @@ function ShortlistPage() {
         ? 10_000
         : false,
   });
+  const confidenceIds = useMemo(() => (q.data?.rows ?? []).map((r) => r.candidateId), [q.data]);
+  const confidenceOf = useMatchConfidence(requisitionId, confidenceIds);
   const decideM = useMutation({
-    mutationFn: (v: { candidateId: string; decision: "shortlisted" | "rejected" | "clear" }) =>
-      decide({ data: { requisitionId, ...v } }),
+    mutationFn: (v: {
+      candidateId: string;
+      decision: ShortlistDecision | "clear";
+      note?: string;
+    }) => decide({ data: { requisitionId, ...v } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["shortlist", requisitionId] }),
     onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
   });
@@ -121,7 +168,8 @@ function ShortlistPage() {
     onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
   });
   async function exportCsv() {
-    const { csv: text } = await csv({ data: { requisitionId } });
+    // The file holds the rows on screen: same tab, score floor and length.
+    const { csv: text } = await csv({ data: { requisitionId, filter, ...view(floor) } });
     // BOM: Excel opens the evidence quotes as UTF-8.
     const url = URL.createObjectURL(new Blob(["\ufeff", text], { type: "text/csv" }));
     const a = document.createElement("a");
@@ -131,7 +179,7 @@ function ShortlistPage() {
     URL.revokeObjectURL(url);
   }
 
-  const shortlistedQ = useQuery(tab("shortlisted", 0));
+  const shortlistedQ = useQuery(tab("shortlisted", null));
   const loaded = q.isSuccess;
   useEffect(() => {
     if (!loaded) return;
@@ -144,16 +192,19 @@ function ShortlistPage() {
   }));
 
   const busy = q.data?.run?.status === "queued" || q.data?.run?.status === "running";
+  /** Why this role cannot be ranked now (not approved), or null. */
+  const refusal = q.data ? rerankRefusal(q.data.requisition.status) : null;
   return (
     <div className="space-y-6">
       <PageHeader
         title={q.data?.requisition.title ?? "Shortlist"}
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
               size="sm"
-              disabled={busy || rerankM.isPending}
+              disabled={busy || rerankM.isPending || refusal != null}
+              title={refusal ?? undefined}
               onClick={() => rerankM.mutate()}
             >
               <RefreshCw className={`size-4 ${busy ? "animate-spin" : ""}`} /> Re-rank
@@ -176,6 +227,13 @@ function ShortlistPage() {
         <span className="text-muted-foreground">/</span>
         <span className="num">{q.data?.requisition.code}</span>
       </div>
+      {refusal && !q.data?.run?.lastRunAt ? (
+        <p className="panel p-4 text-sm text-muted-foreground">Not ranked yet. {refusal}</p>
+      ) : !refusal && !busy && q.data?.run?.problem ? (
+        <p role="status" className="panel border-warning/40 p-4 text-sm">
+          {q.data.run.problem}
+        </p>
+      ) : null}
       {q.data ? (
         <div className="panel flex flex-wrap items-center justify-end gap-3 p-4">
           <MatchFunnelStatus
@@ -204,7 +262,7 @@ function ShortlistPage() {
           </Button>
           {evalResult ? (
             <div className="space-y-2 text-sm">
-              <dl className="grid grid-cols-4 gap-3">
+              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {evalResult.atK.map((x) => (
                   <div key={x.k}>
                     <dt className="text-xs text-muted-foreground">Top {x.k}</dt>
@@ -225,7 +283,7 @@ function ShortlistPage() {
           ) : null}
         </section>
       ) : null}
-      <div className="flex gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         {FILTERS.map(([k, label]) => (
           <Button
             key={k}
@@ -237,18 +295,58 @@ function ShortlistPage() {
             {label}
           </Button>
         ))}
-        <select
-          value={floor}
-          onChange={(e) => setFloor(Number(e.target.value))}
-          className="num ml-auto h-8 rounded-md border border-input bg-background px-2 text-sm"
-          aria-label="Minimum score"
-        >
-          <option value={75}>Strong ≥ 75</option>
-          <option value={60}>Probable ≥ 60</option>
-          <option value={40}>Possible ≥ 40</option>
-          <option value={0}>Everyone</option>
-        </select>
+        <div className="ml-auto flex flex-wrap items-center gap-1">
+          <select
+            value={floorChoice}
+            onChange={(e) => {
+              const v = e.target.value;
+              setFloorChoice(v);
+              if (v === "custom") {
+                if (customCheck.ok) setFloor(customCheck.value);
+              } else setFloor(v === "everyone" ? null : Number(v));
+            }}
+            className="num h-8 rounded-md border border-input bg-background px-2 text-sm"
+            aria-label="Minimum score"
+          >
+            <option value="75">Strong ≥ 75</option>
+            <option value="60">Probable ≥ 60</option>
+            <option value="40">Possible ≥ 40</option>
+            <option value="everyone">Everyone</option>
+            <option value="custom">Custom…</option>
+          </select>
+          {floorChoice === "custom" ? (
+            <form
+              className="flex items-center gap-1"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (customCheck.ok) setFloor(customCheck.value);
+              }}
+            >
+              <span className="text-xs text-muted-foreground">≥</span>
+              <Input
+                inputMode="numeric"
+                value={customFloor}
+                onChange={(e) => setCustomFloor(e.target.value)}
+                placeholder="0–100"
+                aria-label="Custom minimum score"
+                aria-invalid={!customCheck.ok}
+                className="num h-8 w-20"
+              />
+              <Button type="submit" size="sm" variant="outline" disabled={!customCheck.ok}>
+                Apply
+              </Button>
+            </form>
+          ) : null}
+        </div>
       </div>
+      {floorChoice === "custom" && !customCheck.ok ? (
+        <p role="alert" className="text-right text-xs text-destructive">
+          {customCheck.error}
+        </p>
+      ) : null}
+      <p className="text-xs text-muted-foreground">
+        Shortlisting adds the person to the role&apos;s pipeline. Nothing is sent to the candidate.
+      </p>
       {q.data?.rows.length ? (
         <ol className={`space-y-3 transition-opacity ${q.isPlaceholderData ? "opacity-60" : ""}`}>
           {q.data.rows.map((r) => (
@@ -257,13 +355,37 @@ function ShortlistPage() {
               row={r}
               versionNames={q.data!.versionNames}
               busy={decideM.isPending}
-              onDecide={(decision) => decideM.mutate({ candidateId: r.candidateId, decision })}
+              confidence={confidenceOf(
+                r.candidateId,
+                r.scoreSource === "pipeline" ? "pipeline_score" : "pool_rank",
+              )}
+              onDecide={(decision, note) =>
+                decideM.mutate({ candidateId: r.candidateId, decision, ...(note ? { note } : {}) })
+              }
+              review={
+                canReview
+                  ? {
+                      target: {
+                        requisitionId,
+                        candidateId: r.candidateId,
+                        subjectKind: r.scoreSource === "pipeline" ? "pipeline_score" : "pool_rank",
+                        label: r.name,
+                      },
+                      verdict: myVerdict(
+                        r.candidateId,
+                        r.scoreSource === "pipeline" ? "pipeline_score" : "pool_rank",
+                      ),
+                      onReview: setReviewing,
+                    }
+                  : null
+              }
             />
           ))}
         </ol>
       ) : q.isLoading ? null : (
         <EmptyState title={busy ? "Ranking…" : "No candidates"} />
       )}
+      <ReviewSheet target={reviewing} onClose={() => setReviewing(null)} />
     </div>
   );
 }
@@ -272,14 +394,26 @@ function CandidateRow({
   row,
   versionNames,
   busy,
+  confidence,
   onDecide,
+  review,
 }: {
   row: ShortlistRow;
   versionNames: Record<string, string>;
   busy: boolean;
-  onDecide: (d: "shortlisted" | "rejected" | "clear") => void;
+  confidence: MatchConfidence | null;
+  onDecide: (d: ShortlistDecision | "clear", note?: string) => void;
+  /** "Good result?" thumbs; null for people who don't review matches. */
+  review: {
+    target: ReviewTarget;
+    verdict: Verdict | null;
+    onReview: (t: ReviewTarget) => void;
+  } | null;
 }) {
   const [open, setOpen] = useState(false);
+  const [holding, setHolding] = useState(false);
+  const [reason, setReason] = useState("");
+  const holdRefusal = holdReasonRefusal("held", reason);
   return (
     <li
       className={`panel p-4 ${
@@ -287,7 +421,9 @@ function CandidateRow({
           ? "border-emerald-500/50"
           : row.decision === "rejected"
             ? "opacity-60"
-            : ""
+            : row.decision === "held"
+              ? "border-amber-500/50"
+              : ""
       }`}
     >
       <div className="flex flex-wrap items-start gap-4">
@@ -298,11 +434,34 @@ function CandidateRow({
           >
             {row.score}
           </div>
-          {row.reviewed ? null : (
-            <div className="text-[10px] text-muted-foreground">not yet checked</div>
+          {row.scoreSource === "pipeline" ? (
+            row.override ? (
+              <div
+                className="text-[10px] text-muted-foreground"
+                title="The recruiter's verdict on this score"
+              >
+                override: {OVERRIDE_LABEL[row.override]}
+              </div>
+            ) : null
+          ) : (
+            <div
+              className="text-[10px] text-muted-foreground"
+              title="No match score in the role's pipeline yet; this is the talent pool ranking."
+            >
+              pool ranking
+              {row.reviewed ? null : (
+                <>
+                  <br />
+                  not yet checked
+                </>
+              )}
+            </div>
           )}
         </div>
-        <div className="min-w-0 flex-1 space-y-1.5">
+        {/* basis-64: on a narrow screen the details take their own full-width
+            line and the actions wrap below, instead of squeezing the summary
+            into a one-word column beside the buttons (NEW-R20, TC-61). */}
+        <div className="min-w-0 flex-1 basis-64 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <Link
               to="/candidates/$id"
@@ -318,6 +477,7 @@ function CandidateRow({
                 row.location,
                 row.experienceYears ? `${row.experienceYears} yrs` : null,
               ]
+                .map((part) => (typeof part === "string" ? part.trim() : part))
                 .filter(Boolean)
                 .join(" · ")}
             </span>
@@ -354,8 +514,20 @@ function CandidateRow({
             ))}
           </div>
         </div>
-        <div className="flex items-center gap-1">
-          {row.decision ? (
+        <div className="flex flex-wrap items-center gap-1">
+          <ConfidenceBadge c={confidence} />
+          {review ? <ThumbVote {...review} /> : null}
+          {row.decision === "held" ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => onDecide("clear")}
+              className="h-auto max-w-[18rem] whitespace-normal text-left"
+            >
+              On hold · {row.decisionNote} · Undo
+            </Button>
+          ) : row.decision ? (
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => onDecide("clear")}>
               {row.decision === "shortlisted" ? "Shortlisted" : "Rejected"} · Undo
             </Button>
@@ -372,6 +544,15 @@ function CandidateRow({
               >
                 <X className="size-4" /> Reject
               </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setHolding(!holding)}
+                aria-expanded={holding}
+              >
+                <PauseCircle className="size-4" /> Hold
+              </Button>
             </>
           )}
           {row.requirements.length ? (
@@ -386,6 +567,38 @@ function CandidateRow({
           ) : null}
         </div>
       </div>
+      {holding && !row.decision ? (
+        <form
+          className="mt-3 space-y-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (holdRefusal) return;
+            onDecide("held", reason.trim());
+            setHolding(false);
+            setReason("");
+          }}
+        >
+          <Textarea
+            rows={2}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder={`Why is this person on hold? (at least ${HOLD_REASON_MIN} characters)`}
+            aria-label="Reason for hold"
+            maxLength={1000}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" size="sm" disabled={busy || holdRefusal != null}>
+              Put on hold
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setHolding(false)}>
+              Cancel
+            </Button>
+            {reason && holdRefusal ? (
+              <span className="text-xs text-muted-foreground">{holdRefusal}</span>
+            ) : null}
+          </div>
+        </form>
+      ) : null}
       {open ? (
         <table className="mt-4 w-full text-sm">
           <tbody className="divide-y">

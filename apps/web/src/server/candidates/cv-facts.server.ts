@@ -415,7 +415,9 @@ export async function factsFor(orgId: string, candidateIds: string[]) {
         langLevel: new Map(),
       };
       if (r.kind === "years") f.years.set(r.key, Number(r.value));
-      else if (r.kind === "lang_level" && r.key !== "_read")
+      // "_read…" marks a CV as read and "spoken:…" says a language is spoken at
+      // any level (search only); levels are keyed by the bare concept id.
+      else if (r.kind === "lang_level" && !r.key.startsWith("_") && !r.key.includes(":"))
         f.langLevel!.set(r.key, Number(r.value));
       else if (r.kind === "degree") f.degree = Number(r.value);
       else if (r.kind === "shift") f.shift = true;

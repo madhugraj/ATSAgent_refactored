@@ -67,6 +67,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { matchesSearch } from "@/lib/search-text";
 
 export const Route = createFileRoute("/team")({
   head: () => ({
@@ -165,7 +166,13 @@ function Team() {
     claimed: boolean;
   } | null>(null);
 
-  const members = useQuery({ queryKey: ["org_members"], queryFn: () => fetchMembers({}) });
+  // The roster (names, e-mails, roles) is for the owner, HR head and CBO; the server enforces it.
+  const canSeeTeam = isOwner || myRoles.includes("hr_head") || myRoles.includes("president_cbo");
+  const members = useQuery({
+    queryKey: ["org_members"],
+    queryFn: () => fetchMembers({}),
+    enabled: !isLoading && canSeeTeam,
+  });
   // Who interviews, on what (docs/interview-panel-plan.md).
   const fetchInterviewers = useServerFn(listInterviewerProfiles);
   const interviewerRows = useQuery({
@@ -181,14 +188,12 @@ function Team() {
   const rolesOf = (m: OrgMember) => (m.userId ? m.roles : m.invitedRole ? [m.invitedRole] : []);
 
   const filtered = useMemo(() => {
-    const needle = q.trim().toLowerCase();
     return all.filter((m) => {
       if (statusFilter !== "all" && m.status !== statusFilter) return false;
       const rs = rolesOf(m);
       if (roleFilter === "none" && rs.length) return false;
       if (roleFilter !== "all" && roleFilter !== "none" && !rs.includes(roleFilter)) return false;
-      if (!needle) return true;
-      return [m.fullName, m.email, m.title].some((v) => (v ?? "").toLowerCase().includes(needle));
+      return matchesSearch(q, [m.fullName, m.email, m.title]);
     });
   }, [all, q, statusFilter, roleFilter]);
 
@@ -273,6 +278,22 @@ function Team() {
     a.click();
     URL.revokeObjectURL(url);
   }
+
+  if (isLoading) return <p className="text-sm text-muted-foreground">Loading team…</p>;
+  if (!canSeeTeam)
+    return (
+      <>
+        <PageHeader
+          eyebrow="Organisation"
+          title="Users, roles & access control"
+          description="The organisation's roster and approval roles."
+        />
+        <p className="panel p-4 text-sm text-muted-foreground">
+          Only the organisation owner, the HR head or the CBO can see the team list. Ask one of them
+          if you need someone added or a role changed.
+        </p>
+      </>
+    );
 
   return (
     <>

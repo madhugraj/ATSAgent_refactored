@@ -16,9 +16,9 @@
  * Never throws — every outcome is described in the returned InboundResult so
  * HR can see exactly what happened to each mail.
  */
-import { ilike, inArray } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 
-import { db, organizations } from "@ats/db/server";
+import { db, organizations, sameEmail } from "@ats/db/server";
 import { log } from "@ats/observability/server";
 
 export const INBOX_DOMAIN = process.env["INBOUND_EMAIL_DOMAIN"] ?? "careers.atsiq.yavar.ai";
@@ -154,7 +154,7 @@ export async function receiveMail(mail: InboundMail): Promise<InboundResult> {
     const [row] = await db
       .select({ id: organizations.id, status: organizations.status })
       .from(organizations)
-      .where(ilike(organizations.inboxSlug, slug))
+      .where(sameEmail(organizations.inboxSlug, slug))
       .limit(1);
     org = row ?? null;
   }

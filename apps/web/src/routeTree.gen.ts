@@ -25,6 +25,7 @@ import { Route as InboxRouteImport } from './routes/inbox'
 import { Route as IntegrationsRouteImport } from './routes/integrations'
 import { Route as JdImportRouteImport } from './routes/jd-import'
 import { Route as MastersRouteImport } from './routes/masters'
+import { Route as MatchQualityRouteImport } from './routes/match-quality'
 import { Route as MatchingRouteImport } from './routes/matching'
 import { Route as OffersRouteImport } from './routes/offers'
 import { Route as OrgProfileRouteImport } from './routes/org-profile'
@@ -35,6 +36,7 @@ import { Route as PlatformAgentWorkflowsRouteImport } from './routes/platform-ag
 import { Route as PlatformAgentsRouteImport } from './routes/platform-agents'
 import { Route as PlatformAiUsageRouteImport } from './routes/platform-ai-usage'
 import { Route as PlatformHealthRouteImport } from './routes/platform-health'
+import { Route as PlatformSoc2RouteImport } from './routes/platform-soc2'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as RoiRouteImport } from './routes/roi'
@@ -90,6 +92,7 @@ import { Route as ApiPublicCvProcessingRouteImport } from './routes/api/public/c
 import { Route as ApiPublicDistributionRouteImport } from './routes/api/public/distribution'
 import { Route as ApiPublicInboundEmailRouteImport } from './routes/api/public/inbound-email'
 import { Route as ApiPublicInboxSyncRouteImport } from './routes/api/public/inbox-sync'
+import { Route as ApiPublicMatchEvalSweepRouteImport } from './routes/api/public/match-eval-sweep'
 import { Route as ApiPublicProcessEmailOutboxRouteImport } from './routes/api/public/process-email-outbox'
 import { Route as ApiPublicScreeningPrepRouteImport } from './routes/api/public/screening-prep'
 import { Route as ApiPublicSyncCandidatesRouteImport } from './routes/api/public/sync-candidates'
@@ -181,6 +184,11 @@ const MastersRoute = MastersRouteImport.update({
   path: '/masters',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MatchQualityRoute = MatchQualityRouteImport.update({
+  id: '/match-quality',
+  path: '/match-quality',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MatchingRoute = MatchingRouteImport.update({
   id: '/matching',
   path: '/matching',
@@ -229,6 +237,11 @@ const PlatformAiUsageRoute = PlatformAiUsageRouteImport.update({
 const PlatformHealthRoute = PlatformHealthRouteImport.update({
   id: '/platform-health',
   path: '/platform-health',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformSoc2Route = PlatformSoc2RouteImport.update({
+  id: '/platform-soc2',
+  path: '/platform-soc2',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrivacyRoute = PrivacyRouteImport.update({
@@ -507,6 +520,11 @@ const ApiPublicInboxSyncRoute = ApiPublicInboxSyncRouteImport.update({
   path: '/api/public/inbox-sync',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicMatchEvalSweepRoute = ApiPublicMatchEvalSweepRouteImport.update({
+  id: '/api/public/match-eval-sweep',
+  path: '/api/public/match-eval-sweep',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicProcessEmailOutboxRoute =
   ApiPublicProcessEmailOutboxRouteImport.update({
     id: '/api/public/process-email-outbox',
@@ -582,6 +600,7 @@ export interface FileRoutesByFullPath {
   '/integrations': typeof IntegrationsRoute
   '/jd-import': typeof JdImportRoute
   '/masters': typeof MastersRoute
+  '/match-quality': typeof MatchQualityRoute
   '/matching': typeof MatchingRoute
   '/offers': typeof OffersRoute
   '/org-profile': typeof OrgProfileRoute
@@ -592,6 +611,7 @@ export interface FileRoutesByFullPath {
   '/platform-agents': typeof PlatformAgentsRoute
   '/platform-ai-usage': typeof PlatformAiUsageRoute
   '/platform-health': typeof PlatformHealthRoute
+  '/platform-soc2': typeof PlatformSoc2Route
   '/privacy': typeof PrivacyRoute
   '/reports': typeof ReportsRoute
   '/roi': typeof RoiRoute
@@ -647,6 +667,7 @@ export interface FileRoutesByFullPath {
   '/api/public/distribution': typeof ApiPublicDistributionRoute
   '/api/public/inbound-email': typeof ApiPublicInboundEmailRoute
   '/api/public/inbox-sync': typeof ApiPublicInboxSyncRoute
+  '/api/public/match-eval-sweep': typeof ApiPublicMatchEvalSweepRoute
   '/api/public/process-email-outbox': typeof ApiPublicProcessEmailOutboxRoute
   '/api/public/screening-prep': typeof ApiPublicScreeningPrepRoute
   '/api/public/sync-candidates': typeof ApiPublicSyncCandidatesRoute
@@ -675,6 +696,7 @@ export interface FileRoutesByTo {
   '/integrations': typeof IntegrationsRoute
   '/jd-import': typeof JdImportRoute
   '/masters': typeof MastersRoute
+  '/match-quality': typeof MatchQualityRoute
   '/matching': typeof MatchingRoute
   '/offers': typeof OffersRoute
   '/org-profile': typeof OrgProfileRoute
@@ -685,6 +707,7 @@ export interface FileRoutesByTo {
   '/platform-agents': typeof PlatformAgentsRoute
   '/platform-ai-usage': typeof PlatformAiUsageRoute
   '/platform-health': typeof PlatformHealthRoute
+  '/platform-soc2': typeof PlatformSoc2Route
   '/privacy': typeof PrivacyRoute
   '/reports': typeof ReportsRoute
   '/roi': typeof RoiRoute
@@ -740,6 +763,7 @@ export interface FileRoutesByTo {
   '/api/public/distribution': typeof ApiPublicDistributionRoute
   '/api/public/inbound-email': typeof ApiPublicInboundEmailRoute
   '/api/public/inbox-sync': typeof ApiPublicInboxSyncRoute
+  '/api/public/match-eval-sweep': typeof ApiPublicMatchEvalSweepRoute
   '/api/public/process-email-outbox': typeof ApiPublicProcessEmailOutboxRoute
   '/api/public/screening-prep': typeof ApiPublicScreeningPrepRoute
   '/api/public/sync-candidates': typeof ApiPublicSyncCandidatesRoute
@@ -769,6 +793,7 @@ export interface FileRoutesById {
   '/integrations': typeof IntegrationsRoute
   '/jd-import': typeof JdImportRoute
   '/masters': typeof MastersRoute
+  '/match-quality': typeof MatchQualityRoute
   '/matching': typeof MatchingRoute
   '/offers': typeof OffersRoute
   '/org-profile': typeof OrgProfileRoute
@@ -779,6 +804,7 @@ export interface FileRoutesById {
   '/platform-agents': typeof PlatformAgentsRoute
   '/platform-ai-usage': typeof PlatformAiUsageRoute
   '/platform-health': typeof PlatformHealthRoute
+  '/platform-soc2': typeof PlatformSoc2Route
   '/privacy': typeof PrivacyRoute
   '/reports': typeof ReportsRoute
   '/roi': typeof RoiRoute
@@ -834,6 +860,7 @@ export interface FileRoutesById {
   '/api/public/distribution': typeof ApiPublicDistributionRoute
   '/api/public/inbound-email': typeof ApiPublicInboundEmailRoute
   '/api/public/inbox-sync': typeof ApiPublicInboxSyncRoute
+  '/api/public/match-eval-sweep': typeof ApiPublicMatchEvalSweepRoute
   '/api/public/process-email-outbox': typeof ApiPublicProcessEmailOutboxRoute
   '/api/public/screening-prep': typeof ApiPublicScreeningPrepRoute
   '/api/public/sync-candidates': typeof ApiPublicSyncCandidatesRoute
@@ -864,6 +891,7 @@ export interface FileRouteTypes {
     | '/integrations'
     | '/jd-import'
     | '/masters'
+    | '/match-quality'
     | '/matching'
     | '/offers'
     | '/org-profile'
@@ -874,6 +902,7 @@ export interface FileRouteTypes {
     | '/platform-agents'
     | '/platform-ai-usage'
     | '/platform-health'
+    | '/platform-soc2'
     | '/privacy'
     | '/reports'
     | '/roi'
@@ -929,6 +958,7 @@ export interface FileRouteTypes {
     | '/api/public/distribution'
     | '/api/public/inbound-email'
     | '/api/public/inbox-sync'
+    | '/api/public/match-eval-sweep'
     | '/api/public/process-email-outbox'
     | '/api/public/screening-prep'
     | '/api/public/sync-candidates'
@@ -957,6 +987,7 @@ export interface FileRouteTypes {
     | '/integrations'
     | '/jd-import'
     | '/masters'
+    | '/match-quality'
     | '/matching'
     | '/offers'
     | '/org-profile'
@@ -967,6 +998,7 @@ export interface FileRouteTypes {
     | '/platform-agents'
     | '/platform-ai-usage'
     | '/platform-health'
+    | '/platform-soc2'
     | '/privacy'
     | '/reports'
     | '/roi'
@@ -1022,6 +1054,7 @@ export interface FileRouteTypes {
     | '/api/public/distribution'
     | '/api/public/inbound-email'
     | '/api/public/inbox-sync'
+    | '/api/public/match-eval-sweep'
     | '/api/public/process-email-outbox'
     | '/api/public/screening-prep'
     | '/api/public/sync-candidates'
@@ -1050,6 +1083,7 @@ export interface FileRouteTypes {
     | '/integrations'
     | '/jd-import'
     | '/masters'
+    | '/match-quality'
     | '/matching'
     | '/offers'
     | '/org-profile'
@@ -1060,6 +1094,7 @@ export interface FileRouteTypes {
     | '/platform-agents'
     | '/platform-ai-usage'
     | '/platform-health'
+    | '/platform-soc2'
     | '/privacy'
     | '/reports'
     | '/roi'
@@ -1115,6 +1150,7 @@ export interface FileRouteTypes {
     | '/api/public/distribution'
     | '/api/public/inbound-email'
     | '/api/public/inbox-sync'
+    | '/api/public/match-eval-sweep'
     | '/api/public/process-email-outbox'
     | '/api/public/screening-prep'
     | '/api/public/sync-candidates'
@@ -1144,6 +1180,7 @@ export interface RootRouteChildren {
   IntegrationsRoute: typeof IntegrationsRoute
   JdImportRoute: typeof JdImportRoute
   MastersRoute: typeof MastersRoute
+  MatchQualityRoute: typeof MatchQualityRoute
   MatchingRoute: typeof MatchingRoute
   OffersRoute: typeof OffersRoute
   OrgProfileRoute: typeof OrgProfileRoute
@@ -1154,6 +1191,7 @@ export interface RootRouteChildren {
   PlatformAgentsRoute: typeof PlatformAgentsRoute
   PlatformAiUsageRoute: typeof PlatformAiUsageRoute
   PlatformHealthRoute: typeof PlatformHealthRoute
+  PlatformSoc2Route: typeof PlatformSoc2Route
   PrivacyRoute: typeof PrivacyRoute
   ReportsRoute: typeof ReportsRoute
   RoiRoute: typeof RoiRoute
@@ -1209,6 +1247,7 @@ export interface RootRouteChildren {
   ApiPublicDistributionRoute: typeof ApiPublicDistributionRoute
   ApiPublicInboundEmailRoute: typeof ApiPublicInboundEmailRoute
   ApiPublicInboxSyncRoute: typeof ApiPublicInboxSyncRoute
+  ApiPublicMatchEvalSweepRoute: typeof ApiPublicMatchEvalSweepRoute
   ApiPublicProcessEmailOutboxRoute: typeof ApiPublicProcessEmailOutboxRoute
   ApiPublicScreeningPrepRoute: typeof ApiPublicScreeningPrepRoute
   ApiPublicSyncCandidatesRoute: typeof ApiPublicSyncCandidatesRoute
@@ -1335,6 +1374,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MastersRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/match-quality': {
+      id: '/match-quality'
+      path: '/match-quality'
+      fullPath: '/match-quality'
+      preLoaderRoute: typeof MatchQualityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/matching': {
       id: '/matching'
       path: '/matching'
@@ -1403,6 +1449,13 @@ declare module '@tanstack/react-router' {
       path: '/platform-health'
       fullPath: '/platform-health'
       preLoaderRoute: typeof PlatformHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform-soc2': {
+      id: '/platform-soc2'
+      path: '/platform-soc2'
+      fullPath: '/platform-soc2'
+      preLoaderRoute: typeof PlatformSoc2RouteImport
       parentRoute: typeof rootRouteImport
     }
     '/privacy': {
@@ -1790,6 +1843,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicInboxSyncRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/match-eval-sweep': {
+      id: '/api/public/match-eval-sweep'
+      path: '/api/public/match-eval-sweep'
+      fullPath: '/api/public/match-eval-sweep'
+      preLoaderRoute: typeof ApiPublicMatchEvalSweepRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/process-email-outbox': {
       id: '/api/public/process-email-outbox'
       path: '/api/public/process-email-outbox'
@@ -1880,6 +1940,7 @@ const rootRouteChildren: RootRouteChildren = {
   IntegrationsRoute: IntegrationsRoute,
   JdImportRoute: JdImportRoute,
   MastersRoute: MastersRoute,
+  MatchQualityRoute: MatchQualityRoute,
   MatchingRoute: MatchingRoute,
   OffersRoute: OffersRoute,
   OrgProfileRoute: OrgProfileRoute,
@@ -1890,6 +1951,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlatformAgentsRoute: PlatformAgentsRoute,
   PlatformAiUsageRoute: PlatformAiUsageRoute,
   PlatformHealthRoute: PlatformHealthRoute,
+  PlatformSoc2Route: PlatformSoc2Route,
   PrivacyRoute: PrivacyRoute,
   ReportsRoute: ReportsRoute,
   RoiRoute: RoiRoute,
@@ -1945,6 +2007,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicDistributionRoute: ApiPublicDistributionRoute,
   ApiPublicInboundEmailRoute: ApiPublicInboundEmailRoute,
   ApiPublicInboxSyncRoute: ApiPublicInboxSyncRoute,
+  ApiPublicMatchEvalSweepRoute: ApiPublicMatchEvalSweepRoute,
   ApiPublicProcessEmailOutboxRoute: ApiPublicProcessEmailOutboxRoute,
   ApiPublicScreeningPrepRoute: ApiPublicScreeningPrepRoute,
   ApiPublicSyncCandidatesRoute: ApiPublicSyncCandidatesRoute,

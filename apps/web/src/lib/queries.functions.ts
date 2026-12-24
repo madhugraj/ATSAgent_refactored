@@ -9,11 +9,13 @@
 import { sharedFrom } from "@ats/candidates/server";
 import { loadPoolCandidates } from "./pool-list.server";
 import { and, desc, eq, getTableColumns, ilike, inArray, isNull, or, sql } from "drizzle-orm";
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { db } from "../server/db";
 import { withSystem } from "../server/org-scope";
+import { payViewerOf, redactPay } from "../server/pay-visibility.server";
+import { creatorMayCorrect } from "./requisition-correction";
 import {
   aiInterviews,
   candidateNotes,
@@ -43,6 +45,7 @@ import {
   orgPoolShares,
 } from "@db/schema";
 import { requireOrg } from "./auth.middleware";
+import { escapeLike, plainSearch } from "./search-text";
 
 /** JSON-safe value — what a server function is allowed to return. */
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
@@ -92,28 +95,52 @@ export const listMasterItems = createServerFn({ method: "POST" })
     return snakeRows(rows);
   });
 
+type PayCaller = { orgId: string; userId: string; isOwner?: boolean | undefined };
+
+/**
+ * Every requisition of the caller's organisation, newest first, with budget and
+ * pay band withheld from members who may not see them (pay-visibility.server).
+ */
+// createServerOnlyFn keeps these cores out of the client bundle (the refactor's convention for
+// *Core exports that live in a *.functions.ts file; live #281 added them).
+export const listRequisitionsCore = createServerOnlyFn(async function listRequisitionsCore(
+  caller: PayCaller,
+): Promise<Record<string, Json>[]> {
+  const rows = await db
+    .select()
+    .from(requisitions)
+    .where(eq(requisitions.orgId, caller.orgId))
+    .orderBy(desc(requisitions.createdAt));
+  const viewer = await payViewerOf(caller);
+  return rows.map((r) => snakeRow(redactPay(r, viewer)));
+});
+
+/** One requisition of the caller's organisation, pay withheld as in listRequisitionsCore. */
+export const getRequisitionCore = createServerOnlyFn(async function getRequisitionCore(
+  caller: PayCaller,
+  id: string,
+): Promise<Record<string, Json> | null> {
+  const [row] = await db
+    .select()
+    .from(requisitions)
+    .where(and(eq(requisitions.id, id), eq(requisitions.orgId, caller.orgId)))
+    .limit(1);
+  if (!row) return null;
+  return snakeRow({
+    ...redactPay(row, await payViewerOf(caller)),
+    // The person who raised it may still correct it before anyone approves (TC-29).
+    creatorCanCorrect: creatorMayCorrect(row, caller.userId),
+  });
+});
+
 export const listRequisitions = createServerFn({ method: "POST" })
   .middleware([requireOrg])
-  .handler(async ({ context }) => {
-    const rows = await db
-      .select()
-      .from(requisitions)
-      .where(eq(requisitions.orgId, context.orgId))
-      .orderBy(desc(requisitions.createdAt));
-    return snakeRows(rows);
-  });
+  .handler(async ({ context }) => listRequisitionsCore(context));
 
 export const getRequisition = createServerFn({ method: "POST" })
   .middleware([requireOrg])
   .validator((data: unknown) => z.object({ id: z.string().uuid() }).parse(data))
-  .handler(async ({ data, context }) => {
-    const [row] = await db
-      .select()
-      .from(requisitions)
-      .where(and(eq(requisitions.id, data.id), eq(requisitions.orgId, context.orgId)))
-      .limit(1);
-    return row ? snakeRow(row) : null;
-  });
+  .handler(async ({ data, context }) => getRequisitionCore(context, data.id));
 
 export const listJobDescriptions = createServerFn({ method: "POST" })
   .middleware([requireOrg])
@@ -225,12 +252,10 @@ export const globalSearch = createServerFn({ method: "POST" })
   .middleware([requireOrg])
   .validator((data: unknown) => z.object({ term: z.string().max(80) }).parse(data))
   .handler(async ({ data, context }): Promise<GlobalSearchResult> => {
-    const clean = data.term
-      .trim()
-      .slice(0, 80)
-      .replace(/[%_\\]/g, "");
+    // Quotes and spacing as every search reads them; % and _ match literally.
+    const clean = plainSearch(data.term).slice(0, 80);
     if (clean.length < 2) return { candidates: [], requisitions: [] };
-    const pattern = `%${clean}%`;
+    const pattern = `%${escapeLike(clean)}%`;
 
     const reqRows = await db
       .select({
@@ -846,7 +871,7 @@ export const getCandidateRecords = createServerFn({ method: "POST" })
         .select()
         .from(matchScores)
         .where(and(eq(matchScores.orgId, orgId), inArray(matchScores.applicationId, appIds)))
-        .orderBy(desc(matchScores.computedAt));
+        .orderBy(desc(matchScores.computedAt), desc(matchScores.id));
       return snakeRows(rows);
     }
     if (data.kind === "evaluations") {

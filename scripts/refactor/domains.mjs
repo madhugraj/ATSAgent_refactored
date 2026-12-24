@@ -184,6 +184,25 @@ export const RULES = [
   ["matching", /^src\/server\/thesaurus\/recall|^src\/server\/candidates\/profile-match/],
   ["analytics", /^src\/server\/(insights|insight-window|ontology\/)/],
   ["voice", /^src\/lib\/voice-quality/],
+  // ---- files new in live since SOURCE_SHA 6dfb806 that no rule matched. PROPOSED
+  // for the reviewer: each follows the owner of the tables it writes or its
+  // single purpose (rulings 17, 24). ---------------------------------------------
+  ["desk", /^src\/lib\/desk-agent-ready/],
+  ["workspace", /^src\/(lib|server)\/soc2-status/],
+  [
+    "matching",
+    /^src\/lib\/(match-(confidence|fairness|fixes|persist|review)|score-reuse|shortlist\.server|scoring-(rules|lease))|^src\/server\/(effective-score|match-eval\/)/,
+  ],
+  ["requisitions", /^src\/lib\/requisition-correction|^src\/server\/pay-visibility/],
+  ["std", /^src\/lib\/(year-band|search-text)/],
+  ["db", /^src\/server\/same-email/],
+  [
+    "candidates",
+    /^src\/server\/candidates\/(place-country|quick-fit|spoken-language)|^src\/server\/thesaurus\/(pool-search|query-understanding)/,
+  ],
+  // Browser-only helpers for routes stay in the app (like ruling 32).
+  ["web/client", /^src\/lib\/requisition-list/],
+  ["web/src", /^src\/lib\/meta-line/],
 ];
 
 export const domainOf = (f) => EXPLICIT[f] ?? (RULES.find(([, r]) => r.test(f)) || ["UNMAPPED"])[0];

@@ -252,7 +252,11 @@ token budget remains the cost control. Older tool results are shortened in
 what the model re-reads each turn (`compactForModel`); the run's own record
 keeps them whole. A run stopped on its limits says what to do, and the
 health rule `harness.run_limits` flags it while its work is still waiting
-(serious at the ceiling).
+(serious at the ceiling). A run that keeps repeating a failing step — one tool
+failing 4 times, or the same call (tool and arguments) made 4 times — is stopped
+with a plain message (`LOOP_MESSAGE`, `stuckOn` in the runtime; not while it
+waits on a person), and health rule `harness.looping_runs` flags it as serious
+(2026-12-16 RCA: screening runs looped on `list_applications` for 50 steps).
 
 ## 4. The agents
 
@@ -1327,6 +1331,26 @@ of the millisecond (Postgres keeps microseconds, JavaScript milliseconds).
   label and corrected output to a kept call; refused when capture is off.
 
 ### 14.3 Not yet captured
+
+- Match reviews (`match_reviews`, docs/match-evaluation-plan.md): recruiters' thumbs,
+  "What's wrong?" answers, overrides and shortlist decisions are kept as product data
+  and reach `training_feedback` only through a genuineness check and admin approval
+  (phase 4). The shortlist decision no longer writes `shortlist_decision` feedback
+  directly. Reviews given in the Matching quality workbench (`match_eval_runs`) follow
+  the same rule; its probe of CVs never shown is an ordinary gateway call
+  (`match_eval_probe`), so it is captured in `training_inferences` like any other.
+  As built (phase 4, migration 0149): answers are gathered into `match_review_batches` on
+  the organisation's check cadence; an HR head, CBO or owner reviews the flagged answers
+  and a sample, leaves out what looks wrong, and approves or rejects. Approval with
+  consent on copies each kept, counted answer with `captureFeedback`
+  (`source: "match_review"`, label = the answer, rating = weight × 100, original = the
+  AI's value, corrected = the correction, linked to the scorer's latest inference).
+  Phase 5 uses the same answers, inside the product only, to calibrate "% sure" per
+  organisation (`match_calibrations`); no calibration data leaves the organisation.
+  Follow-ups (migration 0151): released ratings are multiplied by the reviewer's weight
+  (agreement with other reviewers and with outcomes); answers that contradict the AI's
+  cited CV line are copied only after an admin upholds them; approved corrections also
+  form the organisation's regression set, which is never training data.
 
 - An annotation UI (the API exists).
 - Copilot and hiring-desk chat turns made outside the gateway, if any are

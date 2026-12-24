@@ -24,6 +24,7 @@ import {
   type AgentType,
 } from "@db/schema";
 import { loadPolicy } from "./policy";
+import { LOOP_LIMITS, LOOP_MESSAGE } from "./run-messages";
 import { writeAudit } from "../audit";
 import { log } from "../log";
 
@@ -134,6 +135,8 @@ export const HEALTH = {
   reviewWaitHours: 48,
   /** Work held for an agent busy on the same candidate this long (hours). */
   deferredWaitHours: 24,
+  /** Runs stopped for repeating a failing step (LOOP_MESSAGE), in 24 h. */
+  loopStops24h: 1,
   /** Model replies cut off at the output limit without acting, in 24 h. */
   cutOffReplies24h: 2,
   /** One run asking people this many questions (7 days) is going round in circles. */
@@ -313,6 +316,26 @@ export const RULES: Rule[] = [
         title: `${x.n} ${x.n === 1 ? "run" : "runs"} stopped on ${x.n === 1 ? "its" : "their"} limits, with the work still waiting${x.ceiling ? ` (${x.ceiling} at the overall ceiling)` : ""}`,
         detail: { runs: x.n, atCeiling: x.ceiling },
         ...(x.ceiling ? { severity: "serious" as const } : {}),
+      }));
+    },
+  },
+  {
+    id: "harness.looping_runs",
+    element: "harness",
+    severity: "serious",
+    description: `A run stopped because it kept repeating the same failing step (one tool failing ${LOOP_LIMITS.toolErrors} times, or the same call made ${LOOP_LIMITS.sameCall} times) in the last 24 hours. Each repeat re-reads the whole run, so a loop spends tokens fast: check the run's steps — usually a tool is refusing something the agent keeps retrying, and the tool or the agent's instructions need fixing.`,
+    evaluate: async (orgId) => {
+      const r = await rows<{ agent_type: string; n: number }>(sql`
+        select agent_type, count(*)::int n
+        from agent_runs
+        where org_id = ${orgId} and status = 'failed' and mode = 'live'
+          and last_error = ${LOOP_MESSAGE}
+          and finished_at >= now() - interval '24 hours'
+        group by agent_type having count(*) >= ${HEALTH.loopStops24h}`);
+      return r.map((x) => ({
+        agentType: x.agent_type,
+        title: `${x.n} ${x.n === 1 ? "run" : "runs"} stopped for repeating a failing step in 24 h`,
+        detail: { runs: x.n },
       }));
     },
   },

@@ -82,7 +82,7 @@ export function OrgGate({ children }: { children: React.ReactNode }) {
   }
 
   // Platform super users administer tenants; they do not belong to one.
-  if ((!org || !membership) && (platform.isSuperUser || platform.claimable)) return <>{children}</>;
+  if ((!org || !membership) && platform.isSuperUser) return <>{children}</>;
 
   if (!org || !membership)
     return invite ? (

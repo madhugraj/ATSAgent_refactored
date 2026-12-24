@@ -27,6 +27,7 @@ import { useNavCtx } from "@/hooks/useNavCtx";
 import { useOrg } from "@/hooks/useOrg";
 import { AditiMark } from "@/components/AditiMark";
 import { AgentMarkdown } from "@/components/AgentMarkdown";
+import { ChatReviews } from "@/components/match-review/MatchReview";
 import { Button } from "@/components/ui/button";
 
 const PROMPTS = [
@@ -306,7 +307,7 @@ export function Copilot() {
           </div>
         ) : null}
 
-        {messages.map((m) =>
+        {messages.map((m, idx) =>
           m.role === "user" ? (
             <div
               key={m.id}
@@ -317,8 +318,36 @@ export function Copilot() {
           ) : (
             <div key={m.id} className="max-w-[94%] space-y-2">
               <div className="leading-relaxed text-foreground" onClick={followAppLink}>
-                <AgentMarkdown text={m.content} />
+                <AgentMarkdown text={m.content} internalLinksOnly />
               </div>
+              {m.followUp?.options.length && idx === messages.length - 1 ? (
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Replies">
+                  {m.followUp.options.map((o) => (
+                    <Button
+                      key={o}
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-auto whitespace-normal px-2.5 py-1 text-left text-xs"
+                      disabled={send.isPending}
+                      onClick={() => submit(o)}
+                    >
+                      {o}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
+              {m.review?.targets?.length || m.review?.draft ? (
+                <ChatReviews
+                  messageId={m.id}
+                  targets={m.review.targets ?? []}
+                  draft={
+                    m.review.draft
+                      ? { ...m.review.draft, label: m.review.draft.candidateLabel }
+                      : null
+                  }
+                />
+              ) : null}
               {m.handoff ? (
                 <div className="rounded-xl border border-primary/30 bg-primary/5 p-2.5">
                   <p className="text-xs font-medium text-foreground">{m.handoff.summary}</p>
