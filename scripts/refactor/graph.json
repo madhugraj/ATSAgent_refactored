@@ -5458,7 +5458,7 @@
   "nodeImports": false
  },
  "src/lib/pool-table.ts": {
-  "lines": 343,
+  "lines": 372,
   "deps": [
    "src/lib/data.ts",
    "src/lib/dedupe.ts",
@@ -5472,7 +5472,7 @@
   "nodeImports": false
  },
  "src/lib/pool.functions.ts": {
-  "lines": 275,
+  "lines": 248,
   "deps": [
    "drizzle/schema.ts",
    "src/server/db.ts",
@@ -5481,9 +5481,8 @@
    "src/lib/data.ts",
    "src/lib/dedupe.ts",
    "src/lib/pool-list.server.ts",
-   "src/lib/search-query.ts",
-   "src/lib/pool-table.ts",
-   "src/server/thesaurus/semantic-search.server.ts"
+   "src/server/thesaurus/pool-search.server.ts",
+   "src/lib/pool-table.ts"
   ],
   "ext": [
    "@tanstack/react-start",
@@ -6011,7 +6010,7 @@
   "nodeImports": false
  },
  "src/lib/search-query.ts": {
-  "lines": 143,
+  "lines": 197,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -7147,7 +7146,7 @@
   "nodeImports": false
  },
  "src/routes/candidates.index.tsx": {
-  "lines": 1538,
+  "lines": 1580,
   "deps": [
    "src/components/CvPreview.tsx",
    "src/lib/data.ts",
@@ -10595,6 +10594,21 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/server/thesaurus/pool-search.server.ts": {
+  "lines": 140,
+  "deps": [
+   "drizzle/schema.ts",
+   "src/lib/search-query.ts",
+   "src/server/db.ts",
+   "src/server/log.ts",
+   "src/server/thesaurus/semantic-search.server.ts"
+  ],
+  "ext": [
+   "drizzle-orm"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/server/thesaurus/recall.server.ts": {
   "lines": 231,
   "deps": [
@@ -10610,7 +10624,7 @@
   "nodeImports": false
  },
  "src/server/thesaurus/semantic-search.server.ts": {
-  "lines": 152,
+  "lines": 203,
   "deps": [
    "src/lib/term-norm.ts",
    "src/server/db.ts",
