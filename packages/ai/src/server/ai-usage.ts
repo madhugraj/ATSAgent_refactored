@@ -96,6 +96,9 @@ export const AI_FEATURES = [
   "hiring_desk",
   // Talent-pool search: expanding must-haves into equivalent terms.
   "talent_search",
+  // Talent pool search box and Aditi's pool_search: a free-text search read into
+  // terms, spoken languages, places and years (query-understanding.server.ts).
+  "search_understanding",
   // Hiring desk: researching skills / experience / pay for a role the person delegated.
   "role_research",
   // Live voice: the screening call with a candidate (docs/voice-screening-agent.md).

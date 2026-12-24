@@ -237,7 +237,7 @@ export function poolColumnOptions(rows: PoolRow[]) {
  * How the server read the search box (src/lib/pool.functions.ts thesaurusHits):
  * one phrase by thesaurus and meaning, or a boolean query.
  */
-export type TextMode = "semantic" | "boolean";
+export type TextMode = "semantic" | "boolean" | "understood";
 
 /** Lower-case words of a text, split on anything that is not a letter or digit. */
 export function wordsOf(text: string): string[] {
@@ -298,7 +298,8 @@ export function filterPoolRows(
   // Nothing found by thesaurus or meaning ("Mau" for Mauro): the plain field
   // lookup below, partial names included.
   const mode =
-    ctx.textIds && (ctx.textMode === "boolean" || ctx.textIds.size > 0)
+    ctx.textIds &&
+    (ctx.textMode === "boolean" || ctx.textMode === "understood" || ctx.textIds.size > 0)
       ? (ctx.textMode ?? "semantic")
       : null;
   const qWords = wordsOf(t);
@@ -335,7 +336,9 @@ export function filterPoolRows(
     const c = r.candidate;
     if (exact?.size) {
       if (!exact.has(c.id)) return false;
-    } else if (mode === "boolean" && ctx.textIds) {
+    } else if ((mode === "boolean" || mode === "understood") && ctx.textIds) {
+      // Only the people the search found: a free-text search read into criteria
+      // never adds names or places that share a word with it.
       if (!ctx.textIds.has(c.id)) return false;
     } else if (mode === "semantic" && ctx.textIds) {
       if (!(ctx.textIds.has(c.id) || fieldWords(c))) return false;

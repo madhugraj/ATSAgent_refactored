@@ -196,7 +196,10 @@ export const RULES = [
   ["requisitions", /^src\/lib\/requisition-correction|^src\/server\/pay-visibility/],
   ["std", /^src\/lib\/(year-band|search-text)/],
   ["db", /^src\/server\/same-email/],
-  ["candidates", /^src\/server\/thesaurus\/pool-search/],
+  [
+    "candidates",
+    /^src\/server\/candidates\/(place-country|quick-fit|spoken-language)|^src\/server\/thesaurus\/(pool-search|query-understanding)/,
+  ],
   // Browser-only helpers for routes stay in the app (like ruling 32).
   ["web/client", /^src\/lib\/requisition-list/],
   ["web/src", /^src\/lib\/meta-line/],

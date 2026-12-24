@@ -5,6 +5,9 @@
  *   - each skill is read through the organisation thesaurus and concept index
  *     only (`expandKeyword` / `keywordSql`): no AI step, so nothing varies run
  *     to run; a compound skill counts when its phrase or any part shows;
+ *   - a spoken language ("German", "Deutsch", "Spanish") counts the people who
+ *     speak it, as the CV's language section was read and the language the CV
+ *     is written in (speaksSql) — not every CV where the word appears;
  *   - every CV in the pool is counted (no top-N cap), and years of experience
  *     and location are filters in the query, not judged afterwards;
  *   - rows come back in a fixed order (skills matched, then years, then id),
@@ -89,10 +92,13 @@ export async function poolSkillSearch(orgId: string, q: PoolSkillQuery, exclude?
   const parts = await Promise.all(
     skills.map((s) => Promise.all(skillParts(s).map((p) => expandKeyword(orgId, p)))),
   );
+  const { isLanguage, speaksSql } = await import("./spoken-language.server");
   const searchedAs = expanded.map((k) => ({
     keyword: k.asked,
     means: k.concept,
     forms: [...k.exact, ...k.texts].slice(0, 8),
+    // Counted as people who speak it, not CVs where the word appears.
+    ...(isLanguage(k) ? { spokenLanguage: true } : {}),
   }));
   const filters = {
     experienceMin: q.experienceMin ?? null,
@@ -117,7 +123,12 @@ export async function poolSkillSearch(orgId: string, q: PoolSkillQuery, exclude?
   };
   if (!skills.length) return empty;
 
+  if (expanded.some(isLanguage)) {
+    const { refreshCvLanguages } = await import("./cv-language.server");
+    await refreshCvLanguages(orgId);
+  }
   const predicates = expanded.map((k, i) => {
+    if (isLanguage(k)) return speaksSql(k);
     const each = [keywordSql(k), ...parts[i]!.map((p) => keywordSql(p))];
     return each.length === 1 ? each[0]! : sql`(${sql.join(each, sql` or `)})`;
   });

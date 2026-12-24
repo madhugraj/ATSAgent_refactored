@@ -24,6 +24,8 @@ export type CopilotMessage = {
   content: string;
   /** Work the copilot proposed handing to the agents, until it is started. */
   handoff: { goal: string; summary: string } | null;
+  /** A follow-up question about a search: the replies offered as buttons. */
+  followUp?: { options: string[] } | null;
   createdAt: string;
 };
 
@@ -37,6 +39,7 @@ export const copilotHistory = createServerFn({ method: "GET" })
         role: copilotMessages.role,
         content: copilotMessages.content,
         handoff: copilotMessages.handoff,
+        followUp: copilotMessages.followUp,
         createdAt: copilotMessages.createdAt,
       })
       .from(copilotMessages)
@@ -50,6 +53,7 @@ export const copilotHistory = createServerFn({ method: "GET" })
       role: r.role as "user" | "assistant",
       content: r.content,
       handoff: r.handoff ?? null,
+      followUp: r.followUp ?? null,
       createdAt: r.createdAt.toISOString(),
     }));
   });
@@ -107,7 +111,11 @@ ${PAGE_LIST}
 USER MANUAL (authoritative product documentation):
 ${manualFor(question)}`;
 
-export type CopilotAnswer = { answer: string; handoff: { goal: string; summary: string } | null };
+export type CopilotAnswer = {
+  answer: string;
+  handoff: { goal: string; summary: string } | null;
+  followUp: { options: string[] } | null;
+};
 
 export const askCopilot = createServerFn({ method: "POST" })
   .middleware([requireOrg])
@@ -115,6 +123,7 @@ export const askCopilot = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<CopilotAnswer> => {
     const { loadCopilotCtx } = await import("../server/copilot/data.server");
     const { runCopilotTurn, historyMessages } = await import("../server/copilot/copilot.server");
+    const { followUpsInARow } = await import("../server/copilot/follow-up");
 
     await db.insert(copilotMessages).values({
       userId: context.userId,
@@ -124,7 +133,11 @@ export const askCopilot = createServerFn({ method: "POST" })
     });
 
     const prior = await db
-      .select({ role: copilotMessages.role, content: copilotMessages.content })
+      .select({
+        role: copilotMessages.role,
+        content: copilotMessages.content,
+        followUp: copilotMessages.followUp,
+      })
       .from(copilotMessages)
       .where(
         and(eq(copilotMessages.userId, context.userId), eq(copilotMessages.orgId, context.orgId)),
@@ -139,7 +152,9 @@ export const askCopilot = createServerFn({ method: "POST" })
       system: aditiSystemFor(
         [data.message, prior.find((m, i) => i > 0 && m.role === "user")?.content ?? ""].join(" "),
       ),
-      history: historyMessages(prior.reverse()),
+      // Counted from what the server stored, never from the client.
+      followUpsInARow: followUpsInARow(prior),
+      history: historyMessages([...prior].reverse()),
     });
 
     const answer = result.failed
@@ -152,9 +167,14 @@ export const askCopilot = createServerFn({ method: "POST" })
       role: "assistant",
       content: answer,
       handoff: result.handoff,
+      followUp: result.failed ? null : (result.followUp ?? null),
     });
 
-    return { answer, handoff: result.handoff };
+    return {
+      answer,
+      handoff: result.handoff,
+      followUp: result.failed ? null : (result.followUp ?? null),
+    };
   });
 
 /**

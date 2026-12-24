@@ -15,6 +15,15 @@ import { loadOntology } from "../org-ontology.server";
 import { talentAvailability } from "../agents/tools-ontology";
 import { cvKeywordSearch, cvLanguageSearch } from "../candidates/cv-language.server";
 import { candidateProfiles, MAX_PROFILES } from "../candidates/candidate-profiles.server";
+import { poolSearchPage } from "../thesaurus/pool-search.server";
+import {
+  FollowUpInput,
+  followUpProblem,
+  followUpRules,
+  followUpText,
+  MAX_FOLLOW_UPS,
+  type FollowUp,
+} from "./follow-up";
 import {
   agentHealthSummary,
   budgetSummary,
@@ -52,7 +61,10 @@ type CopilotTool = {
   run: (ctx: CopilotCtx, input: never, state: TurnState) => Promise<unknown>;
 };
 
-type TurnState = { handoff: CopilotHandoff | null };
+type TurnState = { handoff: CopilotHandoff | null; followUp: FollowUp | null };
+
+/** Tools that end the turn: the person answers before anything else runs. */
+const ASK_FOLLOW_UP = "ask_follow_up";
 
 const always = () => true;
 const NoInput = z.object({});
@@ -175,6 +187,32 @@ export const COPILOT_TOOLS: CopilotTool[] = [
     ) => talentAvailability(ctx.orgId, i),
   },
   {
+    name: "pool_search",
+    description:
+      'Find people in the talent pool from the person\'s own description, exactly as the Talent pool search box does: skills, roles, tools, spoken languages ("Deutsch speaker", "speaking Spanish"), places and years in one query, e.g. "site design engineer speaking in Spanish". It reads the description into criteria, applies places, years and spoken languages as filters first, and requires every skill or role. A spoken language counts people who speak it (their CV\'s language section, or a CV written in it), never a CV that merely has the word. Returns the exact count, what it understood, and one page of up to 25 people by relevance; pass nextOffset as offset for the next page.',
+    input: z.object({
+      query: z.string().trim().min(2).max(200),
+      offset: z.number().int().min(0).max(5000).optional(),
+    }),
+    allowed: (s) => s.pool,
+    untrusted: true,
+    run: (ctx, i: { query: string; offset?: number }) =>
+      poolSearchPage(ctx.orgId, i.query, i.offset ?? 0),
+  },
+  {
+    name: ASK_FOLLOW_UP,
+    description:
+      "Ask the person ONE short follow-up question about a talent search, with 2–4 replies they can click, and wait for the answer. Only when the search cannot be run well without it: reason ambiguous_term (a word with clearly different meanings that changes who is found, e.g. a bare \"Deutsch\": the German language, or the word in company names such as Deutsche Bank), no_results (the search found no one and a sensible broadening exists — offer it), or missing_criteria (the person asked for 'the right people' for something the search cannot read without a skill, place or language). Never for anything else, never when their words already answer it, never to make conversation. Plain text only.",
+    input: FollowUpInput,
+    allowed: (s) => s.pool,
+    run: async (_ctx, i: FollowUp, state) => {
+      const problem = followUpProblem(i);
+      if (problem) throw new Error(problem);
+      state.followUp = i;
+      return { asked: true, note: "The person sees the question and the replies as buttons." };
+    },
+  },
+  {
     name: "cv_keyword_search",
     description:
       'CVs in the talent pool that mention skills, technologies, certifications or terms, in any language, read through the organisation\'s glossary — so an abbreviation also finds its full name (RAN → Radio Access Network) and vice versa. match: "all" (default) every keyword, "most" at least half (the strong + partial fits of talent_availability), "any" at least one. Minimum/maximum years and location are filters applied to the whole pool. Returns the exact count, how the CVs split by the language they are written in, what each keyword was searched as, and one page of up to 25 CVs (most keywords shown, then most years) with the keywords each shows; pass nextOffset as offset for the next page.',
@@ -272,8 +310,14 @@ export const COPILOT_TOOLS: CopilotTool[] = [
   },
 ];
 
-export function toolsFor(scope: CopilotScope): CopilotTool[] {
-  return COPILOT_TOOLS.filter((t) => t.allowed(scope));
+/**
+ * Tools offered for this turn: by the person's scope, and without the
+ * follow-up question once MAX_FOLLOW_UPS were asked in a row.
+ */
+export function toolsFor(scope: CopilotScope, followUpsInARow = 0): CopilotTool[] {
+  return COPILOT_TOOLS.filter(
+    (t) => t.allowed(scope) && (t.name !== ASK_FOLLOW_UP || followUpsInARow < MAX_FOLLOW_UPS),
+  );
 }
 
 export function copilotSystem(base: string, injectionRules: string, scope: CopilotScope): string {
@@ -292,6 +336,8 @@ export function copilotSystem(base: string, injectionRules: string, scope: Copil
     "- For future demand, always use demand_outlook and say how confident it is and why; separate the organisation's own trend from the market signal; if history is thin, say so.",
     "- For 'do we have enough people', use pool_coverage (and talent_availability for one role).",
     "- To compare or describe specific candidates, call candidate_profiles once with all of them and answer with a small table (candidate, experience, location, key skills).",
+    '- To find people from a description ("who can do X", "site design engineers speaking Spanish", "Deutsch speakers in Germany", "5+ years of RAN in Spain"), use pool_search with the person\'s own words as the query — the same search as the Talent pool box. Say its exact total and, in a few words, what it understood (terms, speaks, in, years). When it lists other wordings it also searched for a term, say so.',
+    "- A follow-up question (ask_follow_up) is for a talent search only, at most one per turn and two in a row: when a word changes who is found depending on its meaning, when a search found no one and a sensible broadening exists (offer it as a reply), or when there is nothing to search for yet. Never ask what the person's words already say, never ask about anything else, and never use a follow-up to chat. If you can search with a reasonable reading, search and state the reading instead of asking.",
     "- For how many CVs mention a skill or term, use cv_keyword_search (it already covers abbreviations and full names; never search them separately) and say in a few words what it searched as, e.g. RAN (Radio Access Network). When roleOnlyCvs is above 0, add that many more CVs also mention it but a job portal limits them to the role they came for, so they are on the Talent pool page (marked Role only) and are not counted or offered for other roles. Use cv_document_language only when the person asks about the language a CV is written in.",
     "- Same question, same answer. Pass the person's own terms as the keywords — never add, swap or drop terms by your own reading (\"3G\" stays 3G; the glossary expands it). Years of experience and location always go into the tool's filters, never judged from the names shown. Report the tool's count exactly and say which test it is: every keyword (match all), most of them (strong + partial), or any.",
     "- A follow-up about a candidate set already discussed (including exact experience, location or shortlist criteria) must continue from that same tool result: retain its requisition, search terms and every prior filter, then apply the new filter to those returned rows and count them. State the result-set size (for example, '7 of the top 10 shortlist rows'). If the tool result did not include enough rows or fields, call the same tool again with a larger limit where supported; otherwise say you cannot verify a total. Never present a count from a partial result as a count of the whole pool, or invent a person or wider-pool result.",
@@ -353,22 +399,38 @@ export function historyMessages(prior: { role: string; content: string }[]): Age
   return msgs;
 }
 
+export type CopilotTurn = {
+  answer: string;
+  handoff: CopilotHandoff | null;
+  /** The answer is a follow-up question; its replies are offered as buttons. */
+  followUp?: { options: string[] } | null;
+  failed?: string;
+};
+
 export async function runCopilotTurn(input: {
   ctx: CopilotCtx;
   system: string;
   history: AgentMessage[];
-}): Promise<{ answer: string; handoff: CopilotHandoff | null; failed?: string }> {
+  /** Follow-up questions asked in a row just before this turn (follow-up.ts). */
+  followUpsInARow?: number;
+  /** Observes each tool call the model makes (scripts/aditi-search-eval.ts). */
+  onToolCall?: (name: string, args: unknown) => void;
+}): Promise<CopilotTurn> {
   const { aiAgentStep, toolParameters, untrusted, INJECTION_RULES, INVALID_TOOL_ARGS } =
     await import("@/lib/ai-gateway.server");
-  const tools = toolsFor(input.ctx.scope);
+  const inARow = input.followUpsInARow ?? 0;
+  const tools = toolsFor(input.ctx.scope, inARow);
   const specs: AgentToolSpec[] = tools.map((t) => ({
     name: t.name,
     description: t.description,
     parameters: toolParameters(t.input),
   }));
-  const system = copilotSystem(input.system, INJECTION_RULES, input.ctx.scope);
+  const rules = followUpRules(inARow);
+  const system = [copilotSystem(input.system, INJECTION_RULES, input.ctx.scope), ...rules].join(
+    "\n",
+  );
   const messages: AgentMessage[] = [...input.history];
-  const state: TurnState = { handoff: null };
+  const state: TurnState = { handoff: null, followUp: null };
 
   for (let step = 0; step < COPILOT_MAX_STEPS; step++) {
     const last = step === COPILOT_MAX_STEPS - 1;
@@ -398,7 +460,10 @@ export async function runCopilotTurn(input: {
       };
     }
     messages.push({ role: "assistant", content: res.text, toolCalls: res.toolCalls });
-    for (const call of res.toolCalls) {
+    // A follow-up question is asked alone: the other calls of this step do not run.
+    const asking = res.toolCalls.find((c) => c.name === ASK_FOLLOW_UP);
+    for (const call of asking ? [asking] : res.toolCalls) {
+      input.onToolCall?.(call.name, call.args);
       const tool = tools.find((t) => t.name === call.name);
       let content: string;
       let isError = false;
@@ -421,6 +486,13 @@ export async function runCopilotTurn(input: {
       }
       messages.push({ role: "tool", toolCallId: call.id, name: call.name, content, isError });
     }
+    // Asked: the turn ends on the question; the person's reply starts the next one.
+    if (state.followUp)
+      return {
+        answer: followUpText(state.followUp),
+        handoff: null,
+        followUp: { options: state.followUp.options },
+      };
   }
   return { answer: "", handoff: state.handoff, failed: "The copilot ran out of steps." };
 }

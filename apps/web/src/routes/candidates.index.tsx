@@ -41,6 +41,7 @@ import {
   POOL_EXPORT_LIMIT,
   POOL_PAGE_SIZE,
   type PoolMatch,
+  type PoolPage,
 } from "@/lib/pool.functions";
 import { requireRouteCapability } from "@/lib/route-guard";
 import { parseResume } from "@/lib/matching.functions";
@@ -230,6 +231,8 @@ function educationLabel(raw: string | null | undefined) {
 
 /** What each search notice tells the person (src/server/thesaurus/pool-search.server.ts). */
 const SEARCH_NOTICE_TEXT = {
+  understanding_unavailable:
+    "This search could not be read for its meaning right now, so its words were searched as one phrase. Some candidates may be missing; try again in a moment or search the key term alone.",
   boolean_search_failed:
     "Search by CV content is unavailable right now, so this AND / OR / NOT search could not be run and matched no one. Try again in a moment, or search a single word to match names, employers, places and skills.",
   search_failed:
@@ -239,6 +242,48 @@ const SEARCH_NOTICE_TEXT = {
   thesaurus_unavailable:
     "The thesaurus could not be read right now, so related terms were not included. Some candidates may be missing.",
 } as const;
+
+/**
+ * How a free-text search was read (query-understanding.server.ts): the terms
+ * with the other wordings searched for each, and the hard filters. Everything
+ * listed is required.
+ */
+function UnderstoodAs({
+  understood: u,
+}: {
+  understood: NonNullable<PoolPage["search"]>["understood"];
+}) {
+  if (!u) return null;
+  const parts: string[] = [
+    ...u.terms.map(
+      (t) =>
+        `${t.term}${t.means && t.means.toLowerCase() !== t.term.toLowerCase() ? ` (${t.means})` : ""}${
+          t.alternatives.length ? ` — also ${t.alternatives.join(", ")}` : ""
+        }`,
+    ),
+    ...u.spokenLanguages.map((l) => `speaks ${l}`),
+    ...(u.places.length ? [`in ${u.places.join(" or ")}`] : []),
+    ...(u.minYears != null && u.maxYears != null
+      ? [`${u.minYears}–${u.maxYears} yrs`]
+      : u.minYears != null
+        ? [`${u.minYears}+ yrs`]
+        : u.maxYears != null
+          ? [`up to ${u.maxYears} yrs`]
+          : []),
+  ];
+  if (!parts.length) return null;
+  return (
+    <p role="status" className="text-xs text-muted-foreground">
+      Understood as:{" "}
+      {parts.map((p, i) => (
+        <span key={p}>
+          {i ? " · " : ""}
+          <span className="font-medium text-foreground">{p}</span>
+        </span>
+      ))}
+    </p>
+  );
+}
 
 function Candidates() {
   const { currency, roles: myRoles, isOwner } = useOrg();
@@ -926,6 +971,10 @@ function Candidates() {
           </>
         ) : null}
       </div>
+
+      {firstPage?.search?.understood ? (
+        <UnderstoodAs understood={firstPage.search.understood} />
+      ) : null}
 
       {firstPage?.search?.notices.length ? (
         <div

@@ -36,7 +36,8 @@ import { addApplicationsToRequisition, saveRequisitionWeights } from "@/lib/requ
 import { getCandidate } from "@/lib/queries.functions";
 import { moveStage } from "@/lib/lifecycle.functions";
 import { importCandidates } from "@/lib/integrations.functions";
-import { failureReasonNote, rankPool, type PoolRank } from "@/lib/shortlist";
+import { failureReasonNote, type PoolRank } from "@/lib/shortlist";
+import { quickFitForRole } from "@/lib/pool.functions";
 import { getShortlistFn } from "@/lib/shortlist.functions";
 import {
   DropdownMenu,
@@ -215,6 +216,8 @@ function Matching() {
   const [expMax, setExpMax] = useState("");
   const [skillFilter, setSkillFilter] = useState<string[]>([]);
   const [showAllPool, setShowAllPool] = useState(false);
+  /** The pool panel opens on people in the role's country (demo fix #3). */
+  const [countryOnly, setCountryOnly] = useState(true);
   const [savingWeights, setSavingWeights] = useState(false);
   /** How the last bulk run stopped early, if it did (kept on screen, not only a toast). */
   const [runStop, setRunStop] = useState<{ kind: "auth" | "network"; message: string } | null>(
@@ -392,8 +395,42 @@ function Matching() {
     placeholderData: keepPreviousData,
   });
 
+  /**
+   * Quick fit (src/server/candidates/quick-fit.server.ts): the whole CV through
+   * the glossary, the role's weights and each candidate's country. Ranks the
+   * pool before the AI review, and tells either view who is in the role's country.
+   */
+  const getQuickFit = useServerFn(quickFitForRole);
+  const quick = useQuery({
+    queryKey: [
+      "quick-fit",
+      activeId,
+      requisition?.location,
+      requisition?.must_have_skills,
+      requisition?.good_to_have_skills,
+      requisition?.weight_skills,
+      requisition?.weight_experience,
+      requisition?.experience_min,
+      requisition?.experience_max,
+    ],
+    queryFn: () => getQuickFit({ data: { requisitionId: activeId } }),
+    enabled: Boolean(activeId && requisition),
+    retry: false,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  });
+  const inCountryOf = useMemo(
+    () => new Map((quick.data?.rows ?? []).map((r) => [r.candidateId, r.inCountry])),
+    [quick.data],
+  );
+  const roleCountry = quick.data?.country ?? null;
+
   /** Every unattached person in the pool, ranked against this JD. */
-  const poolRanked = useMemo((): (PoolRank & { mustTotal: number; reviewed: boolean })[] => {
+  const poolRanked = useMemo((): (PoolRank & {
+    mustTotal: number;
+    reviewed: boolean;
+    quick?: boolean;
+  })[] => {
     if (!requisition) return [];
     const attached = new Set(pipeline.map((row) => row.app.candidate_id));
     const byId = new Map((cands.data ?? []).map((c) => [c.id, c]));
@@ -421,16 +458,26 @@ function Matching() {
         ];
       });
     }
-    // Not ranked yet: the quick keyword pre-rank.
-    return rankPool(
-      (cands.data ?? []).filter((candidate) => !attached.has(candidate.id)),
-      requisition,
-    ).map((row) => ({
-      ...row,
-      mustTotal: requisition.must_have_skills.length,
-      reviewed: false,
-    }));
-  }, [cands.data, pipeline, requisition, evidence.data]);
+    // Not ranked yet: Quick fit, read on the server from the whole CV.
+    return (quick.data?.rows ?? []).flatMap((row) => {
+      const candidate = byId.get(row.candidateId);
+      if (!candidate || attached.has(row.candidateId)) return [];
+      return [
+        {
+          candidate,
+          fit: row.fit,
+          mustHits: row.mustHits,
+          mustMisses: row.mustMisses,
+          goodHits: row.goodHits,
+          experienceOk: row.experienceOk,
+          locationOk: row.inCountry !== false,
+          mustTotal: requisition.must_have_skills.length,
+          reviewed: false,
+          quick: true,
+        },
+      ];
+    });
+  }, [cands.data, pipeline, requisition, evidence.data, quick.data]);
 
   /** The experience band chosen in the pool panel, in years. */
   const expBand = useMemo((): [number, number] => {
@@ -510,6 +557,7 @@ function Matching() {
     const floor = Number(minFit) || 0;
     const [lo, hi] = expBand;
     return poolRanked
+      .filter((row) => !countryOnly || !roleCountry || inCountryOf.get(row.candidate.id) === true)
       .filter((row) => Boolean(evidence.data?.run) || row.fit >= floor)
       .filter((row) => {
         const years = Number(row.candidate.experience_years) || 0;
@@ -527,7 +575,23 @@ function Matching() {
           ...(row.candidate.skills ?? []),
         ]),
       );
-  }, [poolRanked, poolQuery, minFit, expBand, skillFilter, poolSkills, evidence.data]);
+  }, [
+    poolRanked,
+    poolQuery,
+    minFit,
+    expBand,
+    skillFilter,
+    poolSkills,
+    evidence.data,
+    countryOnly,
+    roleCountry,
+    inCountryOf,
+  ]);
+  /** Unattached people in the role's country, for the country switch's label. */
+  const inCountryCount = useMemo(
+    () => poolRanked.filter((row) => inCountryOf.get(row.candidate.id) === true).length,
+    [poolRanked, inCountryOf],
+  );
   /** The list shows the first POOL_PAGE until "Show all"; the counter counts everyone. */
   const suggestedPool = showAllPool ? poolMatches : poolMatches.slice(0, POOL_PAGE);
   /** "Add top N" adds exactly this many: the label and the confirmation use it. */
@@ -1100,6 +1164,14 @@ function Matching() {
             ) : null}
             {!requisition ? (
               <p className="mt-3 text-xs text-muted-foreground">Select a requisition first.</p>
+            ) : !evidence.data?.run && quick.isPending ? (
+              <p className="mt-3 text-xs text-muted-foreground">
+                Reading the talent pool against this role…
+              </p>
+            ) : !evidence.data?.run && quick.isError ? (
+              <p className="mt-3 text-xs text-muted-foreground">
+                Quick fit could not be read right now. Try again in a moment.
+              </p>
             ) : !evidence.data?.run && poolRanked.length === 0 ? (
               <p className="mt-3 text-xs text-muted-foreground">
                 Everyone in the talent pool is already attached.
@@ -1213,6 +1285,28 @@ function Matching() {
                     </DropdownMenuContent>
                   </DropdownMenu>
                 ) : null}
+                {roleCountry ? (
+                  <label className="flex items-center justify-between gap-2 text-xs">
+                    <span className="min-w-0">
+                      Only in {roleCountry}{" "}
+                      <span className="num text-muted-foreground">
+                        ({inCountryCount} of {poolRanked.length})
+                      </span>
+                    </span>
+                    <Switch
+                      checked={countryOnly}
+                      onCheckedChange={setCountryOnly}
+                      aria-label={`Only candidates in ${roleCountry}`}
+                    />
+                  </label>
+                ) : null}
+                {!evidence.data?.run && quick.data ? (
+                  <p className="text-xs text-muted-foreground">
+                    {quick.data.read
+                      ? `Quick fit: the whole CV, read through the glossary, weighted Skills ${quick.data.weights.skills} · Experience ${quick.data.weights.experience} as set on the role.`
+                      : "Quick fit read the must-haves as written (their meaning could not be read right now)."}
+                  </p>
+                ) : null}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="num min-w-0 text-xs text-muted-foreground">
                     {poolMatches.length} to add
@@ -1257,11 +1351,13 @@ function Matching() {
                           </div>
                           <div className="num truncate text-xs text-muted-foreground">
                             {metaLine([
-                              !row.reviewed
-                                ? "not yet checked"
-                                : row.mustTotal
-                                  ? `${row.mustHits.length}/${row.mustTotal} must-haves`
-                                  : "checked",
+                              row.quick
+                                ? `${row.mustHits.length}/${row.mustTotal} must-haves · quick fit`
+                                : !row.reviewed
+                                  ? "not yet checked"
+                                  : row.mustTotal
+                                    ? `${row.mustHits.length}/${row.mustTotal} must-haves`
+                                    : "checked",
                               row.candidate.experience_years != null
                                 ? `${row.candidate.experience_years} yrs`
                                 : null,
