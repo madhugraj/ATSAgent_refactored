@@ -645,7 +645,7 @@ async function recordEmbeddings() {
     const request = AiCoreEmbedRequest.parse({
       config: { ...wireConfig(config, "asia-south1"), model },
       texts,
-      timeoutMs: 300_000,
+      timeoutMs: 270_000,
     });
     await record(name, "embed", request, replies, () =>
       gateway.aiEmbed({ orgId: ORG, feature: "term_embed", texts }),
@@ -690,7 +690,7 @@ async function recordTranscripts() {
       config: { ...wireConfig(config), model },
       audioBase64: Buffer.from(bytes).toString("base64"),
       ...file,
-      timeoutMs: 300_000,
+      timeoutMs: 270_000,
     });
     await record(name, "transcribe", request, [reply], () =>
       gateway.aiTranscribe({ orgId: ORG, feature: "audio_transcribe", bytes, ...file }),

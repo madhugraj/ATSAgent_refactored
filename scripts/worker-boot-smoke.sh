@@ -38,7 +38,7 @@ expect_wired() { # name, wanted names...
   done
   [ $fail = 0 ] && echo "ok: $name wired $*"
 }
-WIRED_COMMON="candidate-identity-effects pipeline-ports desk-roles-port labour-rules-port matching-ports parse-shadow-hook scheduling-call-port"
+WIRED_COMMON="candidate-identity-effects pipeline-ports desk-roles-port labour-rules-port matching-ports ai-core-port parse-shadow-hook scheduling-call-port"
 rand() { head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 
 # exactly-once grep: pattern must occur N times in file (or dir tree)

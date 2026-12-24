@@ -4,6 +4,11 @@
 (packages/ai/test/ai-core-recordings.test.ts). For the same call and the same
 provider replies, this service must send the same requests, byte for byte,
 report the same usage rows and return the same result.
+
+``golden/service-replies.json`` holds what this service answered to each case.
+The gateway's own test (packages/ai/test/ai-core-gateway.test.ts) plays those
+answers back to the gateway with ai-core switched on. Renew it with
+``UPDATE_REPLIES=1 uv run pytest -q tests/test_gateway_parity.py``.
 """
 
 from __future__ import annotations
@@ -11,6 +16,7 @@ from __future__ import annotations
 import base64
 import json
 import math
+import os
 from email import message_from_bytes
 from email.message import Message
 from pathlib import Path
@@ -24,6 +30,11 @@ from tests.conftest import Service
 
 GOLDEN = Path(__file__).resolve().parent / "golden" / "gateway-recordings.json"
 RECORDINGS: list[dict[str, Any]] = json.loads(GOLDEN.read_text("utf-8"))
+ANSWERS_FILE = GOLDEN.with_name("service-replies.json")
+ANSWERS: dict[str, Any] = (
+    json.loads(ANSWERS_FILE.read_text("utf-8")) if ANSWERS_FILE.exists() else {}
+)
+RENEWED: dict[str, Any] = {}
 REPLIES = {
     "json": contract.AiCoreJsonReply,
     "agent-step": contract.AiCoreAgentReply,
@@ -124,6 +135,11 @@ def test_same_as_the_gateway(case: dict[str, Any], service: Service) -> None:
     assert response.status_code == 200
     body = response.json()
     REPLIES[case["call"]].model_validate(body)
+    kept = body | {"attempts": [a | {"durationMs": 5} for a in body.get("attempts", [])]}
+    if os.environ.get("UPDATE_REPLIES"):
+        RENEWED[case["name"]] = kept
+    else:
+        assert ANSWERS[case["name"]] == kept
 
     assert len(sent) == len(case["sent"])
     for request, expected in zip(sent, case["sent"], strict=True):
@@ -152,3 +168,11 @@ def test_same_as_the_gateway(case: dict[str, Any], service: Service) -> None:
 def test_every_kind_of_call_is_covered() -> None:
     assert {r["call"] for r in RECORDINGS} == set(REPLIES)
     assert len(RECORDINGS) >= 250
+
+
+def test_the_answers_file_has_every_case() -> None:
+    if os.environ.get("UPDATE_REPLIES"):
+        lines = (f"{json.dumps(name)}: {json.dumps(body)}" for name, body in RENEWED.items())
+        ANSWERS_FILE.write_text("{\n" + ",\n".join(lines) + "\n}\n", "utf-8")
+        return
+    assert list(ANSWERS) == [r["name"] for r in RECORDINGS]

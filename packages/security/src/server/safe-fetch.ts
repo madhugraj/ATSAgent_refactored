@@ -312,6 +312,7 @@ export const SERVICE_URL_ENV_VARS = [
   "PARSER_SHADOW_URL",
   "MATCHING_SHADOW_URL",
   "ANALYTICS_SHADOW_URL",
+  "AI_CORE_URL",
 ] as const;
 
 /** The origins (scheme, host, port) the service env vars configure; malformed values are skipped. */

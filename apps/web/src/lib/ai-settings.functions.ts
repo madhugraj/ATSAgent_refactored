@@ -295,5 +295,5 @@ export const listAiModels = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { listProviderModels, readProviderKey } = await import("./ai-gateway.server");
     const key = data.apiKey?.trim() || (await readProviderKey(context.orgId, data.provider));
-    return { models: await listProviderModels(data.provider, key) };
+    return { models: await listProviderModels(data.provider, key, context.orgId) };
   });

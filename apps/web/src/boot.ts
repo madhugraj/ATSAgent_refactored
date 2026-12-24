@@ -43,6 +43,8 @@ import { wireLabourRulesPort } from "./lib/labour-rules-port.server";
 import { wireScreeningPromptPort } from "./lib/screening-prompt-port.server";
 // @ats/matching: claim-verification port, candidate.captured handler, 9b shadow hook.
 import { wireMatchingPorts } from "./matching-ports.server";
+// @ats/ai: the sign-in to the Python ai-core service (off unless configured).
+import { wireAiCorePort } from "./ai-core-port.server";
 // @ats/std: the 9b parser shadow hook.
 import { wireStdPorts } from "./std-ports.server";
 // Voice's implementations of the ports interviews calls (scheduling call).
@@ -153,6 +155,7 @@ wireDeskRolesPort();
 wireLabourRulesPort();
 wireScreeningPromptPort();
 wireMatchingPorts();
+wireAiCorePort();
 wireStdPorts();
 wireVoicePorts();
 wireM365Mailbox();
