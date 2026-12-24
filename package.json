@@ -45,6 +45,7 @@
     "postgres": "^3.4.9"
   },
   "overrides": {
-    "cross-spawn": "^7.1.2"
+    "cross-spawn": "^7.1.2",
+    "domutils": "^4.1.0"
   }
 }
