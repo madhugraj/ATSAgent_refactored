@@ -544,7 +544,9 @@ export async function scoreCandidate(opts: {
     ai: {
       skillsScore: skills,
       educationScore: education,
-      employmentHistory: (ai.data.employment_history ?? []).map((h) => ({
+      // The history the career score above was computed from: the stored one
+      // when there is one (the model is then told not to return it).
+      employmentHistory: history.map((h) => ({
         company: h.company ?? "",
         title: h.title ?? "",
         start: h.start ?? "",

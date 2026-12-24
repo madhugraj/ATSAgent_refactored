@@ -1,8 +1,9 @@
-"""Parity tests for the deterministic scoring half (Phase 9 gate).
+"""Unit tests for the deterministic scoring half.
 
-Every case mirrors the TS engine's behaviour in src/lib/matching.server.ts
-and src/lib/career.ts — the formulas and thresholds are quoted from those
-files. The AI-extracted semantic scores are inputs here (they stay TS-side);
+The formulas and thresholds here are quoted by hand from the TS engine
+(packages/matching/src/server/matching.server.ts and src/shared/career.ts), so
+they document the port but cannot notice TypeScript changing. The check against
+real TypeScript output is scripts/parity/matching-ml.ts. The AI-extracted semantic scores are inputs here (they stay TS-side);
 what must match exactly is the arithmetic.
 """
 
@@ -11,7 +12,15 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from app.career import career_score, clamp, compute_career_metrics, js_round, title_level
+from app.career import (
+    career_score,
+    clamp,
+    company_key,
+    compute_career_metrics,
+    js_round,
+    js_sum,
+    title_level,
+)
 from app.scoring import DEFAULT_WEIGHTS, experience_score, score
 
 NOW = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
@@ -191,7 +200,7 @@ def test_custom_dimensions_join_the_rollup() -> None:
     request["ai"]["additionalScores"] = [{"key": "domain", "score": 80, "evidence": ""}]
     result = score(request, NOW)
     weights = {c["label"]: c for c in result["contributions"]}
-    assert weights["domain"]["weighted"] == js_round(80 * 50 / 110)
+    assert weights["Domain"]["weighted"] == js_round(80 * 50 / 110)
     assert result["custom_scores"] == [{"key": "domain", "score": 80}]
 
 
@@ -222,3 +231,56 @@ def test_recommendation_never_exists_in_the_response() -> None:
     result = score(base_request(), NOW)
     assert "recommendation" not in result
     assert "gates" not in result
+
+
+# ------------------------------------ mismatches found by the parity check
+
+
+def test_open_ended_band_has_no_upper_limit() -> None:
+    assert experience_score(15, 7, None) == 100  # "7+ years", no maximum stored
+    assert experience_score(15, 7, 0) == 100  # the same, stored as 0
+    assert experience_score(5, 7, None) == 56  # still costs below the minimum
+    assert experience_score(3, 0, 0) == 34  # a fresher band is a real band
+    result = score(base_request(jd={"experienceMin": 0, "experienceMax": None}), NOW)
+    assert result["scores"]["experience"] == 100
+
+
+def test_custom_scores_are_rounded_and_clamped() -> None:
+    dims = [{"key": k, "label": k, "hint": "h", "weight": 10} for k in ("a", "b", "c")]
+    request = base_request(customDimensions=dims)
+    request["ai"]["additionalScores"] = [
+        {"key": "a", "score": 79.5, "evidence": ""},
+        {"key": "b", "score": 140, "evidence": ""},
+        {"key": "c", "score": 10, "evidence": ""},
+        {"key": "c", "score": 60, "evidence": ""},  # a repeated key: the last one counts
+    ]
+    result = score(request, NOW)
+    assert [c["score"] for c in result["custom_scores"]] == [80, 100, 60]
+
+
+def test_malformed_custom_weight_counts_zero_and_keeps_the_dimension() -> None:
+    plain = score(base_request(), NOW)["overall"]
+    for weight in (-10, None):
+        dim = {"key": "d", "label": "D", "hint": "h", "weight": weight}
+        result = score(base_request(customDimensions=[dim]), NOW)
+        assert result["overall"] == plain
+        assert result["custom_scores"] == [{"key": "d", "score": 0}]
+
+
+def test_regexes_are_ascii_only_like_javascript() -> None:
+    assert title_level("éengineer") == 2  # JS sees a word boundary after "é"
+    assert company_key("ßCo") == ""
+    row = {"company": "A", "title": "Engineer", "start": "٢٠٢٠", "end": None}
+    assert compute_career_metrics([row], None, NOW)["dated_employers"] == 0
+
+
+def test_float_arithmetic_follows_javascript() -> None:
+    assert js_round(0.49999999999999994) == 0  # floor(n + 0.5) gives 1
+    assert js_sum([0.1] * 10) == 0.9999999999999999  # sum() gives 1.0
+
+
+def test_whole_numbers_print_as_javascript_prints_them() -> None:
+    row = {"company": "A", "title": "Engineer", "start": "Nov 2025", "end": None}
+    flags = career_score(compute_career_metrics([row], 4, NOW))["flags"]
+    assert flags[0].startswith("Short average tenure (1.1 yrs")
+    assert flags[-1] == "Core skills last used about 4 years ago"

@@ -38,6 +38,8 @@ mock.module("@ats/ai/server", () => ({
 }));
 
 const { scoreCandidate, DEFAULT_WEIGHTS } = await import("../apps/web/src/lib/matching.server");
+const { registerMatchServeHook } =
+  await import("../packages/matching/src/server/match-shadow-hook");
 
 const jd = {
   title: "QA Engineer",
@@ -85,5 +87,38 @@ describe("scoreCandidate reuses parsed work history", () => {
     });
     expect(prompts[0]).toContain("every role as {company, title, start, end, level_hint}");
     expect(r.career.metrics.employers).toBe(1);
+  });
+
+  test("matching-ml is sent the history the career score used", async () => {
+    const sent: unknown[] = [];
+    registerMatchServeHook((features) => {
+      sent.push((features as { ai: { employmentHistory: unknown } }).ai.employmentHistory);
+      return null;
+    });
+    try {
+      for (const employmentHistory of [
+        [
+          { company: "Stored Ltd", title: "QA Engineer", start: "2019-01", end: null },
+          { company: "Older Inc", title: "Tester", start: "2016-01", end: "2018-12" },
+        ],
+        [],
+      ])
+        await scoreCandidate({
+          jd,
+          candidate: { ...base, employmentHistory },
+          weights: DEFAULT_WEIGHTS,
+          includeSocial: false,
+        });
+    } finally {
+      registerMatchServeHook(null);
+    }
+    expect(sent).toEqual([
+      [
+        { company: "Stored Ltd", title: "QA Engineer", start: "2019-01", end: "" },
+        { company: "Older Inc", title: "Tester", start: "2016-01", end: "2018-12" },
+      ],
+      // Nothing on file: the model's extraction.
+      [{ company: "Model Co", title: "Engineer", start: "2020", end: "" }],
+    ]);
   });
 });
