@@ -189,7 +189,7 @@ export const RULES = [
   // single purpose (rulings 17, 24). ---------------------------------------------
   ["desk", /^src\/lib\/desk-agent-ready/],
   ["workspace", /^src\/(lib|server)\/soc2-status/],
-  ["matching", /^src\/lib\/(score-reuse|scoring-(rules|lease))/],
+  ["matching", /^src\/lib\/(score-reuse|scoring-(rules|lease))|^src\/server\/effective-score/],
   ["candidates", /^src\/server\/thesaurus\/pool-search/],
   // Browser-only helpers for routes stay in the app (like ruling 32).
   ["web/client", /^src\/lib\/requisition-list/],
