@@ -188,6 +188,7 @@ export const RULES = [
   // for the reviewer: each follows the owner of the tables it writes or its
   // single purpose (rulings 17, 24). ---------------------------------------------
   ["desk", /^src\/lib\/desk-agent-ready/],
+  ["workspace", /^src\/(lib|server)\/soc2-status/],
 ];
 
 export const domainOf = (f) => EXPLICIT[f] ?? (RULES.find(([, r]) => r.test(f)) || ["UNMAPPED"])[0];

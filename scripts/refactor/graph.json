@@ -1484,7 +1484,7 @@
   "nodeImports": false
  },
  "src/components/nav-config.ts": {
-  "lines": 494,
+  "lines": 500,
   "deps": [
    "src/lib/capabilities.ts",
    "src/hooks/useNavCtx.ts"
@@ -2512,7 +2512,7 @@
   "nodeImports": false
  },
  "src/lib/capabilities.ts": {
-  "lines": 422,
+  "lines": 423,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -5366,6 +5366,19 @@
   "serverFn": true,
   "nodeImports": false
  },
+ "src/lib/platform-soc2.functions.ts": {
+  "lines": 18,
+  "deps": [
+   "src/lib/auth.middleware.ts",
+   "src/lib/soc2-status.ts",
+   "src/server/soc2-status.server.ts"
+  ],
+  "ext": [
+   "@tanstack/react-start"
+  ],
+  "serverFn": true,
+  "nodeImports": false
+ },
  "src/lib/platform.functions.ts": {
   "lines": 820,
   "deps": [
@@ -6039,6 +6052,13 @@
   "serverFn": false,
   "nodeImports": false
  },
+ "src/lib/soc2-status.ts": {
+  "lines": 97,
+  "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
  "src/lib/social.server.ts": {
   "lines": 335,
   "deps": [
@@ -6168,7 +6188,7 @@
   "nodeImports": false
  },
  "src/lib/user-manual.ts": {
-  "lines": 787,
+  "lines": 788,
   "deps": [],
   "ext": [],
   "serverFn": false,
@@ -6293,7 +6313,7 @@
   "nodeImports": false
  },
  "src/routeTree.gen.ts": {
-  "lines": 1933,
+  "lines": 1954,
   "deps": [
    "src/routes/__root.tsx",
    "src/routes/index.tsx",
@@ -6322,6 +6342,7 @@
    "src/routes/platform-agents.tsx",
    "src/routes/platform-ai-usage.tsx",
    "src/routes/platform-health.tsx",
+   "src/routes/platform-soc2.tsx",
    "src/routes/privacy.tsx",
    "src/routes/reports.tsx",
    "src/routes/roi.tsx",
@@ -7927,6 +7948,24 @@
    "src/components/ui/badge.tsx",
    "src/hooks/usePlatform.ts",
    "src/lib/platform-health.functions.ts"
+  ],
+  "ext": [
+   "@tanstack/react-router",
+   "@tanstack/react-query",
+   "@tanstack/react-start",
+   "lucide-react"
+  ],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/routes/platform-soc2.tsx": {
+  "lines": 105,
+  "deps": [
+   "src/components/AgentMarkdown.tsx",
+   "src/components/ats.tsx",
+   "src/components/ui/badge.tsx",
+   "src/hooks/usePlatform.ts",
+   "src/lib/platform-soc2.functions.ts"
   ],
   "ext": [
    "@tanstack/react-router",
@@ -10439,6 +10478,16 @@
  "src/server/slo.ts": {
   "lines": 109,
   "deps": [],
+  "ext": [],
+  "serverFn": false,
+  "nodeImports": false
+ },
+ "src/server/soc2-status.server.ts": {
+  "lines": 14,
+  "deps": [
+   "UNRESOLVED:../../docs/security/soc2-status.md?raw",
+   "src/lib/soc2-status.ts"
+  ],
   "ext": [],
   "serverFn": false,
   "nodeImports": false

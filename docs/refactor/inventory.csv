@@ -356,6 +356,7 @@ src/lib/platform-agent-workflows.functions.ts,web/server-fn,web,planned,apps/web
 src/lib/platform-agents.functions.ts,web/server-fn,web,planned,apps/web/src/lib/platform-agents.functions.ts
 src/lib/platform-ai-usage.functions.ts,web/server-fn,web,planned,apps/web/src/lib/platform-ai-usage.functions.ts
 src/lib/platform-health.functions.ts,web/server-fn,web,planned,apps/web/src/lib/platform-health.functions.ts
+src/lib/platform-soc2.functions.ts,web/server-fn,web,planned,apps/web/src/lib/platform-soc2.functions.ts
 src/lib/platform.functions.ts,web/server-fn,web,planned,apps/web/src/lib/platform.functions.ts
 src/lib/pool-contact.server.ts,candidates,server,planned,apps/web/src/lib/pool-contact.server.ts
 src/lib/pool-coverage.ts,desk,shared,planned,apps/web/src/lib/pool-coverage.ts
@@ -404,6 +405,7 @@ src/lib/shortlist.functions.ts,web/server-fn,web,planned,apps/web/src/lib/shortl
 src/lib/shortlist.ts,web/client,web,planned,apps/web/src/lib/shortlist.ts
 src/lib/slot-offers.functions.ts,web/server-fn,web,planned,apps/web/src/lib/slot-offers.functions.ts
 src/lib/slot-offers.server.ts,interviews,server,planned,apps/web/src/lib/slot-offers.server.ts
+src/lib/soc2-status.ts,workspace,shared,planned,apps/web/src/lib/soc2-status.ts
 src/lib/social.server.ts,candidates,server,planned,apps/web/src/lib/social.server.ts
 src/lib/stage-events.server.ts,pipeline,server,moved,packages/pipeline/src/server/stage-events.server.ts
 src/lib/step-up-client.ts,auth,shared,planned,apps/web/src/lib/step-up-client.ts
@@ -503,6 +505,7 @@ src/routes/platform-agent-workflows.tsx,web/src,web,planned,apps/web/src/routes/
 src/routes/platform-agents.tsx,web/src,web,planned,apps/web/src/routes/platform-agents.tsx
 src/routes/platform-ai-usage.tsx,web/src,web,planned,apps/web/src/routes/platform-ai-usage.tsx
 src/routes/platform-health.tsx,web/src,web,planned,apps/web/src/routes/platform-health.tsx
+src/routes/platform-soc2.tsx,web/src,web,planned,apps/web/src/routes/platform-soc2.tsx
 src/routes/platform.tsx,web/src,web,planned,apps/web/src/routes/platform.tsx
 src/routes/privacy.tsx,web/src,web,planned,apps/web/src/routes/privacy.tsx
 src/routes/reports.tsx,web/src,web,planned,apps/web/src/routes/reports.tsx
@@ -660,6 +663,7 @@ src/server/rls-tables.ts,db,server,planned,apps/web/src/server/rls-tables.ts
 src/server/safe-fetch.ts,security,server,moved,packages/security/src/server/safe-fetch.ts
 src/server/slo.server.ts,observability,server,moved,packages/observability/src/server/slo.server.ts
 src/server/slo.ts,observability,server,moved,packages/observability/src/server/slo.ts
+src/server/soc2-status.server.ts,workspace,server,planned,apps/web/src/server/soc2-status.server.ts
 src/server/step-up.ts,auth,server,moved,packages/auth/src/server/step-up.ts
 src/server/storage.ts,storage,server,moved,packages/storage/src/server/storage.ts
 src/server/thesaurus/meaning.server.ts,knowledge,server,moved,packages/knowledge/src/server/meaning.server.ts
