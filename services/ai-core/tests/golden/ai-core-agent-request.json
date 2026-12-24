@@ -1,0 +1,61 @@
+{
+  "config": {
+    "provider": "openai",
+    "model": "test-model",
+    "apiKey": "test-key",
+    "vertex": null
+  },
+  "system": "Be brief.",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Look at R1",
+      "toolCalls": null,
+      "toolCallId": null,
+      "name": null,
+      "isError": false
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "c1",
+          "name": "get_requisition",
+          "args": {
+            "id": "R1"
+          },
+          "signature": null
+        }
+      ],
+      "toolCallId": null,
+      "name": null,
+      "isError": false
+    },
+    {
+      "role": "tool",
+      "content": "{}",
+      "toolCalls": null,
+      "toolCallId": "c1",
+      "name": "get_requisition",
+      "isError": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "get_requisition",
+      "description": "Read one requisition",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ],
+  "maxOutputTokens": null,
+  "thinking": "low",
+  "timeoutMs": 120000
+}

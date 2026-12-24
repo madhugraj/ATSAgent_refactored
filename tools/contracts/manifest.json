@@ -76,5 +76,71 @@
     "service": "analytics-ml",
     "module": "apps/web/src/lib/service-identity.contract.ts",
     "export": "ServiceRequestHeaders"
+  },
+  {
+    "id": "AiCoreJsonRequest",
+    "service": "ai-core",
+    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "export": "AiCoreJsonRequest"
+  },
+  {
+    "id": "AiCoreJsonReply",
+    "service": "ai-core",
+    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "export": "AiCoreJsonReply"
+  },
+  {
+    "id": "AiCoreAgentRequest",
+    "service": "ai-core",
+    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "export": "AiCoreAgentRequest"
+  },
+  {
+    "id": "AiCoreAgentReply",
+    "service": "ai-core",
+    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "export": "AiCoreAgentReply"
+  },
+  {
+    "id": "AiCoreEmbedRequest",
+    "service": "ai-core",
+    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "export": "AiCoreEmbedRequest"
+  },
+  {
+    "id": "AiCoreEmbedReply",
+    "service": "ai-core",
+    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "export": "AiCoreEmbedReply"
+  },
+  {
+    "id": "AiCoreTranscribeRequest",
+    "service": "ai-core",
+    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "export": "AiCoreTranscribeRequest"
+  },
+  {
+    "id": "AiCoreTranscribeReply",
+    "service": "ai-core",
+    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "export": "AiCoreTranscribeReply"
+  },
+  {
+    "id": "AiCoreModelsRequest",
+    "service": "ai-core",
+    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "export": "AiCoreModelsRequest"
+  },
+  {
+    "id": "AiCoreModelsReply",
+    "service": "ai-core",
+    "module": "packages/ai/src/shared/ai-core.contract.ts",
+    "export": "AiCoreModelsReply"
+  },
+  {
+    "id": "ServiceRequestHeaders",
+    "service": "ai-core",
+    "module": "apps/web/src/lib/service-identity.contract.ts",
+    "export": "ServiceRequestHeaders"
   }
 ]

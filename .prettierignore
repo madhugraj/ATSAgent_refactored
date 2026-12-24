@@ -41,6 +41,8 @@ services/**/uv.lock
 services/**/Dockerfile
 services/**/.venv/
 services/**/__pycache__/
+# One recording per line, written by packages/ai/test/ai-core-recordings.test.ts
+services/ai-core/tests/golden/gateway-recordings.json
 *.sql
 
 # Browser extension — shipped plain JS, unchanged (map §4); a reformat

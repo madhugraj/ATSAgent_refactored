@@ -1,0 +1,79 @@
+# `services/ai-core`: the AI gateway's provider calls in Python
+
+Sends one gateway call to one AI provider and reads the reply. It is stage 1 of moving AI work to
+Python (`docs/refactor/python-ai-migration-plan.md`).
+
+**Not connected yet.** The app still uses `packages/ai/src/server/ai-gateway.server.ts` for every AI
+call. Nothing calls this service, and it is not in the Helm chart.
+
+## Who does what
+
+| The gateway (TypeScript) keeps                            | This service does                          |
+| --------------------------------------------------------- | ------------------------------------------ |
+| keys at rest, Google sign-in                              | builds the provider's request              |
+| spend caps, consent, usage ledger, training capture       | sends it once, under one deadline          |
+| choosing the provider and model, failover, pauses         | reads the reply, the tokens and the errors |
+| prompts, the untrusted-text fence, checks on model output |                                            |
+| live voice                                                |                                            |
+
+## API
+
+| Route                 | Gateway function           |
+| --------------------- | -------------------------- |
+| `POST /v1/json`       | `aiJson`, `aiResearchJson` |
+| `POST /v1/agent-step` | `aiAgentStep`              |
+| `POST /v1/embed`      | `aiEmbed`                  |
+| `POST /v1/transcribe` | `aiTranscribe`             |
+| `POST /v1/models`     | `listProviderModels`       |
+| `GET /healthz`        | none                       |
+
+Every route but `/healthz` needs the service token, `x-org-id` and `x-request-id`, like the other
+services. The shapes come from `packages/ai/src/shared/ai-core.contract.ts`; the models in
+`app/contracts_gen/` are generated.
+
+A provider failure is a normal `200` answer with `ok: false`. `attempts` lists every provider
+request, failed ones included, and the gateway must write one ledger row for each.
+
+## The customer's key
+
+This is the only Python service that receives one, under the exception in `apps/web/AGENTS.md`.
+
+- It arrives with each call, is used for that call and is never stored or logged.
+- Error text from libraries is never returned or logged, because it can quote the key.
+- Only the AI providers' own addresses can be reached. Redirects are not followed.
+- For Vertex AI the gateway sends a short-lived access token, never the account's private key.
+
+`tests/test_key_safety.py` holds these rules. A security review is needed before go-live.
+
+## Same behaviour as TypeScript
+
+`packages/ai/test/ai-core-recordings.test.ts` runs the real gateway on a fake network and records
+what it sends, logs and returns. `tests/test_gateway_parity.py` replays the recordings here: requests
+must match byte for byte. If the gateway changes, that test fails in CI until the recordings are
+renewed and this service follows:
+
+```sh
+UPDATE_RECORDINGS=1 bun test packages/ai/test/ai-core-recordings.test.ts
+```
+
+Four differences are deliberate:
+
+- **A reply that breaks off or times out half-way** is a normal failure here, with any tokens
+  reported so far. In TypeScript it throws and leaves no ledger row.
+- **OpenAI transcription tokens** are read correctly. TypeScript looks for them under the wrong
+  names and logs zero.
+- **Broken characters** (half of an emoji, left by cutting text) are sent as `U+FFFD`.
+- **An unreadable embedding reply** is a failure here. In TypeScript it throws.
+
+## Before connecting it
+
+- The gateway's time limit for this service must be longer than `timeoutMs`. If it gives up first,
+  the provider's work is billed but not counted.
+- A call that may have reached a provider must not be repeated through the TypeScript path.
+- Never run both paths for the same live call: the customer would pay twice.
+
+## Commands
+
+```sh
+uv sync && uv run pytest -q && uv run ruff check app tests && uv run mypy app
+```

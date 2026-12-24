@@ -1,0 +1,12 @@
+{
+  "config": {
+    "provider": "openai",
+    "model": "test-model",
+    "apiKey": "test-key",
+    "vertex": null
+  },
+  "audioBase64": "AAEC",
+  "filename": "call.webm",
+  "contentType": "audio/webm",
+  "timeoutMs": 300000
+}

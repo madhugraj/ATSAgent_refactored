@@ -1,0 +1,29 @@
+{
+  "config": {
+    "provider": "google",
+    "model": "test-model",
+    "apiKey": null,
+    "vertex": {
+      "project": "test-project",
+      "location": "global",
+      "accessToken": "test-access-token"
+    }
+  },
+  "system": "Score the CV.",
+  "prompt": "CV text",
+  "images": [
+    {
+      "base64": "aW1hZ2U=",
+      "contentType": "image/png"
+    }
+  ],
+  "docs": [
+    {
+      "base64": "cGRm",
+      "contentType": "application/pdf",
+      "fileName": "cv.pdf"
+    }
+  ],
+  "research": false,
+  "timeoutMs": 120000
+}
