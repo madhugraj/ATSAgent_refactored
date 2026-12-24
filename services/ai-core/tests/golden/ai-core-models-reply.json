@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "models": [
+    {
+      "id": "test-model",
+      "label": "Test model",
+      "created": null
+    }
+  ],
+  "embeddingModel": null
+}

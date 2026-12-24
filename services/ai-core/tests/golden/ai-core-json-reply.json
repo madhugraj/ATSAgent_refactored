@@ -1,0 +1,23 @@
+{
+  "ok": true,
+  "status": 200,
+  "message": null,
+  "attempts": [
+    {
+      "status": "ok",
+      "attempt": 1,
+      "durationMs": 420,
+      "usage": {
+        "promptTokens": 11,
+        "completionTokens": 7,
+        "totalTokens": 18
+      },
+      "grounded": null,
+      "message": null
+    }
+  ],
+  "data": {
+    "score": 70
+  },
+  "grounded": null
+}

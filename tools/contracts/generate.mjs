@@ -266,6 +266,14 @@ class Emitter {
       }
       return `Literal[${schema.enum.map(pyStringLiteral).join(", ")}]`;
     }
+    // z.string().nullable() -> { type: ["string", "null"], ...bounds }
+    if (Array.isArray(schema.type)) {
+      const rest = schema.type.filter((t) => t !== "null");
+      if (rest.length !== 1 || rest.length === schema.type.length) {
+        throw new Error(`${nameHint}: unsupported type ${JSON.stringify(schema.type)}`);
+      }
+      return `${this.typeExpr({ ...schema, type: rest[0] }, nameHint)} | None`;
+    }
     switch (schema.type) {
       case "object":
         return this.objectClass(schema, nameHint);

@@ -1,0 +1,20 @@
+{
+  "ok": false,
+  "status": 502,
+  "message": "The recording produced no transcript.",
+  "attempts": [
+    {
+      "status": "error",
+      "attempt": 1,
+      "durationMs": 420,
+      "usage": {
+        "promptTokens": 11,
+        "completionTokens": 7,
+        "totalTokens": 18
+      },
+      "grounded": null,
+      "message": "The recording produced no transcript."
+    }
+  ],
+  "transcript": ""
+}

@@ -1,0 +1,10 @@
+{
+  "config": {
+    "provider": "openai",
+    "model": "test-model",
+    "apiKey": "test-key",
+    "vertex": null
+  },
+  "texts": ["Java"],
+  "timeoutMs": 300000
+}
