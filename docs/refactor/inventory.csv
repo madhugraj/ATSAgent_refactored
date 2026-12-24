@@ -412,8 +412,10 @@ src/lib/screening-rationale.functions.ts,web/server-fn,web,planned,apps/web/src/
 src/lib/screening.functions.ts,web/server-fn,web,planned,apps/web/src/lib/screening.functions.ts
 src/lib/screening.server.ts,matching,server,moved,packages/matching/src/server/screening.server.ts
 src/lib/search-query.ts,web/src,web,planned,apps/web/src/lib/search-query.ts
+src/lib/search-text.ts,std,shared,moved,packages/std/src/shared/search-text.ts
 src/lib/shortlist-eval.ts,matching,shared,moved,packages/matching/src/shared/shortlist-eval.ts
 src/lib/shortlist.functions.ts,web/server-fn,web,planned,apps/web/src/lib/shortlist.functions.ts
+src/lib/shortlist.server.ts,matching,server,planned,apps/web/src/lib/shortlist.server.ts
 src/lib/shortlist.ts,web/client,web,planned,apps/web/src/lib/shortlist.ts
 src/lib/slot-offers.functions.ts,web/server-fn,web,planned,apps/web/src/lib/slot-offers.functions.ts
 src/lib/slot-offers.server.ts,interviews,server,planned,apps/web/src/lib/slot-offers.server.ts
@@ -675,6 +677,7 @@ src/server/request-context.ts,observability,server,moved,packages/observability/
 src/server/rls-shadow.ts,db,server,planned,apps/web/src/server/rls-shadow.ts
 src/server/rls-tables.ts,db,server,planned,apps/web/src/server/rls-tables.ts
 src/server/safe-fetch.ts,security,server,moved,packages/security/src/server/safe-fetch.ts
+src/server/same-email.ts,db,server,moved,packages/db/src/server/same-email.ts
 src/server/slo.server.ts,observability,server,moved,packages/observability/src/server/slo.server.ts
 src/server/slo.ts,observability,server,moved,packages/observability/src/server/slo.ts
 src/server/soc2-status.server.ts,workspace,server,planned,apps/web/src/server/soc2-status.server.ts

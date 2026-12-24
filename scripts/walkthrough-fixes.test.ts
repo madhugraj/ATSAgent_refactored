@@ -58,9 +58,7 @@ describe("a run that does nothing says why", () => {
     expect(read("apps/web/src/server/candidates/profile-match.server.ts")).toContain(
       "else 'no_profile' end",
     );
-    expect(read("apps/web/src/lib/shortlist.functions.ts")).toContain(
-      "rankingProblem(run.lastError)",
-    );
+    expect(read("apps/web/src/lib/shortlist.server.ts")).toContain("rankingProblem(run.lastError)");
     expect(read("apps/web/src/routes/shortlists.$requisitionId.tsx")).toContain(
       "q.data.run.problem",
     );
