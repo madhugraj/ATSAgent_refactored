@@ -1,5 +1,6 @@
 """Deterministic scoring — the Python port of the TS scorer's arithmetic half
-(ATSAgent src/lib/matching.server.ts scoreCandidate).
+(packages/matching/src/server/matching.server.ts, scoreCandidate). TypeScript is
+the reference; scripts/parity/matching-ml.ts compares the two.
 
 The AI-extracted semantic scores (skills/education/impact/innovation,
 employment history, experience/direction fit) arrive in the request payload —
@@ -19,7 +20,7 @@ import math
 from datetime import datetime
 from typing import Any
 
-from app.career import career_score, clamp, compute_career_metrics, js_round
+from app.career import career_score, clamp, compute_career_metrics, js_round, js_sum
 
 DEFAULT_WEIGHTS = {
     "skills": 40,
@@ -33,13 +34,25 @@ DEFAULT_WEIGHTS = {
 EXPERIENCE_BAND_STEP = 22
 
 
-def experience_score(years: float, min_years: float, max_years: float) -> int:
-    """The band costs both ways: 22 points per year outside, either side."""
+def experience_score(years: float, min_years: float, max_years: float | None) -> int:
+    """The band costs both ways: 22 points per year outside, either side.
+
+    "7+ years" is stored with no maximum (null, or 0 below the minimum): that
+    band is open-ended. A 0-0 band is a real band and stays as it is.
+    """
+    if max_years is None or not math.isfinite(max_years) or max_years < min_years:
+        max_years = math.inf
     if min_years <= years <= max_years:
         return 100
     if years < min_years:
         return clamp(100 - (min_years - years) * EXPERIENCE_BAND_STEP)
     return clamp(100 - (years - max_years) * EXPERIENCE_BAND_STEP)
+
+
+def _custom_weight(weight: Any) -> float:
+    if isinstance(weight, (int, float)) and math.isfinite(weight) and weight > 0:
+        return weight
+    return 0
 
 
 def score(request: dict[str, Any], now: datetime) -> dict[str, Any]:
@@ -51,7 +64,7 @@ def score(request: dict[str, Any], now: datetime) -> dict[str, Any]:
     # Experience band
     experience_years = float(candidate.get("experienceYears") or 0)
     experience = experience_score(
-        experience_years, float(jd.get("experienceMin") or 0), float(jd.get("experienceMax") or 0)
+        experience_years, float(jd.get("experienceMin") or 0), jd.get("experienceMax")
     )
 
     # Career history: metrics from the AI-extracted employment rows, then the
@@ -71,23 +84,23 @@ def score(request: dict[str, Any], now: datetime) -> dict[str, Any]:
     education = float(ai.get("educationScore") or 0)
     social = float(request.get("socialScore") or 0)
 
-    # Custom org dimensions: the AI additional_scores join the saved weights;
-    # a missing entry scores 0; a non-finite weight contributes 0.
+    # Custom org dimensions: a dimension the AI never scored counts 0, a key it
+    # returned twice keeps the last entry, and a malformed or negative weight
+    # contributes 0.
+    ai_scores = {e.get("key"): e.get("score") for e in ai.get("additionalScores") or []}
     custom_out: list[dict[str, Any]] = []
     custom_parts: list[dict[str, Any]] = []
     for dim in request.get("customDimensions") or []:
         key = dim.get("key") or ""
-        weight = dim.get("weight")
-        if not isinstance(weight, (int, float)) or not math.isfinite(weight):
-            continue
-        score_value = 0
-        for extra in ai.get("additionalScores") or []:
-            if extra.get("key") == key:
-                raw = extra.get("score")
-                score_value = int(raw) if isinstance(raw, (int, float)) else 0
-                break
-        custom_out.append({"key": key, "score": score_value})
-        custom_parts.append({"label": key, "raw": score_value, "weight": weight})
+        custom_score = clamp(ai_scores.get(key) or 0)
+        custom_out.append({"key": key, "score": custom_score})
+        custom_parts.append(
+            {
+                "label": dim.get("label") or key,
+                "raw": custom_score,
+                "weight": _custom_weight(dim.get("weight")),
+            }
+        )
 
     parts = [
         {"label": "Skills", "raw": skills, "weight": weights["skills"]},
@@ -98,7 +111,7 @@ def score(request: dict[str, Any], now: datetime) -> dict[str, Any]:
         {"label": "Social profile", "raw": social, "weight": weights["social"]},
         *custom_parts,
     ]
-    total_weight = sum(p["weight"] for p in parts) or 100
+    total_weight = js_sum(p["weight"] for p in parts) or 100
     contributions = [
         {**p, "weighted": js_round(p["raw"] * p["weight"] / total_weight)} for p in parts
     ]
