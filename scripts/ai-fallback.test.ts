@@ -17,6 +17,8 @@ import {
   aiEmbed,
   aiAgentStep,
   aiJson,
+  isProviderSpendCap,
+  PROVIDER_PAUSED_MESSAGE,
   resetFailoverBreaker,
   shouldFailOver,
   writeProviderKey,
@@ -29,8 +31,11 @@ const stamp = Date.now();
 let orgId = "";
 const realFetch = globalThis.fetch;
 
-/** Google answers with `googleStatus`; Anthropic answers "from the fallback". */
-function stubProviders(googleStatus: number): string[] {
+/** Google answers with `googleStatus` (and `googleError`); Anthropic answers "from the fallback". */
+function stubProviders(
+  googleStatus: number,
+  googleError = "Service temporarily unavailable",
+): string[] {
   const hosts: string[] = [];
   globalThis.fetch = (async (url: string) => {
     const u = String(url);
@@ -46,7 +51,7 @@ function stubProviders(googleStatus: number): string[] {
             }),
             { status: 200 },
           )
-        : new Response(JSON.stringify({ error: { message: "Spending cap exceeded" } }), {
+        : new Response(JSON.stringify({ error: { message: googleError } }), {
             status: googleStatus,
           });
     }
@@ -108,6 +113,65 @@ afterEach(async () => {
 
 afterAll(async () => {
   await db.delete(organizations).where(eq(organizations.id, orgId));
+});
+
+describe("provider spending cap pause (2026-12-16 RCA)", () => {
+  test("spending-cap and quota refusals are recognised; rate limits and outages are not", () => {
+    for (const message of [
+      "Your project has exceeded its monthly spending cap. Please go to AI Studio",
+      "You exceeded your current quota, please check your plan and billing details.",
+      "Your credit balance is too low to access the API.",
+    ])
+      expect(isProviderSpendCap({ ok: false, status: 429, message })).toBe(true);
+    for (const message of [
+      "Rate limit exceeded — rate limited, retry shortly.",
+      "Service temporarily unavailable",
+      "Resource has been exhausted (e.g. check quota).",
+    ])
+      expect(isProviderSpendCap({ ok: false, status: 429, message })).toBe(false);
+    expect(isProviderSpendCap({ ok: true })).toBe(false);
+  });
+
+  test("after a spending-cap refusal the primary is not called again; the fallback still is", async () => {
+    const hosts = stubProviders(429, "Your project has exceeded its monthly spending cap.");
+    expect((await step()).ok).toBe(true);
+    expect(hosts).toEqual(["generativelanguage.googleapis.com", "api.anthropic.com"]);
+    hosts.length = 0;
+    const again = await step();
+    expect(again.ok && again.text).toBe("from the fallback");
+    expect(hosts).toEqual(["api.anthropic.com"]);
+  });
+
+  test("with no other provider, a paused organisation is refused without any request", async () => {
+    await db
+      .update(aiSettings)
+      .set({ fallbackProvider: null, fallbackModel: null })
+      .where(eq(aiSettings.orgId, orgId));
+    await db
+      .update(organizations)
+      .set({ aiThirdFallback: false })
+      .where(eq(organizations.id, orgId));
+    try {
+      const hosts = stubProviders(429, "Your project has exceeded its monthly spending cap.");
+      expect((await step()).ok).toBe(false);
+      hosts.length = 0;
+      const res = await step();
+      expect(res.ok).toBe(false);
+      expect(!res.ok && res.message).toBe(PROVIDER_PAUSED_MESSAGE);
+      expect(hosts).toEqual([]);
+      // Vendor-neutral, as every message the browser may see.
+      expect(PROVIDER_PAUSED_MESSAGE).not.toMatch(/gemini|google|openai|anthropic|claude/i);
+    } finally {
+      await db
+        .update(aiSettings)
+        .set({ fallbackProvider: "anthropic", fallbackModel: "claude-secondary" })
+        .where(eq(aiSettings.orgId, orgId));
+      await db
+        .update(organizations)
+        .set({ aiThirdFallback: true })
+        .where(eq(organizations.id, orgId));
+    }
+  });
 });
 
 describe("AI fallback provider", () => {

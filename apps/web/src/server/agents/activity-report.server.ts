@@ -13,7 +13,12 @@ import { agentEvents, agentRuns, agentSteps, agentTasks } from "@db/schema";
 import type { ModalityFilter } from "../../lib/agent-modality";
 import { modalityWhere } from "./modality.server";
 import { ledgerTokensByRun, runTokens } from "./run-tokens.server";
-import { CEILING_MESSAGE, LEG_LIMIT_MESSAGE, OLD_LIMIT_MESSAGE } from "./run-messages";
+import {
+  CEILING_MESSAGE,
+  LEG_LIMIT_MESSAGE,
+  LOOP_MESSAGE,
+  OLD_LIMIT_MESSAGE,
+} from "./run-messages";
 
 export type ActivityRun = {
   id: string;
@@ -49,7 +54,7 @@ export type ActivityDay = {
 };
 export type ActivityReport = { runs: ActivityRun[]; events: ActivityEvent[]; days: ActivityDay[] };
 
-const KNOWN_ERRORS = new Set([LEG_LIMIT_MESSAGE, CEILING_MESSAGE, OLD_LIMIT_MESSAGE]);
+const KNOWN_ERRORS = new Set([LEG_LIMIT_MESSAGE, CEILING_MESSAGE, LOOP_MESSAGE, OLD_LIMIT_MESSAGE]);
 
 export async function computeActivity(
   orgId: string,
