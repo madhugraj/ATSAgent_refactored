@@ -779,7 +779,9 @@ export function registerPhase2Agents(): void {
     // 1.7.0: remind_member reminders arrive in the person's one end-of-day
     // summary e-mail instead of one e-mail each.
     // 1.7.1: request_approval gained the shortlist subject (tool contract); no behaviour change.
-    version: "1.7.1",
+    // 1.7.2: its reasoning can run in the Python agents service (services/agents); the
+    // instructions there must be these, word for word. No behaviour change.
+    version: "1.7.2",
     owner: "hr_head",
     responsibility: "Once a day, finds work that is overdue and reminds the right person.",
     mustNever: [
