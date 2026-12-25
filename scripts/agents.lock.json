@@ -4,8 +4,8 @@
     "hash": "808f15ebe97f708a22553778ec05490dddc686746d47c7f49c2d832ca5178930"
   },
   "copilot": {
-    "version": "1.3.6",
-    "hash": "77a1a5fa1231ebc57ca78e7de03cd953140fcdb0bce37895b5f4e269e3fccc49"
+    "version": "1.3.7",
+    "hash": "68102580d028b6f4436e273f67adb8c51f69a0671a01f84a88aa5ae4e8c06968"
   },
   "distribution": {
     "version": "1.2.1",
@@ -16,8 +16,8 @@
     "hash": "f1a6806587f0bdc59a0632cc51d0f6c70e834b1163de69a8d2eb58864fbe05f1"
   },
   "expert_interview": {
-    "version": "1.1.1",
-    "hash": "7f934febb92565da4e7987a7ecdf81a04753b0a0b555c8ee4fd357b6bbf19535"
+    "version": "1.1.2",
+    "hash": "b5f7f9de6fee2a5f6c3ea8edeab0f1d2ac773df635c75a19fc9138f1c32745ad"
   },
   "followup": {
     "version": "1.7.2",
@@ -32,8 +32,8 @@
     "hash": "4585ae7563adbbf67a1c750166d05208c56ef1d06dc78a4589f3b3210a54077f"
   },
   "jd": {
-    "version": "1.10.2",
-    "hash": "62c924fda5bef2c8f81ad8e395489b7ce8b79a54d296e7bf5925c84dfcbf609b"
+    "version": "1.10.3",
+    "hash": "decfaa589414a0e3e7cc84e3c9763706040b4a132a266c2e2115a7b5478bc0d1"
   },
   "labour_policy": {
     "version": "1.4.1",

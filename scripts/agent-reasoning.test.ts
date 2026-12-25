@@ -28,7 +28,7 @@ const { log } = await import("../apps/web/src/server/log");
 ensureAgentsRegistered();
 
 /** The agents services/agents can run; its test checks it has exactly these. */
-const IN_PYTHON = ["followup"] as const;
+const IN_PYTHON = ["followup", "copilot", "jd", "expert_interview"] as const;
 const ORG = "00000000-0000-4000-8000-000000000001";
 const RULES = `${INJECTION_RULES}\n\n${RUNTIME_RULES}`;
 const CONTEXT = untrusted("organisation_profile", "We build bridges. 日本語 👩🏽‍💻");
@@ -79,7 +79,9 @@ test("the cases Python is checked against are what TypeScript does", async () =>
   const cases: unknown[] = [];
   for (const type of IN_PYTHON) {
     const def = getAgent(type)!;
-    for (const [what, history] of Object.entries(HISTORIES))
+    // Shortening is the same for every agent, so the first one covers the awkward histories.
+    const histories = Object.entries(HISTORIES).slice(0, type === IN_PYTHON[0] ? undefined : 1);
+    for (const [what, history] of histories)
       for (const context of [null, CONTEXT]) {
         const { system, messages } = await r.prepareTurn(def, ORG, history, context);
         cases.push({

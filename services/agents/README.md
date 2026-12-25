@@ -6,9 +6,12 @@ an answer without a tool call. It is stage 2 of moving AI work to Python
 
 **Off by default, and not deployed yet.** It is not in the Helm chart.
 
-| Agent           | Module                   |
-| --------------- | ------------------------ |
-| Follow-up agent | `app/agents/followup.py` |
+| Agent                                  | Module                           |
+| -------------------------------------- | -------------------------------- |
+| Follow-up agent                        | `app/agents/followup.py`         |
+| Aditi (the agent, not the chat window) | `app/agents/copilot.py`          |
+| JD agent                               | `app/agents/jd.py`               |
+| Role expert interview agent            | `app/agents/expert_interview.py` |
 
 ## Who does what
 
