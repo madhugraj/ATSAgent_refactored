@@ -42,7 +42,9 @@ export function registerPhase1Agents(): void {
     // 1.3.6: check_talent_availability is deterministic — skills read through the thesaurus
     // only (no AI expansion), the whole pool counted (no top-50 cap), the title only a label;
     // same contract, same numbers and names for the same skills and filters.
-    version: "1.3.6",
+    // 1.3.7: its reasoning can run in the Python agents service (services/agents);
+    // no behaviour change.
+    version: "1.3.7",
     owner: "hr_head",
     responsibility:
       "Turns a person's request into work for the specialist agents and starts them only after the person confirms.",
@@ -232,7 +234,9 @@ export function registerPhase1Agents(): void {
     // 1.10.1: an imported (the person's own) JD always goes to the department head,
     // even where the requisition's approval covers a drafted JD.
     // 1.10.2: request_approval gained the shortlist subject (tool contract); no behaviour change.
-    version: "1.10.2",
+    // 1.10.3: its reasoning can run in the Python agents service (services/agents);
+    // no behaviour change.
+    version: "1.10.3",
     // 1.8.0: short reasoning per turn (thinking: low) — a person waits on the JD.
     // 1.9.0: import_jd_version refuses a document that is not a job description (proposal,
     // tender, brochure, CV) or has no duties and must-haves; the agent says so and never
@@ -1778,7 +1782,9 @@ export function registerExpertAgents(): void {
     // cut to that many rounds, people in the panel directory become the round's panel,
     // anyone else is flagged on the desk, and the desk asks to confirm the hiring plan.
     // 1.1.1: request_approval gained the shortlist subject (tool contract); no behaviour change.
-    version: "1.1.1",
+    // 1.1.2: its reasoning can run in the Python agents service (services/agents);
+    // no behaviour change.
+    version: "1.1.2",
     owner: "hr_head",
     responsibility:
       "Captures what a role really needs from its hiring manager — the must-haves and why, the deal-breakers, what good looks like and the questions that tell strong from weak — so screening and interviews test for it. The hiring manager approves the brief.",
