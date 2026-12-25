@@ -127,7 +127,9 @@ export function registerPhase1Agents(): void {
     // 1.14.2: check_talent_availability reads skills through the organisation thesaurus;
     // same contract.
     // 1.15.0: pay is in the organisation's currency only — set_pay_terms no longer takes a currency.
-    version: "1.15.0",
+    // 1.15.1: its reasoning can run in the Python agents service (services/agents);
+    // no behaviour change.
+    version: "1.15.1",
     // 1.12.0: short reasoning per turn (thinking: low) and fewer turns — independent
     // calls batched — so a person waiting on the draft is not kept for minutes.
     // 1.13.0: when the organisation has a scoring template, suggest_weights returns it
@@ -307,7 +309,9 @@ export function registerPhase1Agents(): void {
     // 1.4.3: merged with zod 4 (tool contracts) and the shared harness changes; no behaviour change.
     // 1.4.4: the request_approval subject gained the organisation profile; no behaviour change for this agent.
     // 1.4.5: request_approval gained the shortlist subject (tool contract); no behaviour change.
-    version: "1.4.5",
+    // 1.4.6: its reasoning can run in the Python agents service (services/agents);
+    // no behaviour change.
+    version: "1.4.6",
     owner: "hr_head",
     responsibility:
       "Makes an approved requisition visible: internal job board first, then reviewed external job-board posts.",
@@ -476,7 +480,9 @@ export function registerPhase2Agents(): void {
     // 1.11.0: screening kits may ask domain-specific verification questions grounded in the approved organisation profile; request_approval gained the organisation profile subject.
     // 1.11.1: request_approval gained the shortlist subject (tool contract); no behaviour change.
     // 1.12.0: 2026-12-16 spend RCA: get_screening_status returns applicationId and candidateId and add_candidate_note takes the applicationId (runs passed the application id as candidateId, then hunted through list_applications); list_applications takes only real stages; 150k tokens per stretch (was the 600k default). The runtime now stops a run that repeats a failing step.
-    version: "1.12.0",
+    // 1.12.1: its reasoning can run in the Python agents service (services/agents);
+    // no behaviour change.
+    version: "1.12.1",
     owner: "hr_head",
     responsibility:
       "Moves shortlisted candidates through screening: kits, AI screening calls, assessments, the pay & availability form, reminders and proceed / hold notes.",
@@ -874,7 +880,9 @@ export function registerPhase3Agents(): void {
     // coordinator stops offering and hands the time to a person; one live run per
     // application; a round already booked is never booked twice.
     // 2.9.1: tool contracts: list_applications takes only real stages; add_candidate_note takes the applicationId; get_screening_status returns the ids (2026-12-16 spend RCA); no behaviour change.
-    version: "2.9.1",
+    // 2.9.2: its reasoning can run in the Python agents service (services/agents);
+    // no behaviour change.
+    version: "2.9.2",
     owner: "hr_head",
     responsibility:
       "Books the next interview round for candidates who advanced: proposes each round's panel from the panel directory for a person to approve (asking HR to add someone when nobody fits), then free times for that panel, the candidate's choice of time, a meeting link, and invites to both the candidate and the interviewers.",
@@ -1537,7 +1545,9 @@ export function registerPhase6Agents(): void {
     // 1.0.7: combines both 1.0.6 changes.
     // 1.0.8: add_to_pipeline skips anyone interviewing or holding an offer in another open role (reported as activeElsewhere);
     // find_past_candidates no longer offers them either.
-    version: "1.0.8",
+    // 1.0.9: its reasoning can run in the Python agents service (services/agents);
+    // no behaviour change.
+    version: "1.0.9",
     owner: "hr_head",
     responsibility:
       "Keeps an approved, published role supplied with candidates: watches applicants by channel, tops up the pipeline from the talent pool, invites strong past candidates to apply, and says what to change when a role is starving.",
@@ -1600,7 +1610,9 @@ export function registerPhase6Agents(): void {
     // 1.1.3: the request_approval subject gained the organisation profile; no behaviour change for this agent.
     // 1.2.0: remind_member reminders arrive in the person's end-of-day summary e-mail.
     // 1.2.1: request_approval gained the shortlist subject (tool contract); no behaviour change.
-    version: "1.2.1",
+    // 1.2.2: its reasoning can run in the Python agents service (services/agents);
+    // no behaviour change.
+    version: "1.2.2",
     owner: "hr_head",
     responsibility:
       "Advertises approved roles across the job portals by the routes each portal allows (Google for Jobs, job feeds, posting by hand), makes sure the CVs they send back reach the role and the talent pool credited to the right portal, and keeps CVs a portal limited to their role out of the pool and erased (with approval) once that role is over.",
@@ -1698,7 +1710,9 @@ export function registerOrgAgents(): void {
     // 1.2.1: request_approval gained the shortlist subject (tool contract); no behaviour change.
     // 1.3.0: pay is in the organisation's currency only — zones no longer carry their own
     // currency (propose_pay_conventions puts every zone on the reporting currency).
-    version: "1.3.0",
+    // 1.3.1: its reasoning can run in the Python agents service (services/agents);
+    // no behaviour change.
+    version: "1.3.1",
     owner: "hr_head",
     responsibility:
       "Builds and maintains the organisation's profile from the admin's answers, its own website and its documents, and gets every version approved by the HR head — so every other agent works from what the organisation actually is.",
