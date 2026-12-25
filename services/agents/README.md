@@ -19,6 +19,12 @@ an answer without a tool call. It is stage 2 of moving AI work to Python
 | Sourcing agent                         | `app/agents/sourcing.py`         |
 | Distribution agent                     | `app/agents/distribution.py`     |
 | Organisation context agent             | `app/agents/org_context.py`      |
+| Labour law & policy agent              | `app/agents/labour_policy.py`    |
+| Intake & matching agent                | `app/agents/intake.py`           |
+| Evaluation agent                       | `app/agents/evaluation.py`       |
+| Pre-onboarding & release agent         | `app/agents/onboarding.py`       |
+| Offer agent                            | `app/agents/offer.py`            |
+| L1, L2 and L3 panel agents             | `app/agents/panel.py`            |
 
 ## Who does what
 

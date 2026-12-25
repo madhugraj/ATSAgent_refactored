@@ -5,11 +5,17 @@ from __future__ import annotations
 from app.agents import (
     copilot,
     distribution,
+    evaluation,
     expert_interview,
     followup,
+    intake,
     interview,
     jd,
+    labour_policy,
+    offer,
+    onboarding,
     org_context,
+    panel,
     publishing,
     requisition,
     screening,
@@ -18,18 +24,24 @@ from app.agents import (
 from app.agents.base import Agent
 
 AGENTS: dict[str, Agent] = {
-    module.AGENT.type: module.AGENT
-    for module in (
-        followup,
-        copilot,
-        jd,
-        expert_interview,
-        requisition,
-        publishing,
-        screening,
-        interview,
-        sourcing,
-        distribution,
-        org_context,
+    agent.type: agent
+    for agent in (
+        followup.AGENT,
+        copilot.AGENT,
+        jd.AGENT,
+        expert_interview.AGENT,
+        requisition.AGENT,
+        publishing.AGENT,
+        screening.AGENT,
+        interview.AGENT,
+        sourcing.AGENT,
+        distribution.AGENT,
+        org_context.AGENT,
+        labour_policy.AGENT,
+        intake.AGENT,
+        evaluation.AGENT,
+        onboarding.AGENT,
+        offer.AGENT,
+        *panel.AGENTS,
     )
 }
