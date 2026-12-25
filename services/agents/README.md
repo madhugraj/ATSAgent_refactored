@@ -25,6 +25,10 @@ an answer without a tool call. It is stage 2 of moving AI work to Python
 | Pre-onboarding & release agent         | `app/agents/onboarding.py`       |
 | Offer agent                            | `app/agents/offer.py`            |
 | L1, L2 and L3 panel agents             | `app/agents/panel.py`            |
+| Voice Guard                            | `app/agents/voice_guard.py`      |
+
+The five phone-call agents aren't here. They talk live, so they move with the live voice work
+(stage 4 of the plan).
 
 ## Who does what
 

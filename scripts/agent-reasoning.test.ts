@@ -48,6 +48,7 @@ const IN_PYTHON = [
   "panel_l1",
   "panel_l2",
   "panel_l3",
+  "voice_guard",
 ] as const;
 const ORG = "00000000-0000-4000-8000-000000000001";
 const RULES = `${INJECTION_RULES}\n\n${RUNTIME_RULES}`;

@@ -20,6 +20,7 @@ from app.agents import (
     requisition,
     screening,
     sourcing,
+    voice_guard,
 )
 from app.agents.base import Agent
 
@@ -42,6 +43,7 @@ AGENTS: dict[str, Agent] = {
         evaluation.AGENT,
         onboarding.AGENT,
         offer.AGENT,
+        voice_guard.AGENT,
         *panel.AGENTS,
     )
 }
