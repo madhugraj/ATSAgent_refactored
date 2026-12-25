@@ -148,6 +148,6 @@ and nothing about how it behaves, so that any problem has one possible cause.
 
 ## 9. Decisions needed
 
-1. **Open:** approve the split in section 1: Python does the thinking, TypeScript keeps data and approvals.
+1. **Approved (product owner, 25 December 2026):** the split in section 1: Python does the thinking, TypeScript keeps data and approvals.
 2. **Approved (product owner, 25 December 2026):** customers' AI keys may pass through `ai-core`, as section 4 sets out.
 3. **Open:** confirm owners in section 7.

@@ -28,7 +28,19 @@ const { log } = await import("../apps/web/src/server/log");
 ensureAgentsRegistered();
 
 /** The agents services/agents can run; its test checks it has exactly these. */
-const IN_PYTHON = ["followup", "copilot", "jd", "expert_interview"] as const;
+const IN_PYTHON = [
+  "followup",
+  "copilot",
+  "jd",
+  "expert_interview",
+  "requisition",
+  "publishing",
+  "screening",
+  "interview",
+  "sourcing",
+  "distribution",
+  "org_context",
+] as const;
 const ORG = "00000000-0000-4000-8000-000000000001";
 const RULES = `${INJECTION_RULES}\n\n${RUNTIME_RULES}`;
 const CONTEXT = untrusted("organisation_profile", "We build bridges. 日本語 👩🏽‍💻");
