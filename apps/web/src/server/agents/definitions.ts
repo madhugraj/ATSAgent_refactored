@@ -1941,7 +1941,9 @@ export function registerVoiceGuardAgent(): void {
     // 1.4.1: read-back judged against the brief — from screening 1.9.4 a per-answer
     // "thank you" or "noted" is a low finding; older calls may acknowledge in two or three words.
     // 1.4.2: request_approval gained the shortlist subject (tool contract); no behaviour change.
-    version: "1.4.2",
+    // 1.4.3: its reasoning can run in the Python agents service (services/agents);
+    // no behaviour change.
+    version: "1.4.3",
     owner: "hr_head",
     responsibility:
       "Reviews every answered AI phone call after it ends against the call's rules and the facts it ran with, and files its findings — each quoting the transcript — for a person under Call reviews. It changes nothing; people decide what to do.",
