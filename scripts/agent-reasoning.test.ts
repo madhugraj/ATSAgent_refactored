@@ -40,6 +40,14 @@ const IN_PYTHON = [
   "sourcing",
   "distribution",
   "org_context",
+  "labour_policy",
+  "intake",
+  "evaluation",
+  "onboarding",
+  "offer",
+  "panel_l1",
+  "panel_l2",
+  "panel_l3",
 ] as const;
 const ORG = "00000000-0000-4000-8000-000000000001";
 const RULES = `${INJECTION_RULES}\n\n${RUNTIME_RULES}`;

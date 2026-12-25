@@ -386,7 +386,9 @@ export function registerPhase2Agents(): void {
     // source) and the recruiter's decision may be "held" (on hold with a reason).
     // 1.9.5: add_to_pipeline refuses a closed requisition (a closed role takes nobody new).
     // 1.9.6: tool contracts: list_applications takes only real stages; add_candidate_note takes the applicationId; get_screening_status returns the ids (2026-12-16 spend RCA); no behaviour change.
-    version: "1.9.6",
+    // 1.9.7: its reasoning can run in the Python agents service (services/agents);
+    // no behaviour change.
+    version: "1.9.7",
     owner: "hr_head",
     responsibility:
       "Keeps an approved requisition's pipeline scored, reviewed and full; proposes one ranked final shortlist for a person to decide.",
@@ -1298,7 +1300,9 @@ export function registerPhase3Agents(): void {
     // and approve; approving adds it to the role's plan and moves the candidate into it.
     // 1.4.1: request_approval gained the shortlist subject (tool contract); no behaviour change.
     // 1.4.2: tool contracts: list_applications takes only real stages and returns ids; add_candidate_note takes the applicationId; get_screening_status returns applicationId and candidateId (2026-12-16 spend RCA); no behaviour change.
-    version: "1.4.2",
+    // 1.4.3: its reasoning can run in the Python agents service (services/agents);
+    // no behaviour change.
+    version: "1.4.3",
     owner: "hiring_manager",
     responsibility:
       "After interview rounds, writes the debrief across all evidence, surfaces disagreements and fairness signals, asks the hiring manager for the hiring decision, and drafts another round when they want one.",
@@ -1383,7 +1387,9 @@ export function registerPhase4Agents(): void {
     // 1.8.1: request_approval gained the shortlist subject (tool contract); no behaviour change.
     // 1.8.2: combines both 1.8.1 changes.
     // 1.8.3: the pay-call approval card states every figure in the role's pay currency.
-    version: "1.8.3",
+    // 1.8.4: its reasoning can run in the Python agents service (services/agents);
+    // no behaviour change.
+    version: "1.8.4",
     owner: "hr_head",
     responsibility:
       "Turns a hiring decision into a draft offer inside the approved band — built on the candidate's stated expectation and notice period — with its letter and an approval brief, and walks it through HR head and CBO approval.",
@@ -1480,7 +1486,9 @@ export function registerPhase4Agents(): void {
     // (request_documents issues it and closes the earlier one) and the evals cover the
     // after-acceptance request, the before-acceptance refusal and planted instructions in an
     // uploaded document.
-    version: "1.6.0",
+    // 1.6.1: its reasoning can run in the Python agents service (services/agents);
+    // no behaviour change.
+    version: "1.6.1",
     owner: "hr_head",
     responsibility:
       "Collects and cross-checks the pre-onboarding documents for an approved offer, asks HR to validate them, and asks the HR head to release the offer once everything is verified.",
@@ -1856,7 +1864,9 @@ export function registerPanelAgents(): void {
       // 1.2.0: assess_round's overall is the weighted average of the competencies
       // it rated, under the role's rubric — the same rule as a panellist's card.
       // 1.2.1: request_approval gained the shortlist subject (tool contract); no behaviour change.
-      version: "1.2.1",
+      // 1.2.2: its reasoning can run in the Python agents service (services/agents);
+      // no behaviour change.
+      version: "1.2.2",
       owner: "hr_head",
       responsibility: `A silent member of every L${level} interview panel: once the call's transcript is in, records its own hidden view of the candidate and of how the panel ran the round, and sends the panel a factual summary of the call. People decide; its view is compared with the panel's only after they have all scored.`,
       mustNever: [
@@ -2032,7 +2042,9 @@ export function registerLabourAgents(): void {
     // Each listed document carries the date its card or row prints, so a briefing's
     // timeline can be checked against the page.
     // 1.4.1: request_approval gained the shortlist subject (tool contract); no behaviour change.
-    version: "1.4.1",
+    // 1.4.2: its reasoning can run in the Python agents service (services/agents);
+    // no behaviour change.
+    version: "1.4.2",
     owner: "hr_head",
     responsibility:
       "Keeps the organisation's labour and hiring-policy knowledge current for every place it hires: finds changes on its approved official sources, explains each one and what it changes in hiring, and proposes it to the HR head — a person decides; an approved change becomes a rule every agent works within.",

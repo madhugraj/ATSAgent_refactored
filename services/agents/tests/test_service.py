@@ -54,7 +54,7 @@ def test_an_organisation_is_required(client: TestClient) -> None:
 
 
 def test_unknown_agent_and_other_version(client: TestClient) -> None:
-    assert client.post("/v1/prepare", json=PREPARE | {"agent": "offer"}).status_code == 404
+    assert client.post("/v1/prepare", json=PREPARE | {"agent": "no_such_agent"}).status_code == 404
     assert client.post("/v1/prepare", json=PREPARE | {"version": "9.9.9"}).status_code == 409
 
 
