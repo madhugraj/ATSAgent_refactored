@@ -46,6 +46,7 @@
   },
   "overrides": {
     "cross-spawn": "^7.1.2",
-    "domutils": "^4.1.0"
+    "domutils": "^4.1.0",
+    "js-yaml": "^4.3.3"
   }
 }
